@@ -1,8 +1,9 @@
 """教練團奪冠紀錄（#470；唯讀）。
 
-資料來源是 repo 內版本化資料檔 ``resources/championship_staff.v1.json``，由
-``scripts/build_championship_staff.py`` 一次性人工執行產生（兩個維基合併；不進每日鏈、
-不寫 DB）。本模組只做載入、結構驗證、以正式庫冠軍表過濾年份與讀取時歸戶。
+資料來源是 repo 內版本化資料檔 ``resources/championship_staff.v1.json``：一次性人工查
+兩個維基原文後直接編輯而成（需求方 #470 裁定：查證不寫程序；要補新冠軍年時人工直接改
+這份檔，不重跑任何產生器；不進每日鏈、不寫 DB）。本模組只做載入、結構驗證、以正式庫
+冠軍表過濾年份與讀取時歸戶。
 
 刻意設計（⛔ 不得推出別的結論）：
 
@@ -10,9 +11,11 @@
   個人冠軍榜的計法（球員＋總教練）不受影響（需求方 #470 第 4 題）。
 - **年份以正式庫 ``cpbl.championships`` verified 為準**：資料檔的冠軍隊碼與該年
   verified 隊碼不同、或該年未 verified 時，該年整筆不回（不靠資料檔自證）。
-- **歸戶只歸唯一同名**：球員頁以 ``players.name`` 對資料檔姓名／別名，該名在 players
-  唯一才歸；資料檔有人工明填 ``player_id`` 時只以 id 歸，不再以姓名歸到別人。
-  同名多人時不歸戶（只留在以姓名定址的教練頁）——嚴禁腦補歸戶。
+- **歸戶只歸唯一同名**：資料列的姓名＋別名（同一套正規化）在 players 中只對到一位球員，
+  才歸到該球員頁；唯一性檢查與比對用同一規則（審核 #470 Finding 3）。資料檔有人工明填
+  ``player_id`` 時只以 id 歸，不再以姓名歸到別人。同名多人時不歸戶——嚴禁腦補歸戶。
+- **每筆紀錄只落在一種個人頁**：歸到球員頁的列（唯一同名或明填 id），以姓名定址的教練頁
+  不再回；教練頁只回沒有球員頁（0 人）或同名歧義（≥2 人）的列（D1；審核 #470 Finding 4）。
 """
 
 from __future__ import annotations
@@ -31,7 +34,10 @@ SOURCE_SITES = frozenset({"twbsball", "zhwiki"})
 SOURCE_LABELS = {"twbsball": "台灣棒球維基館", "zhwiki": "中文維基百科"}
 
 # 姓名正規化：只去掉排版差異（全形／半形空白、各種間隔號），不做模糊比對。
-_NAME_NOISE = re.compile(r"[\s　・·．‧•･]")
+# 同一字元類也以參數傳給 SQL 的 regexp_replace，讓唯一性檢查與比對用同一規則
+# （⛔ 不得改用 \s 之類兩邊語意可能不同的簡寫）。
+NAME_NOISE_CLASS = "[ \t\n\r\f\v\u3000\u00a0・·．‧•･]"
+_NAME_NOISE = re.compile(NAME_NOISE_CLASS)
 
 
 def norm_name(name: str | None) -> str:
@@ -131,22 +137,40 @@ def _names(p: dict[str, Any]) -> set[str]:
     return {norm_name(n) for n in [p.get("name"), *(p.get("aliases") or [])] if n}
 
 
+Owners = dict[str, set[str]]
+"""正規化姓名 → players 中正規化後同名的球員 id 集合。"""
+
+
+def _owner_ids(p: dict[str, Any], owners: Owners) -> set[str]:
+    ids: set[str] = set()
+    for n in _names(p):
+        ids |= owners.get(n, set())
+    return ids
+
+
 def staff_for_player(data: dict[str, Any], verified: dict[int, str], player_id: str,
-                     pname: str | None, name_unique: bool) -> dict[str, Any] | None:
-    key = norm_name(pname)
+                     owners: Owners) -> dict[str, Any] | None:
+    """球員頁：明填 id 相等，或資料列姓名＋別名在 players 只對到這一位球員。"""
 
     def match(p: dict[str, Any]) -> bool:
         if p.get("player_id"):
             return p["player_id"] == player_id
-        return bool(key) and name_unique and key in _names(p)
+        return _owner_ids(p, owners) == {player_id}
 
     return _collect(data, verified, match)
 
 
-def staff_for_name(data: dict[str, Any], verified: dict[int, str],
-                   name: str) -> dict[str, Any] | None:
+def staff_for_name(data: dict[str, Any], verified: dict[int, str], name: str,
+                   owners: Owners) -> dict[str, Any] | None:
+    """教練頁（以姓名定址）：只回不屬於任何球員頁的列（無明填 id，且對到 0 或 ≥2 位球員）。"""
     key = norm_name(name)
-    return _collect(data, verified, lambda p: bool(key) and key in _names(p))
+
+    def match(p: dict[str, Any]) -> bool:
+        if not key or key not in _names(p) or p.get("player_id"):
+            return False
+        return len(_owner_ids(p, owners)) != 1
+
+    return _collect(data, verified, match)
 
 
 # ---------------------------------------------------------------------------
@@ -156,23 +180,41 @@ def staff_for_name(data: dict[str, Any], verified: dict[int, str],
 _VERIFIED_SQL = ("SELECT year, champion_team_code FROM cpbl.championships "
                  "WHERE verification_status = 'verified'")
 
+# 以與 norm_name 相同的字元類正規化 players.name 後比對（參數化，不拼接）。
+_OWNERS_SQL = ("SELECT id, regexp_replace(name, %s, '', 'g') FROM cpbl.players "
+               "WHERE regexp_replace(name, %s, '', 'g') = ANY(%s)")
+
 
 def _verified(cur) -> dict[int, str]:
     cur.execute(_VERIFIED_SQL)
     return {int(y): code for y, code in cur.fetchall()}
 
 
+def _owners(cur, data: dict[str, Any], key: str) -> Owners:
+    """只查與 key 同一資料列的姓名＋別名（候選列以外的姓名不影響歸戶）。"""
+    names: set[str] = set()
+    for ty in data.get("team_years", []):
+        for p in ty.get("staff", []):
+            ns = _names(p)
+            if key and key in ns:
+                names |= ns
+    if not names:
+        return {}
+    cur.execute(_OWNERS_SQL, (NAME_NOISE_CLASS, NAME_NOISE_CLASS, sorted(names)))
+    out: Owners = {}
+    for pid, n in cur.fetchall():
+        out.setdefault(n, set()).add(pid)
+    return out
+
+
 def fetch_for_player(cur, player_id: str) -> dict[str, Any] | None:
     cur.execute("SELECT name FROM cpbl.players WHERE id = %s", (player_id,))
     row = cur.fetchone()
-    pname = row[0] if row else None
     data = load()
-    unique = False
-    if pname:
-        cur.execute("SELECT count(*) FROM cpbl.players WHERE name = %s", (pname,))
-        unique = int(cur.fetchone()[0] or 0) == 1
-    return staff_for_player(data, _verified(cur), player_id, pname, unique)
+    owners = _owners(cur, data, norm_name(row[0])) if row else {}
+    return staff_for_player(data, _verified(cur), player_id, owners)
 
 
 def fetch_for_coach(cur, name: str) -> dict[str, Any] | None:
-    return staff_for_name(load(), _verified(cur), name)
+    data = load()
+    return staff_for_name(data, _verified(cur), name, _owners(cur, data, norm_name(name)))
