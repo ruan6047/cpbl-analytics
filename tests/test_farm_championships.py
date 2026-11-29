@@ -158,6 +158,25 @@ def test_resource_format_unverified_and_members_pending_until_wp3():
         assert s["source_check"]["status"] in fc.SOURCE_CHECK_STATUSES
 
 
+# WP3 定版（#471，2026-11-30 補抓隔離暫存庫推導）：逐年冠軍賽出賽成員人數黃金值。
+WP3_MEMBER_COUNTS = {2005: 22, 2006: 32, 2007: 23, 2008: 24, 2009: 25, 2010: 27, 2011: 29,
+                     2012: 21, 2013: 26, 2014: 27, 2015: 25, 2016: 24, 2017: 31, 2018: 27,
+                     2019: 22, 2020: 27, 2021: 36, 2022: 27, 2023: 18, 2024: 33, 2025: 33, 2026: 27}
+
+
+def test_resource_members_frozen_by_wp3():
+    by_year = {s["year"]: s for s in fc.load()["seasons"]}
+    assert {y: len(s["members"]["player_ids"]) for y, s in by_year.items()} == WP3_MEMBER_COUNTS
+    for y, s in by_year.items():
+        m = s["members"]
+        assert m["status"] == "listed", y
+        assert all(len(pid) == 10 for pid in m["player_ids"]), y
+        assert set(m["names"]) <= set(m["player_ids"]), y
+        sc = s["source_check"]
+        assert sc["status"] == "opened" and sc["checked_at"], y
+        assert f"GameSno={s['final_game_sno']}" in sc["evidence"], y
+
+
 def test_resource_managers_follow_ruling_3():
     by_year = {s["year"]: s for s in fc.load()["seasons"]}
     listed = {y for y, s in by_year.items() if s["manager"]["status"] == "listed"}
@@ -394,6 +413,36 @@ def test_apply_members_listed_pending_and_names():
     assert by[2026]["members"] == {"status": "listed", "player_ids": ["P1"], "names": {"P1": "甲"}}
     assert by[2025]["members"]["status"] == "pending"  # 2025 沒有任何 box 列
     assert fc.validate(data) == []
+
+
+def _pending_source(data: dict) -> dict:
+    for s in data["seasons"]:  # 資料檔定版後已是 opened；測試從未核對狀態起算
+        s["source_check"] = {"status": "pending", "checked_at": None, "evidence": None}
+    return data
+
+
+def test_apply_members_marks_source_opened_only_when_final_game_has_box_rows():
+    data = _pending_source(_two_year_data())
+    g26 = _ps_games_2026()
+    final26 = next(s for s in data["seasons"] if s["year"] == 2026)["final_game_sno"]
+    box = {2026: [(g.game_sno, "P1", "2" if g.home_team_code == "AEO022" else "1", "甲") for g in g26],
+           2025: [(1, "Q1", "2", "乙")]}  # 2025 封王場 sno 5 沒有 box 列
+    fetched = {(2026, final26): "2026-11-30T04:50:17+08:00", (2025, 5): "2026-11-30T04:53:00+08:00"}
+    fc.apply_members(data, {2025: _games_2025(), 2026: g26}, box, fetched=fetched)
+    by = {s["year"]: s for s in data["seasons"]}
+    sc = by[2026]["source_check"]
+    assert sc["status"] == "opened" and sc["checked_at"] == "2026-11-30T04:50:17+08:00"
+    assert f"GameSno={final26}" in sc["evidence"]
+    assert by[2025]["source_check"]["status"] == "pending"  # 封王場無 box 列 ⇒ 不標已開啟
+    assert fc.validate(data) == []
+
+
+def test_apply_members_without_fetch_record_keeps_source_pending():
+    data = _pending_source(_two_year_data())
+    g26 = _ps_games_2026()
+    box = {2026: [(g.game_sno, "P1", "2" if g.home_team_code == "AEO022" else "1", "甲") for g in g26]}
+    fc.apply_members(data, {2025: _games_2025(), 2026: g26}, box)  # 沒有抓取紀錄
+    assert all(s["source_check"]["status"] == "pending" for s in data["seasons"])
 
 
 def test_apply_members_stops_when_games_disagree_with_resource():
