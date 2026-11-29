@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
+from typing import TypeGuard
 
 from cpbl.db import conn
 from cpbl.franchises import franchise_of
@@ -42,6 +44,17 @@ HEAD_COACH_POS = "一軍總教練"
 BOX_URL = "https://www.cpbl.com.tw/box?year={year}&KindCode={kind}&gameSno={sno}"
 TEAM_PAGE_URL = "https://www.cpbl.com.tw/team/index?teamNo={code}"
 MANAGER_NOTE = "自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）"
+#: 可用的隊碼＝CPBL 官網營運碼形狀（三個大寫英文字母＋三位數字，如 ``AAA011``；``team_dim`` 主鍵同型）。
+_TEAM_CODE_RE = re.compile(r"[A-Z]{3}[0-9]{3}")
+
+
+def usable_team_code(value: object) -> TypeGuard[str]:
+    """隊碼是否可用：字串且整串符合營運碼形狀。
+
+    ``games.home/away_team_code`` 是 ``TEXT``、可為 NULL，賽程匯入照抄來源（審核第 1 輪 finding 4、第 2 輪
+    finding 5）：NULL、空字串、只含空白、前後帶空白、小寫都「不是可用的隊碼」。⛔ 不 strip／不轉大寫後
+    再用——判不出就不寫（fail-closed），由 ``/records`` 的 coverage 揭露缺年。"""
+    return isinstance(value, str) and _TEAM_CODE_RE.fullmatch(value) is not None
 
 
 def coverage_through_year(closure) -> int:
@@ -139,7 +152,8 @@ def ensure_season_champion(cur, closure, *, now: datetime | None = None,
 
     season = getattr(closure, "season", None)
     decided_by = getattr(closure, "decided_by", None)
-    champion = getattr(closure, "champion_team_code", None)
+    raw_champion = getattr(closure, "champion_team_code", None)
+    champion = raw_champion if usable_team_code(raw_champion) else None  # 不可用的隊碼＝判不出冠軍
     if (getattr(closure, "league", None) != MAJOR or getattr(closure, "status", None) != "decided"
             or season is None or not champion or not decided_by
             or decided_by[0] != season or decided_by[1] != "C"):
@@ -160,8 +174,10 @@ def ensure_season_champion(cur, closure, *, now: datetime | None = None,
         return out
     cur.execute(_DECISIVE_SQL, decided_by)
     row = cur.fetchone()
-    # 兩隊都要有值：games.home/away_team_code 可為 NULL，缺另一隊＝判不出亞軍（審核第 1 輪 finding 4）。
-    if not row or not all(row) or champion not in row or row[0] == row[1]:
+    # 兩隊都要是可用的隊碼（``usable_team_code``）：NULL／空字串／空白都判不出亞軍（審核第 1 輪 finding 4、
+    # 第 2 輪 finding 5）。亞軍、冠軍比對都只用這兩個已確認可用的值。
+    if not row or len(row) != 2 or not all(usable_team_code(code) for code in row) \
+            or champion not in row or row[0] == row[1]:
         log.warning("決勝場 %s 找不到或與冠軍 %s 不符（%s）：不補列", decided_by, champion, row)
         return {"action": "no_decisive_game", "year": year, "manager": None}
     runner_up = row[1] if row[0] == champion else row[0]

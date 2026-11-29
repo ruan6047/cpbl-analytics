@@ -162,11 +162,36 @@ def test_farm_closure_is_never_written_as_major_champion():
     assert cur.sql == []
 
 
+@pytest.mark.parametrize("champion", [" ", "AAA011 ", " AAA011", "aaa011", "AAA"])
+def test_unusable_closure_champion_code_never_writes(champion):
+    """審核第 2 輪 finding 5 的同根因窮舉：收官判定的冠軍隊碼同樣要是可用的隊碼才寫（決勝場與它逐字比對、
+    冠軍列與總教練查詢都用它）。決勝場給同一個不可用值時也不得補列。"""
+    cur = _Cur(decisive=(champion, "ACN011"))
+
+    out = ch.ensure_season_champion(cur, replace(REAL_MAJOR_2026, champion_team_code=champion), now=NOW, env={})
+
+    assert out["action"] == "not_decided"
+    assert cur.sql == []
+
+
+@pytest.mark.parametrize(("code", "usable"), [
+    ("AAA011", True), ("ACN011", True), ("AKP011", True),
+    (None, False), ("", False), (" ", False), ("\t", False), (" AAA011", False), ("AAA011 ", False),
+    ("aaa011", False), ("AAA01", False), ("AAA0111", False), ("AA0011", False), (11, False),
+])
+def test_usable_team_code_is_the_operating_code_shape(code, usable):
+    assert ch.usable_team_code(code) is usable
+
+
 @pytest.mark.parametrize("decisive", [
     None, ("AJL011", "ACN011"),
     # 審核第 1 輪 finding 4：games.home/away_team_code 可為 NULL（002_games.sql），冠軍在場但另一隊缺值
     # ⇒ 亞軍判不出，⛔ 不得寫成 runner_up NULL 的 verified 列。
     ("AAA011", None), (None, "AAA011"), ("AAA011", ""), ("", "AAA011"),
+    # 審核第 2 輪 finding 5：只擋 NULL／空字串不夠；另一方必須是「可用的隊碼」（營運碼形狀 AAA011）。
+    # 只含空白、前後帶空白、小寫、型別不是字串，都判不出亞軍 ⇒ ⛔ 不寫。
+    ("AAA011", " "), (" ", "AAA011"), ("AAA011", "\t"), ("AAA011", " ACN011"), ("AAA011", "ACN011 "),
+    ("AAA011", "acn011"), ("AAA011", "ACN"), ("AAA011", 11), ("AAA011 ", "ACN011"),
 ])
 def test_decisive_game_missing_or_inconsistent_writes_nothing(decisive):
     cur = _Cur(decisive=decisive)
