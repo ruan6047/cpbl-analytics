@@ -1,10 +1,10 @@
 {
  "schema_version": 1,
  "through_year": 2025,
- "generated_at": "2026-11-29T02:46:25+08:00",
+ "generated_at": "2026-11-29T08:28:00+08:00",
  "generator": {
-  "script": "scripts/build_championship_staff.py",
-  "commit": "e7960e0bd6fe77b6128d89dfa964be15573fe8ea"
+  "method": "manual",
+  "description": "人工查兩個維基原文後直接編輯；需求方 #470 裁定查證不寫程序，要補新冠軍年時人工直接改本檔"
  },
  "note": "名單取自台灣棒球維基館球隊年表與中文維基百科冠軍模板，不保證完整。",
  "team_years": [
@@ -255,7 +255,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「1993.02.20　繼徐生明之後，兄弟隊教練江仲豪也登錄為球員。」",
      "player_id": null
     }
    ]
@@ -297,6 +297,20 @@
      "single_source": false,
      "supplement_urls": [],
      "note": null,
+     "player_id": null
+    },
+    {
+     "name": "林百亨",
+     "wiki_title": "林百亨",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "原文「1994.05.04　象隊林百亨兼任投捕教練。」",
      "player_id": null
     },
     {
@@ -366,7 +380,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「1995.01.04　守備教練李聰智請辭獲准，由呂文生升任守備助理教練，但仍兼球員。」",
      "player_id": null
     },
     {
@@ -781,7 +795,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「1999.04.26 味全龍召開記者會譴責暴力事件的發生，發表請有關單位盡早緝凶到案、總教練職務由首席教練寺岡暫代、徐總教練住所附近及家人安全請警方保護、龍隊比賽請在地警力加強安全維護、球團對徐總教練後續問題處理將負起照顧之責。」",
      "player_id": null
     },
     {
@@ -1016,7 +1030,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「原任總教練林百亨自熱身賽三戰盡墨，到球季開始後前兩週六場比賽一勝五敗，戰績不佳而交出兵權，轉任兄弟象隊投捕教練。」",
      "player_id": null
     },
     {
@@ -1320,6 +1334,20 @@
    "suspected_copy_of": null,
    "staff": [
     {
+     "name": "廖俊銘",
+     "wiki_title": "廖俊銘",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "原文「投手教練廖俊銘即日起解職」；原文「10月01日  興農球團總裁楊天發宣布任中傑領隊、陳威成總教練、廖俊銘投手教練即日起解職。」",
+     "player_id": null
+    },
+    {
      "name": "泰迪",
      "wiki_title": "泰迪",
      "aliases": [],
@@ -1347,6 +1375,20 @@
      "single_source": false,
      "supplement_urls": [],
      "note": null,
+     "player_id": null
+    },
+    {
+     "name": "葛沙達",
+     "wiki_title": "葛沙達",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "原文「離隊人員：葛沙達（5月，教練）」",
      "player_id": null
     },
     {
@@ -1389,7 +1431,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": "原文「總教練：陳威成-->劉榮華」",
+     "note": "原文「總教練：陳威成-->劉榮華」；原文「10月01日  興農球團總裁楊天發宣布任中傑領隊、陳威成總教練、廖俊銘投手教練即日起解職。領隊職由原趙宏文處長接任，總教練職由原劉榮華首席教練接任。」",
      "player_id": null
     }
    ]
@@ -1434,6 +1476,20 @@
      "player_id": null
     },
     {
+     "name": "泰迪",
+     "wiki_title": "泰迪T.M",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "離隊人員 原文「教　練：蔡重光(7月)、泰　迪(7月)」；原文「06月17日  興農牛隊外籍打擊教練泰迪與防護員桑塔那不假離開球隊。」",
+     "player_id": null
+    },
+    {
      "name": "胡長豪",
      "wiki_title": "胡長豪",
      "aliases": [],
@@ -1463,19 +1519,34 @@
      "player_id": null
     },
     {
+     "name": "蔡重光",
+     "wiki_title": "蔡重光",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "離隊人員 原文「教　練：蔡重光(7月)、泰　迪(7月)」",
+     "player_id": null
+    },
+    {
      "name": "闕樹木",
      "wiki_title": null,
      "aliases": [],
      "level": "未分層",
      "title": "內野守備教練",
      "sources": [
+      "twbsball",
       "zhwiki"
      ],
-     "single_source": true,
+     "single_source": false,
      "supplement_urls": [
       "https://twbsball.dils.tku.edu.tw/wiki/index.php/闕樹木"
      ],
-     "note": "台灣棒球維基館同頁原文：球員轉教練：闕樹木(4月)、飛 勇(7月)、黃忠義(7月，仍兼球員)／04月20日 闕樹木轉任牛隊教練，生涯成績為打擊率2成31、197分打點、15支全壘打。；個人條目：中華職棒興農牛隊內野守備教練（2005年）",
+     "note": "原文「球員轉教練：闕樹木(4月)、飛　勇(7月)、黃忠義(7月，仍兼球員)」；原文「04月20日  闕樹木轉任牛隊教練，生涯成績為打擊率2成31、197分打點、15支全壘打。」；個人條目：中華職棒興農牛隊內野守備教練（2005年）",
      "player_id": null
     },
     {
@@ -1485,13 +1556,28 @@
      "level": "未分層",
      "title": "投手教練",
      "sources": [
+      "twbsball",
       "zhwiki"
      ],
-     "single_source": true,
+     "single_source": false,
      "supplement_urls": [
       "https://twbsball.dils.tku.edu.tw/wiki/index.php/飛勇J.A"
      ],
-     "note": "台灣棒球維基館同頁原文：球員轉教練：闕樹木(4月)、飛 勇(7月)、黃忠義(7月，仍兼球員)；個人條目：中華職棒興農牛隊投手教練（2005年）",
+     "note": "原文「球員轉教練：闕樹木(4月)、飛　勇(7月)、黃忠義(7月，仍兼球員)」；個人條目：中華職棒興農牛隊投手教練（2005年）",
+     "player_id": null
+    },
+    {
+     "name": "黃忠義",
+     "wiki_title": "黃忠義(1967)",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "原文「球員轉教練：闕樹木(4月)、飛　勇(7月)、黃忠義(7月，仍兼球員)」；原文「07月28日  興農牛上半季調薪尚未完全定案，不過球季開打時受傷的陽建福將減薪40%。同時也宣布球隊人事異動，黃忠義兼任內野和打擊助理教練，球團負責人楊天發表示，黃忠義是牛隊最資深的戰將，希望年輕球員多多向他學習。」",
      "player_id": null
     }
    ]
@@ -1691,6 +1777,20 @@
      "player_id": null
     },
     {
+     "name": "井上修",
+     "wiki_title": "井上修",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "原文「總教練大橋穰與教練酒井光次郎、井上修在4月18日起停職一週，之後在4月25日正式解除合約。」；原文「04月18日  球季開打至今戰績4勝13敗、勝率只有2成35排名最後，球團宣布總教練大橋穰、首席兼打擊教練井上修、投手教練酒井光次郎等3名日籍教練停職一週，由守備教練羅國璋暫代總教練，吳俊良擔任投手教練職務。」",
+     "player_id": null
+    },
+    {
      "name": "吳俊良",
      "wiki_title": "吳俊良",
      "aliases": [],
@@ -1702,7 +1802,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「04月18日  球季開打至今戰績4勝13敗、勝率只有2成35排名最後，球團宣布總教練大橋穰、首席兼打擊教練井上修、投手教練酒井光次郎等3名日籍教練停職一週，由守備教練羅國璋暫代總教練，吳俊良擔任投手教練職務。」",
      "player_id": null
     },
     {
@@ -1761,6 +1861,20 @@
      "single_source": true,
      "supplement_urls": [],
      "note": "原文註「二軍教練」",
+     "player_id": null
+    },
+    {
+     "name": "酒井光次郎",
+     "wiki_title": "酒井光次郎",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "原文「總教練大橋穰與教練酒井光次郎、井上修在4月18日起停職一週，之後在4月25日正式解除合約。」；原文「04月18日  球季開打至今戰績4勝13敗、勝率只有2成35排名最後，球團宣布總教練大橋穰、首席兼打擊教練井上修、投手教練酒井光次郎等3名日籍教練停職一週，由守備教練羅國璋暫代總教練，吳俊良擔任投手教練職務。」",
      "player_id": null
     }
    ]
@@ -2205,7 +2319,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「2010.08.27 首席教練陳琦豐結束兩場代理總教練之賽事，戰績一勝一敗（同期間La New兩勝、興農一勝一敗、統一兩敗）。」",
      "player_id": null
     },
     {
@@ -2220,7 +2334,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「捕　手：陳智弘、陳炫綸、林家緯、葉君璋、陳瑞昌（兼任教練）」",
      "player_id": null
     },
     {
@@ -2625,6 +2739,20 @@
      "player_id": null
     },
     {
+     "name": "中島輝士",
+     "wiki_title": "中島輝士",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "離隊人員 原文「教練團：中島輝士、紀藤真琴、吳志峯(二軍)8月解約」；原文「2013年08月04日，教練團季中調整，日籍總教練中島輝士與投手教練紀藤真琴下二軍，宣布總教練一職，由原打擊教練陳連宏暫代，另外投手教練部分，由洋投費古洛代理。」；原文「2013年08月12日，在台南出戰義大隊，潘威倫主投5局失2分，拿下個人生涯第110勝，終場獅隊以8比4擊敗義大犀牛。同日日籍教練中島輝士與紀藤真琴轉任球團顧問。」",
+     "player_id": null
+    },
+    {
      "name": "吳佳榮",
      "wiki_title": "吳佳榮",
      "aliases": [],
@@ -2638,6 +2766,20 @@
      "supplement_urls": [],
      "note": null,
      "player_id": null
+    },
+    {
+     "name": "吳志峯",
+     "wiki_title": "吳志峯",
+     "aliases": [],
+     "level": "二軍",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "離隊人員 原文「教練團：中島輝士、紀藤真琴、吳志峯(二軍)8月解約」",
+     "player_id": "0000003165"
     },
     {
      "name": "王子菘",
@@ -2655,6 +2797,20 @@
      "player_id": null
     },
     {
+     "name": "紀藤真琴",
+     "wiki_title": "紀藤真琴",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "離隊人員 原文「教練團：中島輝士、紀藤真琴、吳志峯(二軍)8月解約」；原文「2013年08月04日，教練團季中調整，日籍總教練中島輝士與投手教練紀藤真琴下二軍，宣布總教練一職，由原打擊教練陳連宏暫代，另外投手教練部分，由洋投費古洛代理。」；原文「2013年08月12日，在台南出戰義大隊，潘威倫主投5局失2分，拿下個人生涯第110勝，終場獅隊以8比4擊敗義大犀牛。同日日籍教練中島輝士與紀藤真琴轉任球團顧問。」",
+     "player_id": null
+    },
+    {
      "name": "羅國璋",
      "wiki_title": "羅國璋",
      "aliases": [],
@@ -2666,7 +2822,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文（年度戰績表，羅國璋列備註）「因中島輝士開季前三場被禁賽而代理」",
      "player_id": null
     },
     {
@@ -2695,7 +2851,7 @@
      ],
      "single_source": false,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「許聖杰退休轉任隊史首位「專任」球探（於此之前皆以二軍教練兼職）。」",
      "player_id": null
     },
     {
@@ -2709,7 +2865,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "球員兼任教練：原文「高建三、費古洛8月4日起兼任教練。」；原文「2013年08月04日，教練團季中調整，日籍總教練中島輝士與投手教練紀藤真琴下二軍，宣布總教練一職，由原打擊教練陳連宏暫代，另外投手教練部分，由洋投費古洛代理。」",
      "player_id": null
     },
     {
@@ -2738,7 +2894,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "球員兼任教練：原文「高建三、費古洛8月4日起兼任教練。」",
      "player_id": null
     },
     {
@@ -3094,6 +3250,20 @@
      "player_id": null
     },
     {
+     "name": "石志偉",
+     "wiki_title": "石志偉",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "離隊人員 原文「教練：蘭斯父（客座，04月02日）、石志偉(06月21日)」",
+     "player_id": null
+    },
+    {
      "name": "蔡昱詳",
      "wiki_title": "蔡昱詳",
      "aliases": [],
@@ -3106,6 +3276,21 @@
      "single_source": false,
      "supplement_urls": [],
      "note": null,
+     "player_id": null
+    },
+    {
+     "name": "蘭斯父",
+     "wiki_title": "蘭斯父C.L",
+     "aliases": [],
+     "level": "未分層",
+     "title": "客座打擊教練",
+     "sources": [
+      "twbsball",
+      "zhwiki"
+     ],
+     "single_source": false,
+     "supplement_urls": [],
+     "note": "原文「新進人員：蘭斯父」；原文「教練：蘭斯父（客座，04月02日）、石志偉(06月21日)」",
      "player_id": null
     },
     {
@@ -3367,6 +3552,21 @@
      "supplement_urls": [],
      "note": null,
      "player_id": null
+    },
+    {
+     "name": "馮喬許",
+     "wiki_title": "馮喬許V.J",
+     "aliases": [],
+     "level": "未分層",
+     "title": "客座打擊教練",
+     "sources": [
+      "twbsball",
+      "zhwiki"
+     ],
+     "single_source": false,
+     "supplement_urls": [],
+     "note": "原文「不續約　：馮勝賢、李居明、馮喬許、大　威」",
+     "player_id": null
     }
    ]
   },
@@ -3580,7 +3780,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "原文「備註：許躍騰轉任教練。」",
      "player_id": null
     },
     {
@@ -4083,6 +4283,20 @@
    "suspected_copy_of": null,
    "staff": [
     {
+     "name": "傑克",
+     "wiki_title": "傑克R.S",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "新進人員 原文「教練：納瓦洛、陳連宏、傑　克、羅錦龍、朱元勤」；離隊人員 原文「教練：傑　克、黃甘霖、安德魯、江奕昌」",
+     "player_id": null
+    },
+    {
      "name": "凃壯勳",
      "wiki_title": "凃壯勳",
      "aliases": [
@@ -4130,6 +4344,20 @@
      "player_id": null
     },
     {
+     "name": "朱元勤",
+     "wiki_title": "朱元勤",
+     "aliases": [],
+     "level": "未分層",
+     "title": null,
+     "sources": [
+      "twbsball"
+     ],
+     "single_source": true,
+     "supplement_urls": [],
+     "note": "新進人員 原文「教練：納瓦洛、陳連宏、傑　克、羅錦龍、朱元勤」",
+     "player_id": null
+    },
+    {
      "name": "林偉",
      "wiki_title": "林偉(1986)",
      "aliases": [],
@@ -4148,11 +4376,12 @@
      "wiki_title": "納瓦洛J.N",
      "aliases": [],
      "level": "一軍",
-     "title": null,
+     "title": "投手教練",
      "sources": [
-      "twbsball"
+      "twbsball",
+      "zhwiki"
      ],
-     "single_source": true,
+     "single_source": false,
      "supplement_urls": [],
      "note": null,
      "player_id": null
@@ -4164,13 +4393,14 @@
      "level": "未分層",
      "title": "牛棚教練",
      "sources": [
+      "twbsball",
       "zhwiki"
      ],
-     "single_source": true,
+     "single_source": false,
      "supplement_urls": [
       "https://twbsball.dils.tku.edu.tw/wiki/index.php/羅錦龍"
      ],
-     "note": "台灣棒球維基館同頁原文：傅于剛、林威志、施子謙、賴泊凱、林 航、林其緯、鄭鈞仁、方建德、羅錦龍、江承峰、／教練：納瓦洛、陳連宏、傑 克、羅錦龍、朱元勤；個人條目：中華職棒統一7-ELEVEn獅隊牛棚教練（2019年12月～2022年11月）",
+     "note": "新進人員 原文「教練：納瓦洛、陳連宏、傑　克、羅錦龍、朱元勤」；個人條目：中華職棒統一7-ELEVEn獅隊牛棚教練（2019年12月～2022年11月）",
      "player_id": null
     },
     {
@@ -4603,7 +4833,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "新進人員 原文「教練：王峻杰、黃稚峰(球員轉教練)、許峰賓、艾迪頓」",
      "player_id": null
     }
    ]
@@ -5526,7 +5756,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "離隊人員 原文「教　練：許峰賓、陳偉漢（2024/05出）」；轉換身份 原文「教　練：陳偉漢（球員轉教練）」",
      "player_id": null
     },
     {
@@ -5871,7 +6101,7 @@
      ],
      "single_source": true,
      "supplement_urls": [],
-     "note": null,
+     "note": "隊內異動 原文「轉　任：許禹壕（球員轉教練）」",
      "player_id": null
     },
     {
