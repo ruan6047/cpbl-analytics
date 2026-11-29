@@ -48,10 +48,13 @@ export type CoachFarmChampionships = {
 const CHIP = "rounded bg-surface-2 px-1 py-0.5 text-[10px] font-semibold text-faint";
 const PENDING = <span className="text-faint">待確認</span>;
 
+// 代訓藍隊（ZZZ001）不屬任何球團、沒有隊徽可解析，TeamLogo 會退化成「?」字母章，故只寫隊名。
+const NO_LOGO = new Set(["ZZZ001"]);
+
 function Team({ code, name }: { code: string; name: string | null }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <TeamLogo code={code} name={name} size={16} decorative />
+      {!NO_LOGO.has(code) && <TeamLogo code={code} name={name} size={16} decorative />}
       <span>{name ?? code}</span>
     </span>
   );
@@ -61,13 +64,19 @@ function sourceLabel(url: string): string {
   return url.startsWith("https://twbsball.dils.tku.edu.tw/") ? "台灣棒球維基館" : "來源";
 }
 
+// 多個來源同站時只寫一次站名，連結以編號並排（單行，避免表格列被撐高）。
 function Sources({ urls }: { urls: string[] }) {
+  if (!urls.length) return null;
+  const link = "text-accent hover:underline";
+  if (urls.length === 1) {
+    return <a href={urls[0]} target="_blank" rel="noopener noreferrer" className={link}>{sourceLabel(urls[0])}</a>;
+  }
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <span className="text-faint">{sourceLabel(urls[0])}</span>
       {urls.map((u, i) => (
-        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
-          {sourceLabel(u)}{urls.length > 1 ? ` ${i + 1}` : ""}
-        </a>
+        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className={link}
+          aria-label={`${sourceLabel(u)}來源 ${i + 1}`}>{i + 1}</a>
       ))}
     </span>
   );
