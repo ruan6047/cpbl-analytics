@@ -230,6 +230,7 @@ export default function PersonPage() {
   if (err) return <EmptyState>查無此人（kind 僅支援 coach / umpire）。</EmptyState>;
   if (kind === "coach" && coach) {
     // #470：有教練團奪冠紀錄者（含退役純教練）也顯示個人頁；入口維持不變（D1）。
+    // API 只回不屬於任何球員頁的列（已歸到球員頁者在此為 null），故此條件不會開啟有球員頁者的教練頁。
     if (!coach.roles.length && !coach.manager_eras.length && !coach.staff_championships?.items.length) {
       return <EmptyState>查無此教練。</EmptyState>;
     }

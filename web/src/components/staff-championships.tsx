@@ -50,7 +50,8 @@ export function StaffChampionshipsSection({ data, heading }: {
 }) {
   if (!data || !data.items.length) return null;
   const cols: Column<StaffChampionshipItem>[] = [
-    { header: "年度", cell: (r) => String(r.year), nowrap: true },
+    // 年度為固定首欄：行動端寬表橫捲時鎖住（UI_UX_SYSTEM §1 原則 6、§7）
+    { header: "年度", cell: (r) => String(r.year), nowrap: true, sticky: true },
     {
       header: "球隊",
       cell: (r) => (

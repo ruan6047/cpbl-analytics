@@ -60,6 +60,13 @@ test("single source flagged and missing years listed", () => {
   assert.match(t, /以下冠軍隊年來源沒有教練團名單：1994/);
 });
 
+test("year column is sticky on wide-table scroll (UI_UX_SYSTEM §1-6, §7)", () => {
+  const html = renderToStaticMarkup(<StaffChampionshipsSection data={DATA} heading="h" />);
+  // 表頭與每列首欄（年度）都要套 sticky-col，行動端橫捲時鎖住
+  assert.match(html, /<th[^>]*class="[^"]*sticky-col[^"]*"[^>]*>年度<\/th>/);
+  assert.match(html, /<td[^>]*class="[^"]*sticky-col[^"]*"[^>]*>2023<\/td>/);
+});
+
 test("renders nothing without items", () => {
   assert.equal(renderToStaticMarkup(<StaffChampionshipsSection data={{ ...DATA, items: [] }} heading="h" />), "");
 });
