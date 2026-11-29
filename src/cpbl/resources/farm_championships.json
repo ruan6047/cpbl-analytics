@@ -1,0 +1,835 @@
+{
+ "schema_version": 1,
+ "generated_at": "2026-11-29T23:30:00+08:00",
+ "generator": {
+  "series": "python -m cpbl.farm_championships series --ps-dir <#471 研究 R3 raw/prod>",
+  "members": "python -m cpbl.farm_championships members --ps-dir <#471 研究 R3 raw/prod> --dsn <隔離暫存庫>（WP3，尚未執行）",
+  "manual": "總教練與當年隊名人工依 #471 研究 R2 §2、R3 §5.4 及需求方 2026-11-29 裁定填寫"
+ },
+ "note": "冠軍、對手與比數取自官網二軍總冠軍賽逐場資料；總教練與當年隊名取自台灣棒球維基館（非官方）。",
+ "seasons": [
+  {
+   "year": 2005,
+   "champion_team_code": "ZZZ001",
+   "champion_team_name": "代訓藍隊",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "La New二軍",
+   "wins": 3,
+   "losses": 1,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2005-12-23",
+   "source_url": "https://www.cpbl.com.tw/box?year=2005&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [
+    {
+     "team_code": "AJK022",
+     "name": "La New二軍",
+     "url": "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "note": "官方 GameDatas 回後來隊名「Lamigo二軍」；當年為 La New 熊隊二軍（裁定衝突 4）"
+    }
+   ],
+   "manager": {
+    "name": "李來發",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/李來發"
+    ],
+    "note": "只有總覽表明寫；個人條目只寫為中信鯨二軍總教練（2004/01/08～2005），沒寫帶代訓藍隊（裁定衝突 3：依總覽表顯示）"
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2006,
+   "champion_team_code": "ZZZ001",
+   "champion_team_name": "代訓藍隊",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "La New二軍",
+   "wins": 4,
+   "losses": 3,
+   "ties": 0,
+   "games": 7,
+   "final_game_sno": 7,
+   "final_game_date": "2006-10-01",
+   "source_url": "https://www.cpbl.com.tw/box?year=2006&KindCode=F&gameSno=7",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [
+    {
+     "team_code": "AJK022",
+     "name": "La New二軍",
+     "url": "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "note": "官方 GameDatas 回後來隊名「Lamigo二軍」；當年為 La New 熊隊二軍（裁定衝突 4）"
+    }
+   ],
+   "manager": {
+    "name": "李杜宏",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/李杜宏"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2007,
+   "champion_team_code": "ZZZ001",
+   "champion_team_name": "代訓藍隊",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "La New二軍",
+   "wins": 4,
+   "losses": 1,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 5,
+   "final_game_date": "2007-10-13",
+   "source_url": "https://www.cpbl.com.tw/box?year=2007&KindCode=F&gameSno=5",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [
+    {
+     "team_code": "AJK022",
+     "name": "La New二軍",
+     "url": "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "note": "官方 GameDatas 回後來隊名「Lamigo二軍」；當年為 La New 熊隊二軍（裁定衝突 4）"
+    }
+   ],
+   "manager": {
+    "name": null,
+    "status": "pending",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽"
+    ],
+    "note": "總覽表列林百亨，但林百亨個人條目該期職稱為兄弟象二軍教練（非總教練），來源衝突（裁定衝突 3：待確認）"
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2008,
+   "champion_team_code": "AHH022",
+   "champion_team_name": "中信二軍",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "La New二軍",
+   "wins": 4,
+   "losses": 3,
+   "ties": 0,
+   "games": 7,
+   "final_game_sno": 7,
+   "final_game_date": "2008-09-30",
+   "source_url": "https://www.cpbl.com.tw/box?year=2008&KindCode=F&gameSno=7",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [
+    {
+     "team_code": "AJK022",
+     "name": "La New二軍",
+     "url": "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "note": "官方 GameDatas 回後來隊名「Lamigo二軍」；當年為 La New 熊隊二軍（裁定衝突 4）"
+    }
+   ],
+   "manager": {
+    "name": "李來發",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/李來發",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中信鯨隊/中信鯨隊的職棒十二年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2009,
+   "champion_team_code": "AJK022",
+   "champion_team_name": "La New二軍",
+   "runner_up_team_code": "ADD022",
+   "runner_up_team_name": "統一7-ELEVEn獅二軍",
+   "wins": 4,
+   "losses": 0,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2009-09-30",
+   "source_url": "https://www.cpbl.com.tw/box?year=2009&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [
+    {
+     "team_code": "AJK022",
+     "name": "La New二軍",
+     "url": "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "note": "官方 GameDatas 回後來隊名「Lamigo二軍」；當年為 La New 熊隊二軍（裁定衝突 4）"
+    }
+   ],
+   "manager": {
+    "name": "蔡榮宗",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/蔡榮宗",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/La New熊隊/La New熊隊的職棒六年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2010,
+   "champion_team_code": "ADD022",
+   "champion_team_name": "統一7-ELEVEn獅二軍",
+   "runner_up_team_code": "AEG022",
+   "runner_up_team_name": "興農二軍",
+   "wins": 4,
+   "losses": 3,
+   "ties": 0,
+   "games": 7,
+   "final_game_sno": 7,
+   "final_game_date": "2010-09-30",
+   "source_url": "https://www.cpbl.com.tw/box?year=2010&KindCode=F&gameSno=7",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "羅敏卿",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/羅敏卿",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/統一7-ELEVEn獅隊/統一7-ELEVEn獅隊的職棒二十一年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2011,
+   "champion_team_code": "AJK022",
+   "champion_team_name": "Lamigo二軍",
+   "runner_up_team_code": "AEG022",
+   "runner_up_team_name": "興農二軍",
+   "wins": 4,
+   "losses": 2,
+   "ties": 1,
+   "games": 7,
+   "final_game_sno": 7,
+   "final_game_date": "2011-10-07",
+   "source_url": "https://www.cpbl.com.tw/box?year=2011&KindCode=F&gameSno=7",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "郭建霖",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/郭建霖",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/Lamigo桃猿隊/Lamigo桃猿隊的職棒八年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2012,
+   "champion_team_code": "ACC022",
+   "champion_team_name": "兄弟二軍",
+   "runner_up_team_code": "ADD022",
+   "runner_up_team_name": "統一7-ELEVEn獅二軍",
+   "wins": 4,
+   "losses": 1,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 5,
+   "final_game_date": "2012-09-30",
+   "source_url": "https://www.cpbl.com.tw/box?year=2012&KindCode=F&gameSno=5",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "馮勝賢",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/馮勝賢",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/兄弟象隊/兄弟象隊的職棒二十三年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2013,
+   "champion_team_code": "AEM022",
+   "champion_team_name": "義大二軍",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "Lamigo二軍",
+   "wins": 4,
+   "losses": 2,
+   "ties": 0,
+   "games": 6,
+   "final_game_sno": 6,
+   "final_game_date": "2013-10-08",
+   "source_url": "https://www.cpbl.com.tw/box?year=2013&KindCode=F&gameSno=6",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "陳威志",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/陳威志(1975)",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/義大犀牛隊/義大犀牛隊的職棒元年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2014,
+   "champion_team_code": "ADD022",
+   "champion_team_name": "統一7-ELEVEn獅二軍",
+   "runner_up_team_code": "ACN022",
+   "runner_up_team_name": "中信兄弟二軍",
+   "wins": 3,
+   "losses": 2,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 5,
+   "final_game_date": "2014-10-05",
+   "source_url": "https://www.cpbl.com.tw/box?year=2014&KindCode=F&gameSno=5",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "黃甘霖",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/黃甘霖",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/統一7-ELEVEn獅隊/統一7-ELEVEn獅隊的職棒二十五年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2015,
+   "champion_team_code": "AJK022",
+   "champion_team_name": "Lamigo二軍",
+   "runner_up_team_code": "ACN022",
+   "runner_up_team_name": "中信兄弟二軍",
+   "wins": 3,
+   "losses": 1,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2015-09-26",
+   "source_url": "https://www.cpbl.com.tw/box?year=2015&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "郭建霖",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/郭建霖",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/Lamigo桃猿隊/Lamigo桃猿隊的職棒十二年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2016,
+   "champion_team_code": "ACN022",
+   "champion_team_name": "中信兄弟二軍",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "Lamigo二軍",
+   "wins": 3,
+   "losses": 2,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 5,
+   "final_game_date": "2016-09-26",
+   "source_url": "https://www.cpbl.com.tw/box?year=2016&KindCode=F&gameSno=5",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "大威",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/大威D.W",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中信兄弟隊/中信兄弟隊的職棒三年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2017,
+   "champion_team_code": "ACN022",
+   "champion_team_name": "中信兄弟二軍",
+   "runner_up_team_code": "AEO022",
+   "runner_up_team_name": "富邦悍將二軍",
+   "wins": 3,
+   "losses": 1,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2017-09-30",
+   "source_url": "https://www.cpbl.com.tw/box?year=2017&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "大威",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/大威D.W",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中信兄弟隊/中信兄弟隊的職棒四年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2018,
+   "champion_team_code": "ACN022",
+   "champion_team_name": "中信兄弟二軍",
+   "runner_up_team_code": "AJK022",
+   "runner_up_team_name": "Lamigo二軍",
+   "wins": 3,
+   "losses": 1,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2018-09-29",
+   "source_url": "https://www.cpbl.com.tw/box?year=2018&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "林威助",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/林威助",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中信兄弟隊/中信兄弟隊的職棒五年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2019,
+   "champion_team_code": "ACN022",
+   "champion_team_name": "中信兄弟二軍",
+   "runner_up_team_code": "AEO022",
+   "runner_up_team_name": "富邦悍將二軍",
+   "wins": 3,
+   "losses": 0,
+   "ties": 0,
+   "games": 3,
+   "final_game_sno": 3,
+   "final_game_date": "2019-10-01",
+   "source_url": "https://www.cpbl.com.tw/box?year=2019&KindCode=F&gameSno=3",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "林威助",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/林威助",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中信兄弟隊/中信兄弟隊的職棒六年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2020,
+   "champion_team_code": "AAA011",
+   "champion_team_name": "味全龍",
+   "runner_up_team_code": "ACN022",
+   "runner_up_team_name": "中信兄弟二軍",
+   "wins": 3,
+   "losses": 1,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2020-10-03",
+   "source_url": "https://www.cpbl.com.tw/box?year=2020&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "葉君璋",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/葉君璋",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/味全龍隊/味全龍隊的職棒十二年"
+    ],
+    "note": "2020 味全龍只打二軍、未分一二軍，為球隊總教練"
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2021,
+   "champion_team_code": "ACN022",
+   "champion_team_name": "中信兄弟二軍",
+   "runner_up_team_code": "AJL022",
+   "runner_up_team_name": "樂天桃猿二軍",
+   "wins": 3,
+   "losses": 2,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 5,
+   "final_game_date": "2021-11-21",
+   "source_url": "https://www.cpbl.com.tw/box?year=2021&KindCode=F&gameSno=5",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "林明憲",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/林明憲",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中信兄弟隊/中信兄弟隊的職棒八年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2022,
+   "champion_team_code": "AEO022",
+   "champion_team_name": "富邦悍將二軍",
+   "runner_up_team_code": "ACN022",
+   "runner_up_team_name": "中信兄弟二軍",
+   "wins": 3,
+   "losses": 1,
+   "ties": 0,
+   "games": 4,
+   "final_game_sno": 4,
+   "final_game_date": "2022-10-22",
+   "source_url": "https://www.cpbl.com.tw/box?year=2022&KindCode=F&gameSno=4",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "陳金鋒",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/陳金鋒",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/富邦悍將隊/富邦悍將隊的職棒六年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2023,
+   "champion_team_code": "AKP011",
+   "champion_team_name": "台鋼雄鷹",
+   "runner_up_team_code": "AEO022",
+   "runner_up_team_name": "富邦悍將二軍",
+   "wins": 3,
+   "losses": 0,
+   "ties": 0,
+   "games": 3,
+   "final_game_sno": 3,
+   "final_game_date": "2023-10-20",
+   "source_url": "https://www.cpbl.com.tw/box?year=2023&KindCode=F&gameSno=3",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "洪一中",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/洪一中",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/台鋼雄鷹隊/台鋼雄鷹隊的職棒二年"
+    ],
+    "note": "2023 台鋼雄鷹只打二軍、未分一二軍，為球隊總教練"
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2024,
+   "champion_team_code": "AAA022",
+   "champion_team_name": "味全龍二軍",
+   "runner_up_team_code": "ADD022",
+   "runner_up_team_name": "統一7-ELEVEn獅二軍",
+   "wins": 3,
+   "losses": 2,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 2,
+   "final_game_date": "2024-10-07",
+   "source_url": "https://www.cpbl.com.tw/box?year=2024&KindCode=F&gameSno=2",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "張家浩",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/張家浩(1976)",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/味全龍隊/味全龍隊的職棒十六年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2025,
+   "champion_team_code": "AKP022",
+   "champion_team_name": "台鋼雄鷹二軍",
+   "runner_up_team_code": "AEO022",
+   "runner_up_team_name": "富邦悍將二軍",
+   "wins": 3,
+   "losses": 2,
+   "ties": 0,
+   "games": 5,
+   "final_game_sno": 5,
+   "final_game_date": "2025-10-05",
+   "source_url": "https://www.cpbl.com.tw/box?year=2025&KindCode=F&gameSno=5",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "林振賢",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/林振賢",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/台鋼雄鷹隊/台鋼雄鷹隊的職棒四年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  },
+  {
+   "year": 2026,
+   "champion_team_code": "AEO022",
+   "champion_team_name": "富邦悍將二軍",
+   "runner_up_team_code": "AKP022",
+   "runner_up_team_name": "台鋼雄鷹二軍",
+   "wins": 3,
+   "losses": 0,
+   "ties": 0,
+   "games": 3,
+   "final_game_sno": 3,
+   "final_game_date": "2026-10-02",
+   "source_url": "https://www.cpbl.com.tw/box?year=2026&KindCode=F&gameSno=3",
+   "source_check": {
+    "status": "pending",
+    "checked_at": null,
+    "evidence": null
+   },
+   "format_official": false,
+   "name_sources": [],
+   "manager": {
+    "name": "酒井忠晴",
+    "status": "listed",
+    "source_urls": [
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/中華職棒大聯盟二軍總冠軍賽",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/酒井忠晴",
+     "https://twbsball.dils.tku.edu.tw/wiki/index.php/富邦悍將隊/富邦悍將隊的職棒十年"
+    ],
+    "note": null
+   },
+   "members": {
+    "status": "pending",
+    "player_ids": [],
+    "names": {}
+   }
+  }
+ ]
+}

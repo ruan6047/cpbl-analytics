@@ -64,6 +64,7 @@ EXPECTED = {
     "/api/v1/projections/pitching",
     "/api/v1/records",
     "/api/v1/records/championships",
+    "/api/v1/records/farm-championships",
     "/api/v1/records/postseason",
     "/api/v1/records/team",
     "/api/v1/season/batting-leaders",

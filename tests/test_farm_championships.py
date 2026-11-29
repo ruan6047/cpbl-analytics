@@ -1,0 +1,414 @@
+"""#471 二軍歷年總冠軍：純函式、資料檔結構、即時推導與歸戶（不碰 DB；DB 一律以假 cursor 代替）。
+
+真實樣本：
+- ``tests/fixtures/getgamedatas_F_2026_raw.json``：2026 F 官網 getgamedatas 原始回應（#391）。
+- ``tests/fixtures/season_close_391_real.json`` 的 ``farm.2011``：2011 F 真實列（含第 3 戰 7:7 和局）。
+- 其餘年份的冠軍／比數／封王場黃金值抄自 #471 研究 R3 §2.1（正式站 postseason-summary，
+  2026-11-28 讀值；R3 answer.md SHA256 2d7dd331…），⛔ 不得改成由資料檔反推。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pytest
+
+from cpbl import farm_championships as fc
+from cpbl import season_close as sc
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+RAW_F_2026 = json.loads((FIXTURES / "getgamedatas_F_2026_raw.json").read_text(encoding="utf-8"))
+REAL = json.loads((FIXTURES / "season_close_391_real.json").read_text(encoding="utf-8"))
+NOW = datetime(2026, 10, 29, 4, 0, tzinfo=UTC)
+
+# R3 §2.1：年 → (冠軍, 對手, 冠軍勝, 冠軍敗, 和, 封王場 game_sno, 封王日)
+R3_GOLDEN: dict[int, tuple[str, str, int, int, int, int, str]] = {
+    2005: ("ZZZ001", "AJK022", 3, 1, 0, 4, "2005-12-23"),
+    2006: ("ZZZ001", "AJK022", 4, 3, 0, 7, "2006-10-01"),
+    2007: ("ZZZ001", "AJK022", 4, 1, 0, 5, "2007-10-13"),
+    2008: ("AHH022", "AJK022", 4, 3, 0, 7, "2008-09-30"),
+    2009: ("AJK022", "ADD022", 4, 0, 0, 4, "2009-09-30"),
+    2010: ("ADD022", "AEG022", 4, 3, 0, 7, "2010-09-30"),
+    2011: ("AJK022", "AEG022", 4, 2, 1, 7, "2011-10-07"),
+    2012: ("ACC022", "ADD022", 4, 1, 0, 5, "2012-09-30"),
+    2013: ("AEM022", "AJK022", 4, 2, 0, 6, "2013-10-08"),
+    2014: ("ADD022", "ACN022", 3, 2, 0, 5, "2014-10-05"),
+    2015: ("AJK022", "ACN022", 3, 1, 0, 4, "2015-09-26"),
+    2016: ("ACN022", "AJK022", 3, 2, 0, 5, "2016-09-26"),
+    2017: ("ACN022", "AEO022", 3, 1, 0, 4, "2017-09-30"),
+    2018: ("ACN022", "AJK022", 3, 1, 0, 4, "2018-09-29"),
+    2019: ("ACN022", "AEO022", 3, 0, 0, 3, "2019-10-01"),
+    2020: ("AAA011", "ACN022", 3, 1, 0, 4, "2020-10-03"),
+    2021: ("ACN022", "AJL022", 3, 2, 0, 5, "2021-11-21"),
+    2022: ("AEO022", "ACN022", 3, 1, 0, 4, "2022-10-22"),
+    2023: ("AKP011", "AEO022", 3, 0, 0, 3, "2023-10-20"),
+    2024: ("AAA022", "ADD022", 3, 2, 0, 2, "2024-10-07"),
+    2025: ("AKP022", "AEO022", 3, 2, 0, 5, "2025-10-05"),
+    2026: ("AEO022", "AKP022", 3, 0, 0, 3, "2026-10-02"),
+}
+
+
+def _g(sno, day, away, home, a, h, done=True):
+    return fc.FinalGame(sno, date.fromisoformat(day), away, home, a, h, done)
+
+
+def _raw_2026() -> list[fc.FinalGame]:
+    entries = json.loads(json.loads(RAW_F_2026["body"])["GameDatas"])
+    out = []
+    for e in entries:
+        day = date.fromisoformat(e["GameDate"][:10])
+        a, h = int(e["VisitingScore"]), int(e["HomeScore"])
+        out.append(fc.FinalGame(int(e["GameSno"]), day, e["VisitingTeamCode"], e["HomeTeamCode"],
+                                a, h, a + h > 0 and day <= NOW.date()))
+    return out
+
+
+# ============================================================ 系列結果（純函式）
+
+def test_series_2011_tie_not_counted_champion_reaches_four():
+    games = [fc.FinalGame(sno, date.fromisoformat(d), away, home, a, h, done)
+             for sno, d, away, home, a, h, done, _final in REAL["farm"]["2011"]]
+    r = fc.series_result(games)
+    assert r is not None
+    assert (r.champion, r.runner_up, r.wins, r.losses, r.ties) == ("AJK022", "AEG022", 4, 2, 1)
+    assert r.final_game_sno == 7 and r.final_game_date == date(2011, 10, 7)
+
+
+def test_series_2024_final_game_is_last_by_date_not_max_sno():
+    games = [_g(1, "2024-10-01", "ADD022", "AAA022", 4, 0), _g(3, "2024-10-04", "AAA022", "ADD022", 2, 3),
+             _g(4, "2024-10-05", "AAA022", "ADD022", 5, 4), _g(5, "2024-10-06", "ADD022", "AAA022", 2, 5),
+             _g(2, "2024-10-07", "ADD022", "AAA022", 5, 6)]
+    r = fc.series_result(games)
+    assert (r.champion, r.wins, r.losses, r.final_game_sno) == ("AAA022", 3, 2, 2)
+    assert r.final_game_date == date(2024, 10, 7)
+
+
+def test_series_four_win_year_and_zzz001_champion():
+    # 2006：七戰四勝制打滿 7 場（4:3），代訓藍隊 ZZZ001 奪冠
+    seq = ["ZZZ001", "AJK022", "ZZZ001", "AJK022", "ZZZ001", "AJK022", "ZZZ001"]
+    games = [_g(i + 1, f"2006-09-{20 + i}", "AJK022", "ZZZ001", *((0, 1) if w == "ZZZ001" else (1, 0)))
+             for i, w in enumerate(seq)]
+    r = fc.series_result(games)
+    assert (r.champion, r.runner_up, r.wins, r.losses, r.ties, r.final_game_sno) == ("ZZZ001", "AJK022", 4, 3, 0, 7)
+
+
+def test_series_undecided_or_malformed_returns_none():
+    assert fc.series_result([]) is None
+    # 勝場相同：判不出來
+    assert fc.series_result([_g(1, "2026-10-01", "A", "B", 1, 0), _g(2, "2026-10-02", "A", "B", 0, 1)]) is None
+    # 三隊：不是一組系列
+    assert fc.series_result([_g(1, "2026-10-01", "A", "B", 1, 0), _g(2, "2026-10-02", "C", "B", 1, 0)]) is None
+    # 未完賽列不計
+    r = fc.series_result([_g(1, "2026-10-01", "A", "B", 1, 0), _g(2, "2026-10-02", "A", "B", 0, 0, done=False)])
+    assert (r.champion, r.wins, r.losses, r.final_game_sno) == ("A", 1, 0, 1)
+
+
+def test_box_url_shape():
+    assert fc.box_url(2024, 2) == "https://www.cpbl.com.tw/box?year=2024&KindCode=F&gameSno=2"
+
+
+# ============================================================ 成員推導（純函式）
+
+GAMES_2 = [_g(1, "2027-10-01", "BBB022", "AAA022", 1, 2), _g(2, "2027-10-02", "AAA022", "BBB022", 3, 0)]
+
+
+def test_members_union_of_champion_side_rows_across_games():
+    rows = [  # (game_sno, player_id, visiting_home_type)：'2' 主隊、'1' 客隊
+        (1, "P1", "2"), (1, "P2", "2"), (1, "X1", "1"),
+        (2, "P1", "1"), (2, "P3", "1"), (2, "X2", "2"),
+    ]
+    m = fc.members_from_rows("AAA022", GAMES_2, rows)
+    assert m == {"status": "listed", "player_ids": ["P1", "P2", "P3"]}
+
+
+def test_members_pending_when_any_completed_game_has_no_box():
+    rows = [(1, "P1", "2"), (1, "X1", "1")]  # 第 2 場沒有任何 box 列
+    assert fc.members_from_rows("AAA022", GAMES_2, rows) == {"status": "pending", "player_ids": []}
+    # 冠軍方在某場沒有列也算缺（⛔ 不以部分場次湊成員）
+    rows = [(1, "P1", "2"), (2, "X2", "2")]
+    assert fc.members_from_rows("AAA022", GAMES_2, rows)["status"] == "pending"
+    assert fc.members_from_rows("AAA022", [], [])["status"] == "pending"
+
+
+# ============================================================ 打包資料檔
+
+def test_resource_valid_and_covers_2005_to_2026():
+    data = fc.load()
+    assert fc.validate(data) == []
+    assert [s["year"] for s in data["seasons"]] == list(range(2005, 2027))
+
+
+def test_resource_matches_r3_golden_table():
+    by_year = {s["year"]: s for s in fc.load()["seasons"]}
+    for y, (champ, opp, w, losses, t, sno, day) in R3_GOLDEN.items():
+        s = by_year[y]
+        got = (s["champion_team_code"], s["runner_up_team_code"], s["wins"], s["losses"], s["ties"],
+               s["final_game_sno"], s["final_game_date"])
+        assert got == (champ, opp, w, losses, t, sno, day), y
+        assert s["source_url"] == fc.box_url(y, sno), y
+
+
+def test_resource_format_unverified_and_members_pending_until_wp3():
+    for s in fc.load()["seasons"]:
+        assert s["format_official"] is False, s["year"]
+        assert s["members"]["status"] in fc.MEMBER_STATUSES
+        assert s["source_check"]["status"] in fc.SOURCE_CHECK_STATUSES
+
+
+def test_resource_managers_follow_ruling_3():
+    by_year = {s["year"]: s for s in fc.load()["seasons"]}
+    listed = {y for y, s in by_year.items() if s["manager"]["status"] == "listed"}
+    assert listed == set(range(2005, 2027)) - {2007}
+    assert by_year[2007]["manager"]["status"] == "pending" and by_year[2007]["manager"]["name"] is None
+    assert by_year[2005]["manager"]["name"] == "李來發"
+    for y in listed:
+        urls = by_year[y]["manager"]["source_urls"]
+        assert urls and all(u.startswith("https://twbsball.dils.tku.edu.tw/") for u in urls), y
+
+
+def test_resource_lanew_display_name_2005_2009_with_source():
+    by_year = {s["year"]: s for s in fc.load()["seasons"]}
+    for y in range(2005, 2010):
+        s = by_year[y]
+        side = "champion" if s["champion_team_code"] == "AJK022" else "runner_up"
+        assert s[f"{side}_team_name"] == "La New二軍", y
+        assert any(n["team_code"] == "AJK022" and n["url"].startswith("https://") for n in s["name_sources"]), y
+    assert by_year[2011]["champion_team_name"] == "Lamigo二軍"
+
+
+def test_validate_rejects_bad_rows():
+    data = fc.load()
+    bad = copy.deepcopy(data)
+    bad["seasons"][0]["format_official"] = True
+    assert fc.validate(bad)
+    bad = copy.deepcopy(data)
+    bad["seasons"][0]["members"] = {"status": "listed", "player_ids": []}
+    assert fc.validate(bad)
+    bad = copy.deepcopy(data)
+    bad["seasons"][0]["manager"] = {"name": "某人", "status": "listed", "source_urls": []}
+    assert fc.validate(bad)
+    bad = copy.deepcopy(data)
+    bad["seasons"][1]["year"] = 2005
+    assert fc.validate(bad)
+
+
+# ============================================================ 2026 對 season_close（驗收 3）
+
+def test_2026_resource_row_equals_season_close_decision_on_official_raw():
+    raw = _raw_2026()
+    closure = sc.tally_farm_series(2026, [
+        sc.FarmGame(2026, g.game_sno, g.game_date, g.away_team_code, g.home_team_code,
+                    g.away_score, g.home_score, g.completed, True) for g in raw])
+    assert closure.closed and closure.champion_team_code == "AEO022"
+    row = next(s for s in fc.load()["seasons"] if s["year"] == 2026)
+    assert row["champion_team_code"] == closure.champion_team_code
+    assert row["final_game_sno"] == closure.decided_by[2]
+    assert row["final_game_date"] == closure.decided_game_date.isoformat()
+    r = fc.series_result(raw)
+    assert (r.champion, r.final_game_sno) == ("AEO022", closure.decided_by[2])
+
+
+# ============================================================ 即時推導（驗收 6 程式部分）
+
+class _Cur:
+    """假 cursor：依 SQL 片段回固定列；記下每支 SQL 供隔離斷言。"""
+
+    def __init__(self, *, f_years=(), farm_games=None, box_rows=None, players=None, names=None):
+        self.f_years = list(f_years)
+        self.farm_games = farm_games or {}
+        self.box_rows = box_rows or {}
+        self.players = players or {}      # id → name
+        self.names = names or {}          # (year, code) → name
+        self.sqls: list[str] = []
+        self._rows: list = []
+
+    def execute(self, sql, params=None):
+        self.sqls.append(sql)
+        if "SELECT DISTINCT g.year" in sql:
+            self._rows = [(y,) for y in self.f_years if y > params["after"]]
+        elif "COALESCE" in sql and "official_final" in sql:   # season_close.FARM_GAMES_SQL
+            self._rows = self.farm_games.get(params["year"], [])
+        elif "batting_gamelog" in sql:
+            self._rows = self.box_rows.get(params["year"], [])
+        elif "team_name" in sql and "cpbl.games" in sql:
+            y = params["year"]
+            self._rows = [(c, n) for (yy, c), n in self.names.items() if yy == y]
+        elif "WHERE id = %s" in sql:
+            self._rows = [(self.players[params[0]],)] if params[0] in self.players else []
+        elif "regexp_replace" in sql:
+            import re
+            pat = re.compile(params[0])
+            self._rows = [(pid, pat.sub("", n)) for pid, n in self.players.items()
+                          if pat.sub("", n) in set(params[-1])]
+        else:  # pragma: no cover
+            raise AssertionError(sql)
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+
+def _farm_rows_2027(final=True):
+    # season_close.FARM_GAMES_SQL 的欄序：year, sno, date, away, home, a, h, completed, official_final
+    return [(2027, 1, date(2027, 10, 1), "BBB022", "AAA022", 1, 2, True, True),
+            (2027, 2, date(2027, 10, 2), "AAA022", "BBB022", 3, 0, True, True),
+            (2027, 3, date(2027, 10, 3), "BBB022", "AAA022", 0, 5, True, final),
+            (2027, 4, date(2027, 10, 4), "AAA022", "BBB022", 0, 0, False, False)]
+
+
+LIVE_BOX = {2027: [(1, "P1", "2"), (1, "X", "1"), (2, "P2", "1"), (2, "X", "2"), (3, "P1", "2"), (3, "X", "1")]}
+NAMES = {(2027, "AAA022"): "甲二軍", (2027, "BBB022"): "乙二軍"}
+
+
+def test_live_year_shows_champion_and_members_manager_pending():
+    cur = _Cur(f_years=[2026, 2027], farm_games={2027: _farm_rows_2027()}, box_rows=LIVE_BOX, names=NAMES)
+    out = fc.collect(cur, as_of=date(2027, 10, 5))
+    s = next(x for x in out["seasons"] if x["year"] == 2027)
+    assert s["origin"] == "live"
+    assert (s["champion_team_code"], s["runner_up_team_code"], s["wins"], s["losses"]) == ("AAA022", "BBB022", 3, 0)
+    assert s["champion_team_name"] == "甲二軍" and s["runner_up_team_name"] == "乙二軍"
+    assert s["final_game_sno"] == 3 and s["source_url"] == fc.box_url(2027, 3)
+    assert s["members"] == {"status": "listed", "player_ids": ["P1", "P2"]}
+    assert s["manager"]["status"] == "pending" and s["manager"]["name"] is None
+    assert s["format_official"] is False
+    # 資料檔年份不被即時推導覆蓋，仍為 2005–2026
+    assert [x["year"] for x in out["seasons"] if x["origin"] == "resource"] == list(range(2005, 2027))
+
+
+def test_live_year_without_box_rows_members_pending():
+    cur = _Cur(f_years=[2027], farm_games={2027: _farm_rows_2027()}, box_rows={}, names=NAMES)
+    s = next(x for x in fc.collect(cur, as_of=date(2027, 10, 5))["seasons"] if x["year"] == 2027)
+    assert s["members"]["status"] == "pending"
+
+
+def test_live_year_not_yet_decided_is_listed_as_undecided_not_shown():
+    cur = _Cur(f_years=[2027], farm_games={2027: _farm_rows_2027(final=False)}, box_rows=LIVE_BOX, names=NAMES)
+    out = fc.collect(cur, as_of=date(2027, 10, 5))
+    assert all(x["year"] != 2027 for x in out["seasons"])
+    assert out["undecided_years"] == [2027]
+
+
+def test_farm_queries_never_touch_first_team_championship_tables():
+    cur = _Cur(f_years=[2027], farm_games={2027: _farm_rows_2027()}, box_rows=LIVE_BOX, names=NAMES,
+               players={"P1": "甲"})
+    fc.collect(cur, as_of=date(2027, 10, 5))
+    fc.for_player(cur, "P1", as_of=date(2027, 10, 5))
+    fc.for_coach(cur, "郭建霖", as_of=date(2027, 10, 5))
+    assert cur.sqls and not any("championship" in q for q in cur.sqls)
+
+
+def test_endpoint_payload_hides_member_ids():
+    cur = _Cur(f_years=[2027], farm_games={2027: _farm_rows_2027()}, box_rows=LIVE_BOX, names=NAMES)
+    out = fc.public_payload(fc.collect(cur, as_of=date(2027, 10, 5)))
+    s = next(x for x in out["seasons"] if x["year"] == 2027)
+    assert s["members"] == {"status": "listed", "count": 2}
+    assert out["format_note"] == "賽制未經官方核對"
+    assert out["seasons"][0]["year"] == 2027  # 新年份在前
+
+
+# ============================================================ 歸戶（球員頁／教練頁）
+
+def _fixture_data() -> dict:
+    data = copy.deepcopy(fc.load())
+    for s in data["seasons"]:
+        if s["year"] == 2015:
+            s["members"] = {"status": "listed", "player_ids": ["P1", "P2"], "names": {"P1": "甲", "P2": "乙"}}
+        if s["year"] == 2016:
+            s["members"] = {"status": "listed", "player_ids": ["P1"], "names": {"P1": "甲"}}
+    return data
+
+
+@pytest.fixture
+def fixture_resource(monkeypatch):
+    d = _fixture_data()
+    monkeypatch.setattr(fc, "load", lambda: d)
+    return d
+
+
+def test_player_member_years(fixture_resource):
+    cur = _Cur(players={"P1": "甲"})
+    out = fc.for_player(cur, "P1", as_of=date(2026, 11, 29))
+    assert out == {"count": 2, "years": [2015, 2016], "manager_years": []}
+    assert fc.for_player(_Cur(players={"P9": "丙"}), "P9", as_of=date(2026, 11, 29)) is None
+
+
+def test_player_page_counts_manager_years_when_name_unique(fixture_resource):
+    # 衝突 5 裁定：比照一軍，名字唯一對到球員的二軍冠軍總教練，其年份計入球員頁
+    cur = _Cur(players={"K1": "郭建霖"})
+    out = fc.for_player(cur, "K1", as_of=date(2026, 11, 29))
+    assert out == {"count": 2, "years": [2011, 2015], "manager_years": [2011, 2015]}
+    # 同名兩人：不歸戶
+    cur = _Cur(players={"K1": "郭建霖", "K2": "郭　建霖"})
+    assert fc.for_player(cur, "K1", as_of=date(2026, 11, 29)) is None
+
+
+def test_player_member_and_manager_same_year_counted_once(fixture_resource):
+    fixture_resource["seasons"][10]["members"] = {"status": "listed", "player_ids": ["K1"], "names": {}}
+    assert fixture_resource["seasons"][10]["year"] == 2015
+    out = fc.for_player(_Cur(players={"K1": "郭建霖"}), "K1", as_of=date(2026, 11, 29))
+    assert out["count"] == 2 and out["years"] == [2011, 2015]
+
+
+def test_coach_page_counts_by_name_and_skips_pending_2007():
+    cur = _Cur()
+    out = fc.for_coach(cur, "郭建霖", as_of=date(2026, 11, 29))
+    assert out["count"] == 2 and [i["year"] for i in out["items"]] == [2015, 2011]
+    assert all(i["sources"] for i in out["items"])
+    assert out["items"][0]["team_code"] == "AJK022"
+    assert fc.for_coach(cur, "林百亨", as_of=date(2026, 11, 29)) is None
+    assert fc.for_coach(cur, "葉君璋", as_of=date(2026, 11, 29))["items"][0]["team_code"] == "AAA011"
+    assert fc.for_coach(cur, "無此人", as_of=date(2026, 11, 29)) is None
+
+
+# ============================================================ WP3 定版工具（純函式＋防呆）
+
+def _ps_games_2026() -> list[fc.FinalGame]:
+    return [g for g in _raw_2026() if g.completed]
+
+
+def _games_2025() -> list[fc.FinalGame]:
+    # 與資料檔 2025 列一致：AKP022 3:2、封王場 sno 5（客 AEO022、主 AKP022）
+    return [_g(i, f"2025-10-0{i}", "AEO022", "AKP022", *s)
+            for i, s in zip(range(1, 6), [(0, 1), (1, 0), (0, 1), (1, 0), (1, 5)], strict=True)]
+
+
+def _two_year_data() -> dict:
+    data = copy.deepcopy(fc.load())
+    data["seasons"] = [s for s in data["seasons"] if s["year"] in (2025, 2026)]
+    return data
+
+
+def test_apply_members_listed_pending_and_names():
+    data = _two_year_data()
+    g26 = _ps_games_2026()
+    champ_side = {g.game_sno: ("2" if g.home_team_code == "AEO022" else "1") for g in g26}
+    box = {2026: [(g.game_sno, "P1", champ_side[g.game_sno], "甲") for g in g26]
+           + [(g26[0].game_sno, "X", "1" if champ_side[g26[0].game_sno] == "2" else "2", "敵")]}
+    fc.apply_members(data, {2025: _games_2025(), 2026: g26}, box)
+    by = {s["year"]: s for s in data["seasons"]}
+    assert by[2026]["members"] == {"status": "listed", "player_ids": ["P1"], "names": {"P1": "甲"}}
+    assert by[2025]["members"]["status"] == "pending"  # 2025 沒有任何 box 列
+    assert fc.validate(data) == []
+
+
+def test_apply_members_stops_when_games_disagree_with_resource():
+    data = _two_year_data()
+    # 只對調比分（隊伍不動）⇒ 勝方翻成 AKP022，與資料檔 2026 冠軍 AEO022 不一致
+    flipped = [fc.FinalGame(g.game_sno, g.game_date, g.away_team_code, g.home_team_code,
+                            g.home_score, g.away_score, g.completed) for g in _ps_games_2026()]
+    with pytest.raises(ValueError, match="2025"):
+        fc.apply_members(data, {2025: [], 2026: _ps_games_2026()}, {})
+    with pytest.raises(ValueError, match="2026"):
+        fc.apply_members(data, {2025: _games_2025(), 2026: flipped}, {})
+
+
+def test_members_cli_refuses_default_database_url():
+    from cpbl.config import settings
+
+    with pytest.raises(ValueError, match="隔離暫存庫"):
+        fc.cmd_members(_two_year_data(), FIXTURES, settings.database_url)
