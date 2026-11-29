@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
+from cpbl import farm_championships
 from cpbl.api import staff_championships
 from cpbl.api.helpers import DEFAULT_SEASON, _dicts
 from cpbl.api.routers.umpires import _CALLED, HALF_W, Z_BOT, Z_TOP
@@ -50,6 +51,7 @@ def coach_profile(name: str) -> dict:
         cur.execute("SELECT id FROM cpbl.players WHERE name = %s", (name,))
         ids = [r[0] for r in cur.fetchall()]
         staff_champs = staff_championships.fetch_for_coach(cur, name)
+        farm_champs = farm_championships.for_coach(cur, name)
     return {
         "name": name,
         "roles": roles,
@@ -59,6 +61,8 @@ def coach_profile(name: str) -> dict:
         "player_ambiguous": len(ids) > 1,
         # 教練團奪冠（#470）：與總教練戰績（manager_eras）分開
         "staff_championships": staff_champs,
+        # 二軍總冠軍（#471）：以二軍冠軍隊總教練身分奪冠的年份，與一軍 manager_eras 分開
+        "farm_championships": farm_champs,
     }
 
 
