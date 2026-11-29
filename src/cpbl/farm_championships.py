@@ -419,12 +419,24 @@ SELECT game_sno, pitcher_acnt, visiting_home_type, pitcher_name FROM cpbl.pitchi
 """
 
 
+_FETCHED_SQL = """
+SELECT year, game_sno, max(last_seen_at) FROM cpbl.game_source_revisions
+ WHERE kind_code = 'F' AND source = 'scoreboard' AND outcome = 'available'
+ GROUP BY year, game_sno
+"""
+
+
 def apply_members(data: dict[str, Any], games_by_year: Mapping[int, list[FinalGame]],
-                  box_by_year: Mapping[int, list[tuple[int, str, str | None, str | None]]]) -> list[str]:
+                  box_by_year: Mapping[int, list[tuple[int, str, str | None, str | None]]],
+                  *, fetched: Mapping[tuple[int, int], str] | None = None) -> list[str]:
     """WP3 定版（純函式）：場次取自 postseason-summary 原文，box 列取自隔離暫存庫。
 
     任一年原文推出的冠軍／封王場與資料檔不一致 ⇒ ``ValueError``（規劃 §8：停回報）；
-    某年完賽場缺 box ⇒ 該年 ``pending``，不停。``box_by_year`` 列＝(game_sno, player_id, vht, name)。"""
+    某年完賽場缺 box ⇒ 該年 ``pending``，不停。``box_by_year`` 列＝(game_sno, player_id, vht, name)。
+
+    ``fetched``＝{(year, game_sno): 抓取時刻}，取自暫存庫 ``game_source_revisions``（補抓當下官網
+    ``/box/getlive`` 回應可解析的紀錄）。封王場**同時**有抓取紀錄與 box 列才標 ``opened``；
+    其餘維持原狀（⛔ 不因沒抓到就標 ``unavailable``——沒抓不等於官網沒有）。"""
     log: list[str] = []
     for s in data["seasons"]:
         y = s["year"]
@@ -439,13 +451,22 @@ def apply_members(data: dict[str, Any], games_by_year: Mapping[int, list[FinalGa
         ids = set(m["player_ids"])
         names = {pid: n for _sno, pid, _vht, n in rows if pid in ids and n}
         s["members"] = {**m, "names": dict(sorted(names.items()))}
+        final = s["final_game_sno"]
+        n_final = sum(1 for sno, *_ in rows if sno == final)
+        at = (fetched or {}).get((y, final))
+        if at and n_final:
+            s["source_check"] = {"status": "opened", "checked_at": at,
+                                 "evidence": f"官網 /box/getlive（year={y}、KindCode=F、GameSno={final}）"
+                                             f"回應含 box 列 {n_final} 筆（打擊＋投球）"}
         log.append(f"{y} {s['champion_team_code']} members={m['status']} n={len(ids)} "
-                   f"games={len(games or [])} box_rows={len(rows)}")
+                   f"games={len(games or [])} box_rows={len(rows)} source={s['source_check']['status']}")
     return log
 
 
 def cmd_members(data: dict[str, Any], ps_dir: Path, dsn: str) -> list[str]:
     """WP3：只讀**明確指定**的隔離暫存庫（⛔ 預設 DATABASE_URL＝共享本機庫一律拒絕）。"""
+    from zoneinfo import ZoneInfo
+
     import psycopg
 
     from cpbl.config import settings
@@ -462,7 +483,11 @@ def cmd_members(data: dict[str, Any], ps_dir: Path, dsn: str) -> list[str]:
         for s in data["seasons"]:
             cur.execute(_BOX_NAMES_SQL, {"year": s["year"]})
             box_by_year[s["year"]] = [(int(sno), pid, vht, n) for sno, pid, vht, n in cur.fetchall()]
-    return apply_members(data, games_by_year, box_by_year)
+        cur.execute(_FETCHED_SQL)
+        tpe = ZoneInfo("Asia/Taipei")
+        fetched = {(int(y), int(sno)): at.astimezone(tpe).isoformat(timespec="seconds")
+                   for y, sno, at in cur.fetchall()}
+    return apply_members(data, games_by_year, box_by_year, fetched=fetched)
 
 
 def main(argv: list[str] | None = None) -> int:
