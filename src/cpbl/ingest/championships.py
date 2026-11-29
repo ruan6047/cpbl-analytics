@@ -44,7 +44,8 @@ HEAD_COACH_POS = "一軍總教練"
 BOX_URL = "https://www.cpbl.com.tw/box?year={year}&KindCode={kind}&gameSno={sno}"
 TEAM_PAGE_URL = "https://www.cpbl.com.tw/team/index?teamNo={code}"
 MANAGER_NOTE = "自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）"
-#: 可用的隊碼＝CPBL 官網營運碼形狀（三個大寫英文字母＋三位數字，如 ``AAA011``；``team_dim`` 主鍵同型）。
+#: 可用隊碼的第一條件＝CPBL 官網營運碼形狀（三個大寫英文字母＋三位數字，如 ``AAA011``；``team_dim`` 主鍵同型）；
+#: 第二條件＝同年一軍例行賽有出賽（``_played_regular_season``，要查 DB）。
 _TEAM_CODE_RE = re.compile(r"[A-Z]{3}[0-9]{3}")
 
 
@@ -107,6 +108,13 @@ def read_major_closure():
 _EXISTING_SQL = "SELECT champion_team_code, franchise_code FROM cpbl.championships WHERE year = %s"
 _DECISIVE_SQL = ("SELECT home_team_code, away_team_code FROM cpbl.games "
                  "WHERE year = %s AND kind_code = %s AND game_sno = %s")
+# 可用隊碼的第二條件（規劃修訂 r3 §7 甲／需求方裁定 Q2 甲）：同年一軍例行賽以主或客出現過。
+_REGULAR_SEASON_TEAMS_SQL = """
+SELECT t.code FROM unnest(%(codes)s::text[]) AS t(code)
+WHERE EXISTS (SELECT 1 FROM cpbl.games g
+              WHERE g.year = %(year)s AND g.kind_code = 'A'
+                AND (g.home_team_code = t.code OR g.away_team_code = t.code))
+"""
 _INSERT_CHAMP_SQL = """
 INSERT INTO cpbl.championships (
     year, champion_team_code, runner_up_team_code, franchise_code,
@@ -123,6 +131,18 @@ INSERT INTO cpbl.championship_managers (
 ) VALUES (%(year)s, %(manager_name)s, %(franchise)s, %(source_url)s, 'verified', %(verified_at)s, %(note)s)
 ON CONFLICT (year) DO NOTHING
 """
+
+
+def _played_regular_season(cur, year: int, codes: Iterable[str]) -> bool:
+    """``codes`` 每一個都在 ``year`` 的一軍例行賽（``games.kind_code='A'``）以主或客出現過（呼叫端交易內）。
+
+    與形狀（``usable_team_code``）合起來＝「可用隊碼」：形狀對但不存在、或當年沒參賽的碼（如 ``ZZZ999``、
+    已解散球團的歷史碼）不寫（fail-closed，``/records`` coverage 揭露缺年）。資料導出、不靠固定清單：
+    新加盟球團打了例行賽就可用。不防：決勝場本身登錄成另一支當年有參賽的錯誤球隊（與 #391 信任同一份
+    ``games``；規劃修訂 r3 §7）。"""
+    wanted = set(codes)
+    cur.execute(_REGULAR_SEASON_TEAMS_SQL, {"codes": sorted(wanted), "year": year})
+    return {row[0] for row in cur.fetchall()} == wanted
 
 
 def _ensure_manager(cur, year: int, team_code: str, franchise: str, now: datetime) -> str:
@@ -174,11 +194,15 @@ def ensure_season_champion(cur, closure, *, now: datetime | None = None,
         return out
     cur.execute(_DECISIVE_SQL, decided_by)
     row = cur.fetchone()
-    # 兩隊都要是可用的隊碼（``usable_team_code``）：NULL／空字串／空白都判不出亞軍（審核第 1 輪 finding 4、
-    # 第 2 輪 finding 5）。亞軍、冠軍比對都只用這兩個已確認可用的值。
+    # 兩隊都要是可用的隊碼：形狀（``usable_team_code``；NULL／空字串／空白都判不出亞軍，審核第 1 輪 finding 4、
+    # 第 2 輪 finding 5）＋同年一軍例行賽有出賽（``_played_regular_season``；審核第 3 輪 finding 4）。收官冠軍
+    # 必須是其中一隊，所以冠軍也經同一判定。亞軍、冠軍比對與寫入都只用這兩個已確認可用的值。
     if not row or len(row) != 2 or not all(usable_team_code(code) for code in row) \
             or champion not in row or row[0] == row[1]:
         log.warning("決勝場 %s 找不到或與冠軍 %s 不符（%s）：不補列", decided_by, champion, row)
+        return {"action": "no_decisive_game", "year": year, "manager": None}
+    if not _played_regular_season(cur, year, row):
+        log.warning("決勝場 %s 的隊碼 %s 不是 %s 年一軍例行賽的參賽隊：不補列", decided_by, row, year)
         return {"action": "no_decisive_game", "year": year, "manager": None}
     runner_up = row[1] if row[0] == champion else row[0]
     franchise = franchise_of(champion)

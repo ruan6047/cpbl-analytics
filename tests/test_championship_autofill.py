@@ -38,9 +38,10 @@ class _Cur:
     """依 SQL 片段回應；記下每一句，讓測試看得到「寫了什麼／沒寫什麼」。"""
 
     def __init__(self, *, champion_row=None, manager_present=False, decisive=DECISIVE_ROW,
-                 coaches=("葉君璋",)):
+                 coaches=("葉君璋",), played=DECISIVE_ROW):
         self.champion_row, self.manager_present = champion_row, manager_present
         self.decisive, self.coaches = decisive, list(coaches)
+        self.played = set(played)  # 同年一軍例行賽（kind_code='A'）有出賽的隊碼
         self.sql: list[tuple[str, object]] = []
         self.rowcount = 0
         self._one = None
@@ -55,6 +56,9 @@ class _Cur:
             self._one, self._all = self.champion_row, []  # 成員重建的冠軍清單：空（只驗順序）
         elif "FROM cpbl.championship_managers" in sql:
             self._one = (1,) if self.manager_present else None
+        elif "kind_code = 'A'" in sql and "FROM cpbl.games" in sql:
+            assert isinstance(params, dict)
+            self._all = [(c,) for c in params["codes"] if c in self.played]
         elif "FROM cpbl.games" in sql:
             self._one = self.decisive
         elif "FROM cpbl.coaches" in sql:
@@ -200,6 +204,46 @@ def test_decisive_game_missing_or_inconsistent_writes_nothing(decisive):
 
     assert out["action"] == "no_decisive_game"
     assert cur.inserts("championships") == [] and cur.inserts("championship_managers") == []
+
+
+# 規劃修訂 r3 §7 甲（需求方裁定 Q2 甲）：可用隊碼＝營運碼形狀，**且**同年一軍例行賽（``kind_code='A'``）以主或客
+# 出現過。審核第 3 輪 finding 4 的構造值 ``ZZZ999``（形狀對、當年沒有一軍例行賽）不得寫成 verified 亞軍。
+@pytest.mark.parametrize(("decisive", "played"), [
+    (("AAA011", "ZZZ999"), DECISIVE_ROW),            # 亞軍：形狀對、當年沒出賽
+    (("ZZZ999", "AAA011"), DECISIVE_ROW),            # 主客對調
+    (("AAA011", "ACC011"), DECISIVE_ROW),            # 歷史碼（兄弟象），但當年沒有一軍例行賽
+    (DECISIVE_ROW, ("ACN011",)),                     # 收官冠軍本身當年沒有一軍例行賽
+    (DECISIVE_ROW, ()),                              # 兩隊都沒有
+])
+def test_team_without_regular_season_games_that_year_is_not_usable(decisive, played):
+    cur = _Cur(decisive=decisive, played=played)
+
+    out = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
+
+    assert out["action"] == "no_decisive_game"
+    assert cur.inserts("championships") == [] and cur.inserts("championship_managers") == []
+
+
+def test_regular_season_check_covers_both_decisive_teams_of_that_year():
+    """查詢對象＝決勝場兩隊（收官冠軍必在其中）、年份＝該季、只看一軍例行賽；在同一個 cursor（同一交易）。"""
+    cur = _Cur()
+
+    out = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
+
+    assert out["action"] == "inserted"
+    [(sql, params)] = [(s, p) for s, p in cur.sql if "kind_code = 'A'" in s and "FROM cpbl.games" in s]
+    assert sorted(params["codes"]) == ["AAA011", "ACN011"] and params["year"] == 2026
+    write_at = next(i for i, (s, _) in enumerate(cur.sql) if s.lstrip().startswith("INSERT"))
+    assert cur.sql.index((sql, params)) < write_at
+
+
+def test_historical_code_that_played_that_year_is_usable():
+    """歷史碼只要當年有一軍例行賽就可用（不靠固定清單；``team_dim`` 只有現役 6 碼）。"""
+    cur = _Cur(decisive=("AAA011", "ACC011"), played=("AAA011", "ACC011"))
+
+    out = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
+
+    assert out["action"] == "inserted" and out["runner_up_team_code"] == "ACC011"
 
 
 @pytest.mark.parametrize(("coaches", "state"), [((), "missing"), (("葉君璋", "代理某某"), "ambiguous")])

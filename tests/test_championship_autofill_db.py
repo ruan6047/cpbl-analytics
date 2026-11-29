@@ -80,6 +80,33 @@ def test_autofill_sql_inserts_once_and_never_touches_history(cur):
     assert cur.fetchall() == before
 
 
+def test_regular_season_teams_sql_on_real_games(cur):
+    """可用隊碼第二條件（規劃修訂 r3 §7 甲）在真 ``games`` 上：當年一軍例行賽有出賽才算；歷史碼看它那一年。"""
+    assert ch._played_regular_season(cur, 2026, ["AAA011", "ACN011"]) is True
+    assert ch._played_regular_season(cur, 2026, ["AAA011", "ZZZ999"]) is False  # 形狀對、不存在
+    assert ch._played_regular_season(cur, 2026, ["ACC011"]) is False            # 歷史碼（兄弟象），2026 沒參賽
+    assert ch._played_regular_season(cur, 2013, ["ACC011"]) is True             # 同一個歷史碼在它的年份
+    assert ch._played_regular_season(cur, 2026, ["ZZZ999"]) is False
+
+
+@pytest.mark.parametrize("runner_up", ["ZZZ999", "ACC011"])
+def test_autofill_refuses_runner_up_without_regular_season_that_year(cur, runner_up):
+    """審核第 3 輪 finding 4 在真 PG 上：決勝場另一隊形狀對、但當年沒有一軍例行賽 ⇒ 不補任何列。"""
+    cur.execute("SELECT count(*) FROM cpbl.championships WHERE year = 2026")
+    if cur.fetchone()[0]:
+        pytest.skip("基底已有 2026 冠軍列")
+    cur.execute("UPDATE cpbl.games SET away_team_code = %s WHERE year = 2026 AND kind_code = 'C' AND game_sno = 6",
+                (runner_up,))
+    assert cur.rowcount == 1
+
+    out = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
+
+    assert out["action"] == "no_decisive_game"
+    cur.execute("SELECT (SELECT count(*) FROM cpbl.championships WHERE year = 2026)"
+                " + (SELECT count(*) FROM cpbl.championship_managers WHERE year = 2026)")
+    assert cur.fetchone()[0] == 0
+
+
 def test_read_major_closure_runs_on_real_schema():
     if not _on_ci_base():
         pytest.skip("主 DSN 不是 CI 資料基底")
