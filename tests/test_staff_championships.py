@@ -168,6 +168,19 @@ def test_fetch_player_unique_check_uses_same_normalisation_as_match(fixture_data
     assert fetch_for_player(_Cur(cur), "B") is None
 
 
+def test_norm_name_strips_unicode_spaces_like_previous_backslash_s():
+    """審核第 2 輪非阻擋項：改成固定字元清單後不得比前版 \\s 涵蓋的空白少。"""
+    from cpbl.api.staff_championships import fetch_for_player, norm_name
+
+    spaces = [" ", *(chr(c) for c in range(0x2000, 0x200B)),
+              " ", " ", " ", " ", "　", " "]
+    for sp in spaces:
+        assert norm_name(f"張{sp}泰山") == "張泰山", hex(ord(sp))
+    cur = {"A": "張泰山", "B": "張 泰山"}
+    assert fetch_for_player(_Cur(cur), "A") is None
+    assert fetch_for_player(_Cur(cur), "B") is None
+
+
 def test_fetch_player_alias_owned_by_another_player_not_attributed(fixture_data):
     """審核 Finding 3：同一資料列的姓名與別名分屬兩位球員時，兩人都不歸戶。"""
     from cpbl.api.staff_championships import fetch_for_player

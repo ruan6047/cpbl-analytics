@@ -36,7 +36,14 @@ SOURCE_LABELS = {"twbsball": "台灣棒球維基館", "zhwiki": "中文維基百
 # 姓名正規化：只去掉排版差異（全形／半形空白、各種間隔號），不做模糊比對。
 # 同一字元類也以參數傳給 SQL 的 regexp_replace，讓唯一性檢查與比對用同一規則
 # （⛔ 不得改用 \s 之類兩邊語意可能不同的簡寫）。
-NAME_NOISE_CLASS = "[ \t\n\r\f\v\u3000\u00a0・·．‧•･]"
+# 空白涵蓋前版 Python \s 的 Unicode 空白（逐字列出、不用範圍：PostgreSQL 的範圍
+# 依定序而定，兩邊可能不同）。
+NAME_NOISE_CLASS = (
+    "[ \t\n\r\f\v\x1c\x1d\x1e\x1f\x85\u00a0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+    "・·．‧•･]"
+)
 _NAME_NOISE = re.compile(NAME_NOISE_CLASS)
 
 
