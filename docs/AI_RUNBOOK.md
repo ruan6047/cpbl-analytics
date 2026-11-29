@@ -343,295 +343,187 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
   收官判定讀不到 ⇒ `complete=false`＋`reason="closure_unavailable"`。`coverage.managers_missing_years`＝有冠軍列卻缺已驗證總教練的年份（只揭露）。
 - **時效**：決勝場入正式庫、收官判定 decided 後，下一次 timer（≤24 小時）即補；失敗隔天重試（例如撞上部署重建容器）；API／前端快取最多約 30 分鐘後全站可見。
   沒有告警通道：失敗只留在 `journalctl -u cpbl469-champion-autofill.service`，站上只有 `/records` 會 fail-closed。
-- **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉逐步做；⛔ 不把各步合成一段貼上、⛔ 不跳步。
+- **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉由授權的 WP3 執行者逐步做、每步讀輸出判斷；⛔ 不跳步、⛔ 停下後不續做。
 - **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要改正式 `.env` 並重建 API 容器）。
-- **回復**：照下一小節 R1–R4。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝主站 submodule 指標部署回上一版（需求方授權）。
+- **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝主站 submodule 指標部署回上一版（需求方授權）。
 - **已知限制**：總教練是現役快照，季中／季後換帥年會錯（需人改）；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
 
-#### 首次安裝與回復程序（#469 WP3；需求方授權後在 VPS 以 root 逐步執行）
+#### 首次安裝與回復程序（#469 WP3；需求方授權後由 WP3 執行者經 SSH 逐步執行）
 
-順序＝規劃 r2 §6 WP3：備份三表 → 確認入口存在 → 裝 unit 檔（不啟用）→ 執行 service 一次 → 讀回 → 啟用 timer。
-**每一步是一個獨立區塊，一次只貼一塊。** 每塊是 `set -euo pipefail` 的子 shell：第一行檢查上一步的通過標記（`$BK/<n>-*.ok`），
-最後才寫自己的標記；任何一行失敗，該塊就不寫標記，後面各塊第一行即失敗，**整段誤貼也走不到啟用 timer**。
-看到 `PASS <n>` 才貼下一塊；沒看到（或看到 `STOP:`）就停，照該步的「停止」處理。DB 連線：備份、讀回各 1 條（同一快照），寫入＝service 1 次（＋重試 1 次）。
-全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器。靜態、替身演練與逐呼叫失敗注入測試：`tests/test_champion_autofill_runbook.py`。
+**執行形式**（規劃修訂 r3 §2；需求方裁定 Q1 甲）：授權的 WP3 執行者經 SSH 以 root 到 VPS，**一次送一條指令、讀完輸出、對照該步的「通過」**。
+「通過」列出的輸出**全部出現**才算通過；其他一律是「停」——指令非零、沒有輸出、輸出缺一項或與期望不符，都是停（F1）。
 
-**寫法規則（審核第 2 輪 finding 1–4 的共同根因：檢查指令本身失敗、或輸出為空時被當成通過）**：每個關卡只認**正面證據**——
-檢查指令必須成功（非零就中止）**且**輸出等於非空的期望值；「沒輸出」「沒找到」「檔案不在」一律當成不通過，⛔ 不當成「沒事」。具體：
-⛔ 不用 `|| true`／`|| :`／`2>/dev/null`／`test -z`／`[ -z`；`$(…)` 只出現在 `變數=$(…)` 的單獨賦值、裡面只放一個指令或管線
-（指令失敗才會中止；放在 `test`／`case` 參數裡、或 `$({ a; b; })` 裡的失敗會被吞掉，bash 不把 errexit 帶進 `$(…)`）；`if`／`while` 條件只放 `[ … ]`（檔案與字串比較），不放會失敗的指令；
-每個 `case` 都有 `*) stop …`；`||` 後面只能接 `stop`。改這一節時照這些規則寫，測試會逐條檢查並對每一次外部呼叫注入失敗。
+- **任何一步停下＝本次 WP3 結束**：照該步的「停止後」處理、回報 PM。⛔ 不續做、⛔ 不跳步、⛔ 不在同一個備份目錄接著做；下一次一律從步驟 1 用新目錄重來。
+- ⛔ VPS 上不留通過標記、嘗試計數或逐次紀錄檔，也不用它們判斷進度；歸屬與能不能重試只看 DB 實況（步驟 5 的讀回）。VPS 上只留備份目錄（三個 COPY 檔）。
+- 步驟紀錄＝執行者的全程呼叫紀錄（JSONL）。步驟 1 的 `count`／`history`／`members` 行、三個 sha256 與步驟時刻要寫進**本機交付報告**（離開主機）；回復時以交付報告的值為準。
+- 執行者的 SSH 寫入被工具守門擋下 ⇒ 停在該步、回報 PM（由需求方決定親口授權或改由需求方執行，執行者照樣讀輸出判斷）。
+- 全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器；不與 #470／#471 的正式寫入同窗；避開 VPS 11:10、週一 13:10、主站部署，裝好後避開本 timer 的 12:10。
+- 次數上限（規劃修訂 r3 §4）：SSH 16（前進 ≤11、含回復 ≤14）、DB 連線 10、正式站公開 GET 20。
 
-0. 設定。每開一個新 shell 都要先貼這塊；續做時先 `BK=<上次印出的目錄>` 再貼。`REPO` 換成 VPS 上含本 repo `ops/vps/` 的目錄（WP3 執行者先確認實際位置）。
+**SQL 區塊怎麼送**：下方每個 ```` ```sql ```` 區塊由執行者**逐字**存成本機檔，只把 `<ts>` 換成步驟 1 的時間戳，經 SSH 的 stdin 交給 VPS 上的 psql：
+`ssh <vps> '<該步 VPS 指令>' < <本機 SQL 檔>`。區塊只用純 SQL、psql 的 `:'變數'`（由 `-v` 傳入）與 `\copy`（psql 在 `prod_pg` 容器內，所以 `\copy` 的路徑是容器內 `/tmp`）。
+`tests/test_champion_autofill_runbook_sql.py` 在 CI 的 PostgreSQL 上**逐字執行這些區塊**（`BEGIN`／`COMMIT` 換成 savepoint、外層交易最後回滾）：改區塊時那支測試要跟著過。
+下文 `PSQL` 指這條連線（U3：容器名與 `.env` 變數名若不對，步驟 1 就會停）：
+
+```bash
+( cd /opt/personal-website && set -a && . ./.env && set +a && exec docker exec -i prod_pg psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" <該步的 -v 參數> )
+```
+
+**故障模型**（規劃修訂 r3 §3；審核以此為終點）。要防的狀態與處理它的步驟：
+
+| 代號 | 狀態 | 處理它的步驟 |
+|---|---|---|
+| F1 | 檢查指令非零、沒輸出、輸出與期望不符 | 全部步驟：只認「通過」列出的正面輸出，其他一律停 |
+| F2 | 首次執行結果不明（沒拿到 JSON、SSH 斷線、journal 取不到） | 步驟 4「結果不明」：⛔ 不重試，先跑步驟 5 的讀回看 DB |
+| F3 | 首次執行明確失敗（JSON `action=error`、退出 1） | 步驟 4「明確失敗」：讀回確認 2026 兩列不存在才重試 1 次 |
+| F4 | 讀回與種子不符、1990–2025 兩表有變、1990–2025 某年成員變成 0 | 步驟 5：不啟用 timer，進回復 R1→R2→R3 |
+| F5 | 啟用 timer 後狀態不符 | 步驟 6：進回復 R1 |
+| F6 | 回復時寫入可能仍在跑 | R1：timer 與 service 都停、容器內沒有入口程序，才往下 |
+| F7 | 回復時備份不完整或被改 | R2：三檔 sha256 逐一等於交付報告值（恰三項）才送交易；刪除、TRUNCATE、COPY、列數核對同一筆交易 |
+
+**明確不防**（需求方裁定 Q1 甲接受為殘餘風險）：N1 中斷後在同一備份目錄續做（不支援；首次執行其實已提交時，新目錄的備份含 2026 ⇒ 步驟 1 停，回復一律用「不含 2026 的那份」最早備份，由執行者回報、PM 確認目錄後再做）；
+N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有未知的第二個寫入者（步驟 5 的差異會停下，但不追查是誰）；N4 PostgreSQL／systemd／Docker 的行為與文件不符；N5 執行者誤讀輸出（不做機械防護，以呼叫紀錄留痕、PM 事後對照）。
+
+**歸屬**（取代逐次紀錄檔）：步驟 1 的備份必須不含 2026 列；之後正式庫出現的 2026 冠軍與總教練列只可能是本入口寫的。回復時的刪除條件＝`year = 2026`、`verified_at`＝步驟 4 JSON 的值（總教練再加 `note`＝入口常數），且該值晚於步驟 1 時刻。
+
+##### 步驟
+
+0. **事前**（本機，不連 VPS）：記下 PR 合併後 main 的 SHA；算兩個 unit 檔的 sha256 寫進交付報告：
+   `git show <SHA>:ops/vps/cpbl469-champion-autofill.service | shasum -a 256`、`git show <SHA>:ops/vps/cpbl469-champion-autofill.timer | shasum -a 256`。
+   把下方 `wp3-1`、`wp3-5`、`wp3-r2` 三個 SQL 區塊逐字存成本機檔。
+
+1. **備份**（DB 連線 1）。先決定 `<ts>`（例如 `20261201-1215`），`wp3-1` 區塊的 `<ts>` 換成同一個值。VPS 指令（stdin＝`wp3-1`）：
    ```bash
-   # WP3-0
-   REPO=/opt/personal-website/apps/subprojects/cpbl-analytics
-   UNIT=cpbl469-champion-autofill
-   NOTE='自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）'
-   ts=$(date +%Y%m%d-%H%M%S); BK=${BK:-/root/cpbl469-wp3-$ts}; mkdir -p -m 700 "$BK"; echo "BK=$BK"
-   stop() { echo "STOP: $*" >&2; exit 1; }
-   pg() { (cd /opt/personal-website && set -a && . ./.env && docker exec -i prod_pg psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"); }
-   snap() {  # 一條連線、同一快照：三表排序 COPY、列數、cpbl 表寫入計數、2026 兩列（比對 $2 的 verified_at）；每個產物都要在、列數要對上
-     mkdir -p "$1"
-     pg -v va="${2:-1970-01-01T00:00:00+00:00}" > "$1/all.txt" <<'SQL'
+   docker exec prod_pg mkdir -m 700 /tmp/cpbl469-wp3-<ts> && PSQL && mkdir -m 700 /root/cpbl469-wp3-<ts> && docker cp prod_pg:/tmp/cpbl469-wp3-<ts>/. /root/cpbl469-wp3-<ts>/ && cd /root/cpbl469-wp3-<ts> && ls && wc -l championships.copy championship_managers.copy championship_members.copy && sha256sum championships.copy championship_managers.copy championship_members.copy
+   ```
+   ```sql
+   -- runbook:wp3-1 備份三表（一條連線、同一快照、唯讀）
    BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-   \echo @@championships.copy
-   COPY (SELECT * FROM cpbl.championships ORDER BY year) TO STDOUT;
-   \echo @@championship_managers.copy
-   COPY (SELECT * FROM cpbl.championship_managers ORDER BY year) TO STDOUT;
-   \echo @@championship_members.copy
-   COPY (SELECT * FROM cpbl.championship_members ORDER BY player_id, year) TO STDOUT;
-   \echo @@counts.txt
-   SELECT 'championships', count(*) FROM cpbl.championships
-   UNION ALL SELECT 'championship_managers', count(*) FROM cpbl.championship_managers
-   UNION ALL SELECT 'championship_members', count(*) FROM cpbl.championship_members;
-   \echo @@tup.txt
-   SELECT relname, n_tup_ins + n_tup_upd + n_tup_del FROM pg_stat_user_tables WHERE schemaname = 'cpbl' ORDER BY relname;
-   \echo @@champion-2026.txt
-   SELECT concat_ws('|', champion_team_code, runner_up_team_code, franchise_code, source_url, verification_status,
-                    (verified_at = :'va')::int) FROM cpbl.championships WHERE year = 2026;
-   \echo @@manager-2026.txt
-   SELECT concat_ws('|', manager_name, franchise_code, source_url, verification_status, note,
-                    (verified_at = :'va')::int) FROM cpbl.championship_managers WHERE year = 2026;
-   \echo @@members-2026.txt
-   SELECT count(*) FROM cpbl.championship_members WHERE year = 2026;
+   \copy (SELECT * FROM cpbl.championships ORDER BY year) TO '/tmp/cpbl469-wp3-<ts>/championships.copy'
+   \copy (SELECT * FROM cpbl.championship_managers ORDER BY year) TO '/tmp/cpbl469-wp3-<ts>/championship_managers.copy'
+   \copy (SELECT * FROM cpbl.championship_members ORDER BY player_id, year) TO '/tmp/cpbl469-wp3-<ts>/championship_members.copy'
+   SELECT concat_ws('|', 'count', 'championships', count(*)) FROM cpbl.championships;
+   SELECT concat_ws('|', 'count', 'championship_managers', count(*)) FROM cpbl.championship_managers;
+   SELECT concat_ws('|', 'count', 'championship_members', count(*)) FROM cpbl.championship_members;
+   SELECT concat_ws('|', 'rows2026', (SELECT count(*) FROM cpbl.championships WHERE year = 2026), (SELECT count(*) FROM cpbl.championship_managers WHERE year = 2026));
+   SELECT concat_ws('|', 'history', 'championships', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championships t WHERE t.year <= 2025;
+   SELECT concat_ws('|', 'history', 'championship_managers', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championship_managers t WHERE t.year <= 2025;
+   SELECT concat_ws('|', 'members', year, count(*)) FROM cpbl.championship_members GROUP BY year ORDER BY year;
    COMMIT;
-   \echo @@end
-   SQL
-     awk -v d="$1" '/^@@/ { f = d "/" substr($0, 3); printf "" > f; next } { print > f }' "$1/all.txt"
-     if [ ! -e "$1/end" ]; then stop "snapshot output is incomplete (no @@end)"; fi
-     for t in championships championship_managers championship_members; do
-       n=$(wc -l < "$1/$t.copy")
-       want=$(awk -F'|' -v t="$t" '$1 == t { print $2 }' "$1/counts.txt")
-       case "$want" in ''|*[!0-9]*) stop "$t count is '$want'" ;; esac
-       test "$n" -eq "$want" || stop "$t: COPY has $n rows, count(*) says $want"
-     done
-     awk -F'|' '$1 !~ /^(championships|championship_managers|championship_members)$/' "$1/tup.txt" > "$1/tup-other.txt"
-     if [ ! -s "$1/tup-other.txt" ]; then stop "no write counters for the other cpbl tables"; fi
-     awk -F'\t' '$1 != "2026"' "$1/championships.copy" > "$1/championships.hist"
-     awk -F'\t' '$1 != "2026"' "$1/championship_managers.copy" > "$1/championship_managers.hist"
-     (cd "$1" && sha256sum championships.copy championship_managers.copy championship_members.copy > sha256.txt)
-   }
-   owned() {  # 步驟 4 每次嘗試都要留下完整紀錄 written-<n>；設 va／exp_c／exp_m（本次寫入的 verified_at 與預期列數）。缺一筆就 stop
-     n=0; if [ -e "$BK/run.attempts" ]; then n=$(cat "$BK/run.attempts"); fi
-     case "$n" in 0|1|2) ;; *) stop "run.attempts is '$n'" ;; esac
-     va=-; exp_c=0; exp_m=0; i=1
-     while [ "$i" -le "$n" ]; do
-       if [ ! -s "$BK/written-$i" ]; then stop "attempt $i left no record: cannot tell what it wrote (see $BK/run-$i.log); do not delete or restore, report"; fi
-       r=$(cat "$BK/written-$i")
-       case "$r" in
-         "- 0 0") ;;
-         [0-9][0-9][0-9][0-9]-*" "[01]" "[01])
-           if [ "$va" != - ]; then stop "attempts both wrote rows"; fi
-           va=${r%% *}; rest=${r#* }; exp_c=${rest%% *}; exp_m=${rest#* } ;;
-         *) stop "attempt $i record is '$r'" ;;
-       esac
-       i=$((i + 1))
-     done
-   }
    ```
-1. 備份三表。停止：任一指令失敗（含 COPY 列數≠count、輸出不完整）⇒ 不寫，回報。`$BK/before` 已存在 ⇒ 拒絕（⛔ 不覆蓋基準；換新的 `BK`）。
-   ```bash
-   # WP3-1
-   ( set -euo pipefail
-     if [ -e "$BK/before" ]; then stop "$BK/before already exists: do not overwrite the baseline, start a new BK"; fi
-     snap "$BK/before"
-     cat "$BK/before/counts.txt" "$BK/before/sha256.txt"
-     touch "$BK/1-backup.ok"; echo "PASS 1" )
-   ```
-2. 確認入口存在（新映像已部署）。停止：失敗 ⇒ 停，回 WP2。
-   ```bash
-   # WP3-2
-   ( set -euo pipefail; test -f "$BK/1-backup.ok"
-     p=$(docker exec prod_cpbl_api sh -c 'command -v cpbl-champion-autofill')
-     case "$p" in /*/cpbl-champion-autofill) echo "entry: $p" ;; *) stop "entry not found ('$p')" ;; esac
-     touch "$BK/2-entry.ok"; echo "PASS 2" )
-   ```
-3. 裝 unit 檔，**不啟用 timer**。
-   ```bash
-   # WP3-3
-   ( set -euo pipefail; test -f "$BK/2-entry.ok"
-     install -m 0644 "$REPO/ops/vps/$UNIT.service" "$REPO/ops/vps/$UNIT.timer" /etc/systemd/system/
-     systemctl daemon-reload
-     s=$(systemctl show -p LoadState --value "$UNIT.service"); test "$s" = loaded || stop "service LoadState is '$s'"
-     s=$(systemctl show -p LoadState --value "$UNIT.timer"); test "$s" = loaded || stop "timer LoadState is '$s'"
-     s=$(systemctl show -p UnitFileState --value "$UNIT.timer"); test "$s" = disabled || stop "timer UnitFileState is '$s'"
-     touch "$BK/3-units.ok"; echo "PASS 3" )
-   ```
-4. 執行 service 一次（`systemctl start` 會等 oneshot 跑完，失敗回非零）。先存這次的 journal，再把本次寫入的 `verified_at` 與預期刪除列數記成
-   `$BK/written-<n>`（R2 用；寫入失敗時整筆交易已回滾，記成 `- 0 0`）。
-   停止：非零 ⇒ 可再貼本塊**一次**（第三次會被擋），仍失敗就停；輸出出現 `migrate` ⇒ 停並照 R1–R4 回復。
-   **本塊在 `PASS 4` 前中止而沒有 `written-<n>`**（例如 journal 取不到 JSON）⇒ 不知道那次有沒有提交：⛔ 不重試、⛔ 不回復，停下回報（重試與 R2 都會拒絕）。
-   ```bash
-   # WP3-4
-   ( set -euo pipefail; test -f "$BK/3-units.ok"
-     n=0; if [ -e "$BK/run.attempts" ]; then n=$(cat "$BK/run.attempts"); fi
-     case "$n" in 0|1) ;; *) stop "service already attempted $n times (cap 2)" ;; esac
-     if [ "$n" = 1 ] && [ ! -s "$BK/written-1" ]; then stop "attempt 1 left no record: cannot tell whether it committed; report"; fi
-     n=$((n + 1)); echo "$n" > "$BK/run.attempts"
-     if systemctl start "$UNIT.service"; then rc=0; else rc=$?; fi
-     inv=$(systemctl show -p InvocationID --value "$UNIT.service"); test -n "$inv" || stop "no InvocationID for this run"
-     journalctl _SYSTEMD_INVOCATION_ID="$inv" -o cat --no-pager > "$BK/run-$n.log"
-     j=$(awk '/^\{/ { line = $0 } END { print line }' "$BK/run-$n.log")
-     rec=$(printf '%s\n' "$j" | docker exec -i prod_cpbl_api python -c '
-   import json, sys
-   d = json.loads(sys.stdin.read())
-   a, m, va = d["action"], d.get("manager"), d.get("verified_at")
-   wrote = a == "inserted" or m == "inserted"
-   if wrote and not va:
-       sys.exit("rows written but no verified_at")
-   print("REC", va if wrote else "-", int(a == "inserted"), int(m == "inserted"))')
-     case "$rec" in "REC "*) printf '%s\n' "${rec#REC }" > "$BK/written-$n" ;; *) stop "unusable summary ('$rec')" ;; esac
-     echo "$j"; cat "$BK/written-$n"
-     k=$(awk 'tolower($0) ~ /migrate/ { c++ } END { print c + 0 }' "$BK/run-$n.log")
-     test "$k" = 0 || stop "migrate in output ($k lines): roll back with R1-R4"
-     test "$rc" -eq 0 || stop "service exited $rc"
-     touch "$BK/4-run.ok"; echo "PASS 4" )
-   ```
-5. 讀回：2026 兩列＝`plan.md` §10 種子值且 `verified_at` 是本次；1990–2025 兩表逐列＝備份；三表以外的 `cpbl` 表寫入計數不變。
-   停止：任一項不符 ⇒ 照 R1–R4 回復；第三項若疑似其他寫入者（例如撞上每日同步）造成，先停下回報，⛔ 不自行判定無害。
-   ```bash
-   # WP3-5
-   ( set -euo pipefail; test -f "$BK/4-run.ok"
-     owned
-     test "$exp_c" = 1 || stop "this run did not insert the champion row"; test "$exp_m" = 1 || stop "this run did not insert the manager row"
-     snap "$BK/after" "$va"
-     c=$(cat "$BK/after/champion-2026.txt")
-     test "$c" = 'AAA011|ACN011|AAA011|https://www.cpbl.com.tw/box?year=2026&KindCode=C&gameSno=6|verified|1' || stop "champion 2026 is '$c'"
-     c=$(cat "$BK/after/manager-2026.txt")
-     test "$c" = '葉君璋|AAA011|https://www.cpbl.com.tw/team/index?teamNo=AAA011|verified|自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）|1' || stop "manager 2026 is '$c'"
-     cmp "$BK/before/championships.hist" "$BK/after/championships.hist"
-     cmp "$BK/before/championship_managers.hist" "$BK/after/championship_managers.hist"
-     cmp "$BK/before/tup-other.txt" "$BK/after/tup-other.txt"
-     c=$(cat "$BK/after/members-2026.txt"); echo "members 2026: $c"
-     touch "$BK/5-readback.ok"; echo "PASS 5" )
-   ```
-6. 啟用 timer（只有讀回通過才走得到）。之後照規劃等快取到期（≥30 分鐘）再驗 API。
-   ```bash
-   # WP3-6
-   ( set -euo pipefail; test -f "$BK/5-readback.ok"
-     systemctl enable --now "$UNIT.timer"
-     s=$(systemctl show -p UnitFileState --value "$UNIT.timer"); test "$s" = enabled || stop "timer UnitFileState is '$s'"
-     s=$(systemctl show -p ActiveState --value "$UNIT.timer"); test "$s" = active || stop "timer ActiveState is '$s'"
-     systemctl list-timers "$UNIT.timer" --no-pager
-     touch "$BK/6-timer.ok"; echo "PASS 6" )
-   ```
+   **通過**：兩個 `mkdir` 都成功（目錄已存在就會失敗 ⇒ 停，換新的 `<ts>`）；`count|championships|N`、`count|championship_managers|N`、`count|championship_members|N` 三行，
+   且 `wc -l` 的三個行數逐一等於對應的 N；`rows2026|0|0`；`history|championships|…`、`history|championship_managers|…` 兩行；`members|<年>|<數>` 各年；`sha256sum` 三行。
+   **之後**：把上列各行、三個 sha256、步驟時刻寫進交付報告。**停止後**：不寫任何東西，回報（`rows2026` 不是 `0|0` ⇒ 見 N1）。
 
-**回復**（WP3 任一停止條件要求回復時；基準＝步驟 1 的 `$BK/before`。同樣一次貼一塊，看到 `PASS R<n>` 才貼下一塊；新 shell 先貼 WP3-0）：
+2. **入口存在**（新映像已部署）：
+   ```bash
+   docker exec prod_cpbl_api sh -c 'command -v cpbl-champion-autofill'
+   ```
+   **通過**：印出一個以 `/` 開頭、以 `/cpbl-champion-autofill` 結尾的路徑。**停止後**：回 WP2（新映像沒上），不往下。
 
-- R1 停止所有寫入並確認已停。停 timer 只擋後續觸發；`systemctl stop` 只結束主機上的 `docker exec`，容器內的入口程序可能還在跑，
-  所以要等到容器內**確認**沒有 `cpbl-champion-autofill` 程序（每 5 秒查一次、最多 66 次）。容器檢查本身失敗（`docker exec` 失敗、
-  `/proc` 列舉不完整、讀程序資訊出錯）＝不知道 ⇒ 停下回報，⛔ 不當成已停；timer／service 停不下來也一樣。
+3. **裝 unit 檔，不啟用 timer**。先找 VPS 上含 `ops/vps/` 的本 repo（U1，推定值如下）：
+   ```bash
+   ls -l /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps/cpbl469-champion-autofill.service /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps/cpbl469-champion-autofill.timer
+   ```
+   **通過**：兩個檔都列出。**停止後**：回報 PM（⛔ 不自行從別處傳檔）。通過後（`<REPO>`＝上面確認的目錄，兩個 sha256＝步驟 0 的值）：
+   ```bash
+   cd <REPO>/ops/vps && printf '%s  %s\n' <service 的 sha256> cpbl469-champion-autofill.service <timer 的 sha256> cpbl469-champion-autofill.timer | sha256sum -c - && install -m 0644 cpbl469-champion-autofill.service cpbl469-champion-autofill.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl show -p Id -p LoadState -p UnitFileState cpbl469-champion-autofill.service cpbl469-champion-autofill.timer
+   ```
+   **通過**：`cpbl469-champion-autofill.service: OK`、`cpbl469-champion-autofill.timer: OK`；service 區段 `LoadState=loaded`；timer 區段 `LoadState=loaded` 且 `UnitFileState=disabled`。
+   **停止後**：sha256 不符 ⇒ 沒裝任何檔，回報；裝了但狀態不符 ⇒ 照 R1 移除 unit（沒有寫入，不做 R2、R3），回報。
+
+4. **首次執行**（DB 連線 1；`systemctl start` 會等 oneshot 跑完）：
+   ```bash
+   systemctl start cpbl469-champion-autofill.service; echo "start-rc=$?"; inv=$(systemctl show -p InvocationID --value cpbl469-champion-autofill.service); echo "invocation=$inv"; journalctl _SYSTEMD_INVOCATION_ID="$inv" -o cat --no-pager
+   ```
+   **通過**：`start-rc=0`；`invocation=` 後面非空；journal 有一行 JSON，其中 `"action": "inserted"`、`"manager": "inserted"`、`"members": "rebuilt"`、`"year": 2026`、`"champion_team_code": "AAA011"`、`"runner_up_team_code": "ACN011"`，
+   且有 `"verified_at"`；整段輸出沒有 `migrate` 字樣。**之後**：把 `verified_at` 的值寫進交付報告（步驟 5 與 R2 的 `va`）。
+   **停止後**（三種，判斷以 DB 為準，⛔ 不以「看起來沒寫」代替讀回）：
+   - **明確失敗**（JSON `"action": "error"`，`start-rc` 非零）（F3）：跑步驟 5 的讀回，`va` 用 `1970-01-01T00:00:00+00:00`。沒有 `champion|2026|…`、`manager|2026|…` 兩行 ⇒ 本次未提交，可**重送本步一次**；
+     有 ⇒ 停、回報。重試仍不通過 ⇒ 停、回報（不再重試）。
+   - **結果不明**（沒拿到 JSON、`invocation=` 為空、SSH 斷線、journal 取不到）（F2）：⛔ 不直接重試。先跑步驟 5 的讀回（`va` 同上）：兩行都沒有 ⇒ 視為未提交，可重送本步一次；
+     有 ⇒ 用讀回的 `verified_at|…` 值當 `va` 再讀回一次，照步驟 5 判定通過則往下、不通過則回復；讀回本身失敗 ⇒ 停、回報。
+   - **其他動作**（`present`／`present_conflict`／`no_decisive_game`／`not_decided`／`disabled`）或有 `migrate` 字樣：停、回報（與前提不符；有 `migrate` 字樣另照 R1→R2→R3 回復）。
+
+5. **讀回**（DB 連線 1，唯讀）。VPS 指令＝`PSQL`，參數 `-v va=<步驟 4 的 verified_at>`，stdin＝`wp3-5`：
+   ```sql
+   -- runbook:wp3-5 讀回（唯讀；va＝步驟 4 JSON 的 verified_at）
+   BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+   SELECT concat_ws('|', 'champion', year, champion_team_code, runner_up_team_code, franchise_code, source_url, verification_status, (verified_at = :'va')::int) FROM cpbl.championships WHERE year = 2026;
+   SELECT concat_ws('|', 'manager', year, manager_name, franchise_code, source_url, verification_status, note, (verified_at = :'va')::int) FROM cpbl.championship_managers WHERE year = 2026;
+   SELECT concat_ws('|', 'verified_at', 'championships', to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')) FROM cpbl.championships WHERE year = 2026;
+   SELECT concat_ws('|', 'verified_at', 'championship_managers', to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')) FROM cpbl.championship_managers WHERE year = 2026;
+   SELECT concat_ws('|', 'history', 'championships', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championships t WHERE t.year <= 2025;
+   SELECT concat_ws('|', 'history', 'championship_managers', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championship_managers t WHERE t.year <= 2025;
+   SELECT concat_ws('|', 'members', year, count(*)) FROM cpbl.championship_members GROUP BY year ORDER BY year;
+   COMMIT;
+   ```
+   **通過**（全部成立）：
+   - 恰有這一行：`champion|2026|AAA011|ACN011|AAA011|https://www.cpbl.com.tw/box?year=2026&KindCode=C&gameSno=6|verified|1`
+   - 恰有這一行：`manager|2026|葉君璋|AAA011|https://www.cpbl.com.tw/team/index?teamNo=AAA011|verified|自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）|1`
+   - 兩行 `history|…` 與步驟 1 交付報告的兩行逐字相同（1990–2025 兩表逐列沒變）。
+   - `members|2026|<數>` 的數 >0；步驟 1 時 >0 的每一年，這裡仍 >0（各年增減列進交付報告，不作停止條件：重建是核定機制）。
+
+   **停止後**（F4）：⛔ 不啟用 timer，照 R1→R2→R3 回復。
+
+6. **啟用 timer**：
+   ```bash
+   systemctl enable --now cpbl469-champion-autofill.timer && systemctl is-enabled cpbl469-champion-autofill.timer && systemctl list-timers --all --no-pager cpbl469-champion-autofill.timer
+   ```
+   **通過**：`is-enabled` 印 `enabled`；`list-timers` 有 `cpbl469-champion-autofill.timer` 那一列，且 NEXT 欄是一個時間（不是 `n/a`、不是空的）。
+   **停止後**（F5；timer 可能已啟用）：照 R1 停寫並移除 unit，回報（資料已在步驟 5 驗過，是否再做 R2、R3 由 PM 交需求方決定）。
+
+7. **站上驗收**（不連 VPS）：等快取 ≥30 分鐘，逐一 GET 驗收 1–4 的端點並存原文（含其他五球團計數）。
+   **停止後**：不符 ⇒ 回報 PM，是否回復由需求方決定（資料已在步驟 5 驗過，差異多半在快取或讀取端）。
+
+##### 回復（可單獨執行；基準＝步驟 1 那份不含 2026 的備份與交付報告的值）
+
+誰做：WP3 執行者，同一租用；任何一步不通過 ⇒ 停、回報，⛔ 不往下。程式回復另見 WP2（主站 submodule 指標部署回上一版）。
+
+- **R1 停寫並移除 unit**（F6）：
   ```bash
-  # ROLLBACK-1
-  ( set -euo pipefail; test -f "$BK/1-backup.ok"
-    scan() { docker exec prod_cpbl_api python -c '
-  import os, sys
-  me = os.getpid()
-  pids = [int(p) for p in os.listdir("/proc") if p.isdigit()]
-  if me not in pids or len(pids) < 2:
-      sys.exit("scan: /proc listing is incomplete")
-  hits = 0
-  for pid in pids:
-      if pid == me:
-          continue
-      try:
-          with open(f"/proc/{pid}/cmdline", "rb") as f:
-              cmd = f.read()
-      except (FileNotFoundError, ProcessLookupError):
-          continue  # exited between listing and reading
-      hits += b"cpbl-champion-" + b"autofill" in cmd
-  print(f"SCAN-OK hits={hits}")'; }
-    s=$(systemctl show -p LoadState --value "$UNIT.timer")
-    case "$s" in loaded) systemctl disable --now "$UNIT.timer" ;; not-found) ;; *) stop "timer LoadState is '$s'" ;; esac
-    s=$(systemctl show -p LoadState --value "$UNIT.service")
-    case "$s" in loaded) systemctl stop "$UNIT.service" ;; not-found) ;; *) stop "service LoadState is '$s'" ;; esac
-    s=$(systemctl show -p ActiveState --value "$UNIT.timer")
-    case "$s" in inactive|failed) ;; *) stop "timer ActiveState is '$s'" ;; esac
-    s=$(systemctl show -p ActiveState --value "$UNIT.service")
-    case "$s" in inactive|failed) ;; *) stop "service ActiveState is '$s'" ;; esac
-    i=0
-    while :; do
-      r=$(scan)
-      case "$r" in
-        "SCAN-OK hits=0") break ;;
-        "SCAN-OK hits="[1-9]*) i=$((i + 1)); test "$i" -lt 66 || stop "entry still running in container"; sleep 5 ;;
-        *) stop "container scan gave '$r'" ;;
-      esac
-    done
-    rm -f "/etc/systemd/system/$UNIT.service" "/etc/systemd/system/$UNIT.timer"; systemctl daemon-reload
-    s=$(systemctl show -p LoadState --value "$UNIT.timer"); test "$s" = not-found || stop "timer still loaded ('$s')"
-    s=$(systemctl show -p LoadState --value "$UNIT.service"); test "$s" = not-found || stop "service still loaded ('$s')"
-    touch "$BK/r1-stopped.ok"; echo "PASS R1" )
+  systemctl disable --now cpbl469-champion-autofill.timer; systemctl stop cpbl469-champion-autofill.service; systemctl show -p Id -p ActiveState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service; docker top prod_cpbl_api -eo pid,args; rm -f /etc/systemd/system/cpbl469-champion-autofill.service /etc/systemd/system/cpbl469-champion-autofill.timer && systemctl daemon-reload && systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service
   ```
-- R2 單交易刪**本次寫入**的兩列：條件＝`year = 2026`、`verified_at`＝步驟 4 記下的值（總教練再加 `note`＝本卡標記）。
-  步驟 4 每次嘗試都必須有紀錄（`owned`）；有一次沒有 ⇒ 不知道它寫了什麼，⛔ 不刪、⛔ 不往下還原，停下回報。
-  沒有任何嘗試寫入（全是 `- 0 0`，或沒跑到步驟 4）⇒ 預期刪除 0 列，交易照樣執行並核對。
-  提交條件（任一不符 ⇒ 整筆 `ROLLBACK`、一列都不刪、非零結束）：刪除列數＝預期值，**且**刪完後兩表列數＝備份列數
-  （有本次之外的 2026 列、或歸屬紀錄遺失時，這一項擋下，⛔ 不會在冠軍列還在時進到 R3 還原成員）。
+  **通過**：兩個 `ActiveState` 都是 `inactive` 或 `failed`；`docker top` 印出表頭 `PID` 與至少一列程序，且沒有任何一列含 `cpbl-champion-autofill`
+  （容器不在 ⇒ `docker top` 報 No such container：也沒有寫入者，記錄後可往下）；最後兩個 `LoadState=not-found`。
+  **停止後**：容器內仍有入口程序、或狀態不符 ⇒ ⛔ 不做 R2，回報（可在租用次數內再單獨查一次 `docker top prod_cpbl_api -eo pid,args`）。
+
+- **R2 驗備份再還原**（F7；DB 連線 1；一條 SSH 內**先**核 sha256、**通過才**送交易）。`<ts>` 照步驟 1，`<ts2>` 用新的時間戳；三個 sha256、三個 count、`va` 都取自交付報告。VPS 指令（stdin＝`wp3-r2`）：
   ```bash
-  # ROLLBACK-2
-  ( set -euo pipefail; test -f "$BK/r1-stopped.ok"
-    owned
-    if [ "$va" = - ]; then va=1970-01-01T00:00:00+00:00; fi
-    bc=$(awk -F'|' '$1 == "championships" { print $2 }' "$BK/before/counts.txt")
-    bm=$(awk -F'|' '$1 == "championship_managers" { print $2 }' "$BK/before/counts.txt")
-    case "$bc" in ''|*[!0-9]*) stop "backup championships count is '$bc'" ;; esac
-    case "$bm" in ''|*[!0-9]*) stop "backup championship_managers count is '$bm'" ;; esac
-    cat > "$BK/r2.sql" <<'SQL'
+  docker exec prod_pg mkdir -m 700 /tmp/cpbl469-r2-<ts2> && docker cp /root/cpbl469-wp3-<ts>/. prod_pg:/tmp/cpbl469-r2-<ts2>/ && printf '%s  %s\n' <championships 的 sha256> championships.copy <championship_managers 的 sha256> championship_managers.copy <championship_members 的 sha256> championship_members.copy | docker exec -i -w /tmp/cpbl469-r2-<ts2> prod_pg sha256sum -c - && docker exec -w /tmp/cpbl469-r2-<ts2> prod_pg wc -l championships.copy championship_managers.copy championship_members.copy && PSQL
+  ```
+  `PSQL` 的參數：`-v va=<步驟 4 的 verified_at> -v base_championships=<count> -v base_managers=<count> -v base_members=<count>`。`wp3-r2` 區塊的 `<ts2>` 換成同一個值。
+  ```sql
+  -- runbook:wp3-r2 回復交易（一筆交易；列數與備份不符就 RAISE，整筆回滾）
   BEGIN;
-  WITH d AS (DELETE FROM cpbl.championship_managers WHERE year = 2026 AND verified_at = :'va' AND note = :'note' RETURNING 1)
-  SELECT count(*) AS m FROM d \gset
-  WITH d AS (DELETE FROM cpbl.championships WHERE year = 2026 AND verified_at = :'va' RETURNING 1)
-  SELECT count(*) AS c FROM d \gset
-  SELECT (:m = :exp_m AND :c = :exp_c
-          AND (SELECT count(*) FROM cpbl.championships) = :base_c
-          AND (SELECT count(*) FROM cpbl.championship_managers) = :base_m)::int AS ok \gset
-  \if :ok
+  SELECT set_config('cpbl469.base_championships', :'base_championships', true);
+  SELECT set_config('cpbl469.base_managers', :'base_managers', true);
+  SELECT set_config('cpbl469.base_members', :'base_members', true);
+  DELETE FROM cpbl.championship_managers WHERE year = 2026 AND verified_at = :'va' AND note = '自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）';
+  DELETE FROM cpbl.championships WHERE year = 2026 AND verified_at = :'va';
+  TRUNCATE cpbl.championship_members;
+  \copy cpbl.championship_members FROM '/tmp/cpbl469-r2-<ts2>/championship_members.copy'
+  DO $$
+  BEGIN
+    IF (SELECT count(*) FROM cpbl.championships) <> current_setting('cpbl469.base_championships')::bigint
+       OR (SELECT count(*) FROM cpbl.championship_managers) <> current_setting('cpbl469.base_managers')::bigint
+       OR (SELECT count(*) FROM cpbl.championship_members) <> current_setting('cpbl469.base_members')::bigint THEN
+      RAISE EXCEPTION 'R2: row counts differ from the backup; nothing is committed';
+    END IF;
+  END $$;
   COMMIT;
-  \echo R2-COMMITTED managers=:m championships=:c
-  \else
-  ROLLBACK;
-  \echo refused managers=:m championships=:c expected=:exp_m/:exp_c
-  DO $$ BEGIN RAISE EXCEPTION 'rows are not from this run, or tables differ from the backup; nothing deleted'; END $$;
-  \endif
-  SQL
-    out=$(pg -v va="$va" -v exp_c="$exp_c" -v exp_m="$exp_m" -v base_c="$bc" -v base_m="$bm" -v note="$NOTE" < "$BK/r2.sql")
-    echo "$out"
-    case "$out" in *R2-COMMITTED*) ;; *) stop "R2 did not commit" ;; esac
-    touch "$BK/r2-deleted.ok"; echo "PASS R2" )
+  SELECT 'R2-COMMITTED';
   ```
-- R3 單交易把成員表還原成備份。**先**核對備份仍完整（`sha256sum -c` 對步驟 1 的清單、成員檔列數＝步驟 1 的 count），
-  不符 ⇒ 不送出任何 SQL、停下回報；核對通過才 `TRUNCATE` 後 COPY 回，COPY 完列數≠備份 ⇒ `ROLLBACK`。
-  ```bash
-  # ROLLBACK-3
-  ( set -euo pipefail; test -f "$BK/r2-deleted.ok"
-    (cd "$BK/before" && sha256sum -c sha256.txt)
-    n=$(wc -l < "$BK/before/championship_members.copy")
-    want=$(awk -F'|' '$1 == "championship_members" { print $2 }' "$BK/before/counts.txt")
-    case "$want" in ''|*[!0-9]*) stop "backup championship_members count is '$want'" ;; esac
-    test "$n" -eq "$want" || stop "backup file has $n member rows but step 1 counted $want"
-    { printf 'BEGIN;\nTRUNCATE cpbl.championship_members;\nCOPY cpbl.championship_members FROM STDIN;\n'
-      cat "$BK/before/championship_members.copy"
-      printf '\\.\nSELECT (count(*) = %s)::int AS ok FROM cpbl.championship_members \\gset\n' "$want"
-      printf '\\if :ok\nCOMMIT;\n\\echo R3-COMMITTED\n\\else\nROLLBACK;\n\\echo R3-REFUSED\n\\endif\n'; } > "$BK/r3.sql"
-    out=$(pg < "$BK/r3.sql")
-    echo "$out"
-    case "$out" in *R3-COMMITTED*) ;; *) stop "R3 did not commit" ;; esac
-    touch "$BK/r3-members.ok"; echo "PASS R3" )
-  ```
-- R4 讀回：三表排序後 COPY 的 sha256 與列數都等於備份；timer 與 unit 檔都不在了。
-  ```bash
-  # ROLLBACK-4
-  ( set -euo pipefail; test -f "$BK/r3-members.ok"
-    snap "$BK/final"
-    cmp "$BK/before/sha256.txt" "$BK/final/sha256.txt"; cmp "$BK/before/counts.txt" "$BK/final/counts.txt"
-    s=$(systemctl show -p LoadState --value "$UNIT.timer"); test "$s" = not-found || stop "timer still loaded ('$s')"
-    s=$(systemctl show -p LoadState --value "$UNIT.service"); test "$s" = not-found || stop "service still loaded ('$s')"
-    if [ -e "/etc/systemd/system/$UNIT.service" ] || [ -e "/etc/systemd/system/$UNIT.timer" ]; then stop "unit file still present"; fi
-    systemctl list-timers --all --no-pager "$UNIT.timer"
-    touch "$BK/r4-verified.ok"; echo "PASS R4" )
-  ```
+  **通過**：`championships.copy: OK`、`championship_managers.copy: OK`、`championship_members.copy: OK` 三行（sha256 相同＝內容逐位元相同，`wc -l` 行數因此也等於步驟 1，仍印出存證）；最後一行 `R2-COMMITTED`，沒有 `ERROR`。
+  **停止後**：sha256 任一不符或少一項 ⇒ 交易根本沒送出，回報（見 N1、N2）；交易報錯（列數不符、2026 列的 `verified_at`／`note` 對不上而刪不掉、外鍵擋下）⇒ 整筆已回滾、一列都沒刪，回報。
+
+- **R3 讀回**（DB 連線 1）：照步驟 1 再做一次（新的 `<ts>`），最後接 `&& systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service`。
+  **通過**：三個 `count|…`、兩個 `history|…` 與三個 sha256 都等於交付報告中步驟 1 的值；`rows2026|0|0`；兩個 `LoadState=not-found`。**停止後**：回報。
+
+##### 以後年份
+
+timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自動補列。要停用：`systemctl disable --now cpbl469-champion-autofill.timer`（只擋後續觸發），或殺開關 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀不寫；需改正式 `.env` 並重建 API 容器，另需授權）。
+以後年份補錯時沒有不 migrate 的成員重建入口（規劃修訂 r3 K12）：停用後要人工刪列並另找重建方式，⛔ 不用 `cpbl-build-championships`。
 
 ### 開季切回（#392）：需求方手動一條指令切回賽季中
 
