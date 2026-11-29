@@ -358,11 +358,15 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - 步驟紀錄＝執行者的全程呼叫紀錄（JSONL）。步驟 1 的 `count`／`history`／`members` 行、三個 sha256 與步驟時刻要寫進**本機交付報告**（離開主機）；回復時以交付報告的值為準。
 - 執行者的 SSH 寫入被工具守門擋下 ⇒ 停在該步、回報 PM（由需求方決定親口授權或改由需求方執行，執行者照樣讀輸出判斷）。
 - 全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器；不與 #470／#471 的正式寫入同窗；避開 VPS 11:10、週一 13:10、主站部署，裝好後避開本 timer 的 12:10。
-- 次數上限（規劃修訂 r3 §4）：SSH 16（前進 ≤11、含回復 ≤14）、DB 連線 10、正式站公開 GET 20。
+- 次數上限（規劃修訂 r3 §4）：SSH 16（前進 ≤11、含回復 ≤16：R1、R2 各分成兩條指令，R1a 的 `docker top` 重查計入診斷）、DB 連線 10、正式站公開 GET 20。
+- **核對與改變狀態分開送**：一條指令裡的關鍵指令以 `&&` 串接（有結尾標記的就印標記，例如 `R1A-STOPPED`），任一失敗整條非零、不印標記、後面不執行；
+  只有退出碼本身就是判讀對象時才用 `;`，並把它印出來（步驟 4 的 `start-rc=`、R1a 的 `docker-top-rc=`），⛔ 不讓後面的成功蓋掉前面的失敗；
+  需要執行者判讀的核對（sha256、列數、程序清單）與它把關的寫入（安裝、刪除 unit、回復交易）是兩條指令，**判讀通過才送下一條**。
 
 **SQL 區塊怎麼送**：下方每個 ```` ```sql ```` 區塊由執行者**逐字**存成本機檔，只把 `<ts>` 換成步驟 1 的時間戳，經 SSH 的 stdin 交給 VPS 上的 psql：
 `ssh <vps> '<該步 VPS 指令>' < <本機 SQL 檔>`。區塊只用純 SQL、psql 的 `:'變數'`（由 `-v` 傳入）與 `\copy`（psql 在 `prod_pg` 容器內，所以 `\copy` 的路徑是容器內 `/tmp`）。
 `tests/test_champion_autofill_runbook_sql.py` 在 CI 的 PostgreSQL 上**逐字執行這些區塊**（`BEGIN`／`COMMIT` 換成 savepoint、外層交易最後回滾）：改區塊時那支測試要跟著過。
+第一行是 `# runbook:<名>` 的 bash 區塊（該行只供測試定位，送出時不含）由 `tests/test_champion_autofill_runbook_shell.py` 以替身指令實跑：關鍵指令失敗時整條非零且不印結尾標記，核對指令與它把關的寫入不在同一條。
 下文 `PSQL` 指這條連線（U3：容器名與 `.env` 變數名若不對，步驟 1 就會停）：
 
 ```bash
@@ -378,8 +382,8 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 | F3 | 首次執行明確失敗（JSON `action=error`、退出 1） | 步驟 4「明確失敗」：讀回確認 2026 兩列不存在才重試 1 次 |
 | F4 | 讀回與種子不符、1990–2025 兩表有變、1990–2025 某年成員變成 0 | 步驟 5：不啟用 timer，進回復 R1→R2→R3 |
 | F5 | 啟用 timer 後狀態不符 | 步驟 6：進回復 R1 |
-| F6 | 回復時寫入可能仍在跑 | R1：timer 與 service 都停、容器內沒有入口程序，才往下 |
-| F7 | 回復時備份不完整或被改 | R2：三檔 sha256 逐一等於交付報告值（恰三項）才送交易；刪除、TRUNCATE、COPY、列數核對同一筆交易 |
+| F6 | 回復時寫入可能仍在跑 | R1a：停用與停止都成功（`R1A-STOPPED`）、兩者 inactive、容器內沒有入口程序，判定通過才送 R1b 與 R2 |
+| F7 | 回復時備份不完整或被改 | R2a：三檔 sha256 逐一等於交付報告值（恰三項）且列數相符，判定通過才另送 R2b 交易；刪除、TRUNCATE、COPY、列數核對同一筆交易 |
 
 **明確不防**（需求方裁定 Q1 甲接受為殘餘風險）：N1 中斷後在同一備份目錄續做（不支援；首次執行其實已提交時，新目錄的備份含 2026 ⇒ 步驟 1 停，回復一律用「不含 2026 的那份」最早備份，由執行者回報、PM 確認目錄後再做）；
 N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有未知的第二個寫入者（步驟 5 的差異會停下，但不追查是誰）；N4 PostgreSQL／systemd／Docker 的行為與文件不符；N5 執行者誤讀輸出（不做機械防護，以呼叫紀錄留痕、PM 事後對照）。
@@ -388,8 +392,12 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
 
 ##### 步驟
 
-0. **事前**（本機，不連 VPS）：記下 PR 合併後 main 的 SHA；算兩個 unit 檔的 sha256 寫進交付報告：
-   `git show <SHA>:ops/vps/cpbl469-champion-autofill.service | shasum -a 256`、`git show <SHA>:ops/vps/cpbl469-champion-autofill.timer | shasum -a 256`。
+0. **事前**（本機，不連 VPS）：記下 PR 合併後 main 的 SHA；算兩個 unit 檔的 sha256 寫進交付報告（`pipefail`：`git show` 失敗時整條非零，不會把空內容的雜湊當成結果）：
+   ```bash
+   # runbook:step0
+   set -o pipefail && git show <SHA>:ops/vps/cpbl469-champion-autofill.service | shasum -a 256 && git show <SHA>:ops/vps/cpbl469-champion-autofill.timer | shasum -a 256
+   ```
+   **通過**：退出 0；恰兩行 `<64 位十六進位>  -`，兩個值不同，且都不是空內容的 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。**停止後**：回報（尚未連 VPS）。
    把下方 `wp3-1`、`wp3-5`、`wp3-r2` 三個 SQL 區塊逐字存成本機檔。
 
 1. **備份**（DB 連線 1）。先決定 `<ts>`（例如 `20261201-1215`），`wp3-1` 區塊的 `<ts>` 換成同一個值。VPS 指令（stdin＝`wp3-1`）：
@@ -421,16 +429,21 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
    ```
    **通過**：印出一個以 `/` 開頭、以 `/cpbl-champion-autofill` 結尾的路徑。**停止後**：回 WP2（新映像沒上），不往下。
 
-3. **裝 unit 檔，不啟用 timer**。先找 VPS 上含 `ops/vps/` 的本 repo（U1，推定值如下）：
+3. **裝 unit 檔，不啟用 timer**：兩條指令，3a 核對、3b 安裝，**3a 判定通過才送 3b**。VPS 上含 `ops/vps/` 的本 repo 推定為 `/opt/personal-website/apps/subprojects/cpbl-analytics`（U1），兩個 sha256＝步驟 0 的值。
+   3a 核對（不改任何東西）：
    ```bash
-   ls -l /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps/cpbl469-champion-autofill.service /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps/cpbl469-champion-autofill.timer
+   # runbook:step3a
+   cd /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps && ls -l cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && printf '%s  %s\n' <service 的 sha256> cpbl469-champion-autofill.service <timer 的 sha256> cpbl469-champion-autofill.timer | sha256sum -c - && echo STEP3A-CHECKED
    ```
-   **通過**：兩個檔都列出。**停止後**：回報 PM（⛔ 不自行從別處傳檔）。通過後（`<REPO>`＝上面確認的目錄，兩個 sha256＝步驟 0 的值）：
+   **通過**：退出 0；`ls` 列出兩個檔；恰兩行 `cpbl469-champion-autofill.service: OK`、`cpbl469-champion-autofill.timer: OK`；最後一行 `STEP3A-CHECKED`。
+   **停止後**：沒裝任何檔。目錄或檔不在 ⇒ 回報 PM（⛔ 不自行從別處傳檔）；sha256 不符或 `OK` 不是恰兩行 ⇒ 回報。
+   3b 安裝（只在 3a 通過後送）：
    ```bash
-   cd <REPO>/ops/vps && printf '%s  %s\n' <service 的 sha256> cpbl469-champion-autofill.service <timer 的 sha256> cpbl469-champion-autofill.timer | sha256sum -c - && install -m 0644 cpbl469-champion-autofill.service cpbl469-champion-autofill.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl show -p Id -p LoadState -p UnitFileState cpbl469-champion-autofill.service cpbl469-champion-autofill.timer
+   # runbook:step3b
+   cd /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps && install -m 0644 cpbl469-champion-autofill.service cpbl469-champion-autofill.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl show -p Id -p LoadState -p UnitFileState cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && echo STEP3B-INSTALLED
    ```
-   **通過**：`cpbl469-champion-autofill.service: OK`、`cpbl469-champion-autofill.timer: OK`；service 區段 `LoadState=loaded`；timer 區段 `LoadState=loaded` 且 `UnitFileState=disabled`。
-   **停止後**：sha256 不符 ⇒ 沒裝任何檔，回報；裝了但狀態不符 ⇒ 照 R1 移除 unit（沒有寫入，不做 R2、R3），回報。
+   **通過**：退出 0；service 區段 `LoadState=loaded`；timer 區段 `LoadState=loaded` 且 `UnitFileState=disabled`；最後一行 `STEP3B-INSTALLED`。
+   **停止後**：照 R1（R1a→R1b）移除 unit（沒有寫入，不做 R2、R3），回報。
 
 4. **首次執行**（DB 連線 1；`systemctl start` 會等 oneshot 跑完）：
    ```bash
@@ -481,19 +494,34 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
 
 誰做：WP3 執行者，同一租用；任何一步不通過 ⇒ 停、回報，⛔ 不往下。程式回復另見 WP2（主站 submodule 指標部署回上一版）。
 
-- **R1 停寫並移除 unit**（F6）：
+- **R1 停寫並移除 unit**（F6）：兩條指令，R1a 停寫並確認、R1b 移除 unit，**R1a 判定通過才送 R1b**。
+  R1a（停用 timer、停止 service、查狀態與容器內程序）：
   ```bash
-  systemctl disable --now cpbl469-champion-autofill.timer; systemctl stop cpbl469-champion-autofill.service; systemctl show -p Id -p ActiveState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service; docker top prod_cpbl_api -eo pid,args; rm -f /etc/systemd/system/cpbl469-champion-autofill.service /etc/systemd/system/cpbl469-champion-autofill.timer && systemctl daemon-reload && systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service
+  # runbook:r1a
+  systemctl disable --now cpbl469-champion-autofill.timer && systemctl stop cpbl469-champion-autofill.service && systemctl show -p Id -p ActiveState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service && echo R1A-STOPPED && { docker top prod_cpbl_api -eo pid,args; echo "docker-top-rc=$?"; }
   ```
-  **通過**：兩個 `ActiveState` 都是 `inactive` 或 `failed`；`docker top` 印出表頭 `PID` 與至少一列程序，且沒有任何一列含 `cpbl-champion-autofill`
-  （容器不在 ⇒ `docker top` 報 No such container：也沒有寫入者，記錄後可往下）；最後兩個 `LoadState=not-found`。
-  **停止後**：容器內仍有入口程序、或狀態不符 ⇒ ⛔ 不做 R2，回報（可在租用次數內再單獨查一次 `docker top prod_cpbl_api -eo pid,args`）。
+  停用、停止、查狀態以 `&&` 串接：任一失敗整條非零、不印 `R1A-STOPPED`、`docker top` 不執行。`docker top` 的退出碼另印成 `docker-top-rc=`（容器不在是可往下的結果，所以不併進 `&&`）。
+  **通過**：退出 0；兩個 `ActiveState` 都是 `inactive` 或 `failed`；有 `R1A-STOPPED`；且二擇一：`docker-top-rc=0`、印出表頭 `PID` 與至少一列程序、沒有任何一列含 `cpbl-champion-autofill`；
+  或 `docker-top-rc=` 非零且錯誤是 No such container（容器不在＝也沒有寫入者，記錄後可往下）。
+  **停止後**：退出非零或沒有 `R1A-STOPPED`（停用或停止失敗）、容器內仍有入口程序、`docker top` 因其他原因失敗、或狀態不符 ⇒ ⛔ 不送 R1b、⛔ 不做 R2，回報（可在診斷次數內再單獨查一次 `docker top prod_cpbl_api -eo pid,args`）。
+  R1b（只在 R1a 通過後送）：
+  ```bash
+  # runbook:r1b
+  rm -f /etc/systemd/system/cpbl469-champion-autofill.service /etc/systemd/system/cpbl469-champion-autofill.timer && systemctl daemon-reload && systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service && echo R1B-REMOVED
+  ```
+  **通過**：退出 0；兩個 `LoadState=not-found`；最後一行 `R1B-REMOVED`。**停止後**：⛔ 不做 R2，回報。
 
-- **R2 驗備份再還原**（F7；DB 連線 1；一條 SSH 內**先**核 sha256、**通過才**送交易）。`<ts>` 照步驟 1，`<ts2>` 用新的時間戳；三個 sha256、三個 count、`va` 都取自交付報告。VPS 指令（stdin＝`wp3-r2`）：
+- **R2 驗備份再還原**（F7）：兩條指令，R2a 核對備份、R2b 送回復交易；**R2a 的輸出由執行者判定通過後才送 R2b**，R2a 不連 DB、不送任何 SQL。`<ts>` 照步驟 1，`<ts2>` 用新的時間戳；三個 sha256、三個 count、`va` 都取自交付報告。
+  R2a（把備份複製進 `prod_pg` 容器並核對；psql 之後讀的就是這份複製品）：
   ```bash
-  docker exec prod_pg mkdir -m 700 /tmp/cpbl469-r2-<ts2> && docker cp /root/cpbl469-wp3-<ts>/. prod_pg:/tmp/cpbl469-r2-<ts2>/ && printf '%s  %s\n' <championships 的 sha256> championships.copy <championship_managers 的 sha256> championship_managers.copy <championship_members 的 sha256> championship_members.copy | docker exec -i -w /tmp/cpbl469-r2-<ts2> prod_pg sha256sum -c - && docker exec -w /tmp/cpbl469-r2-<ts2> prod_pg wc -l championships.copy championship_managers.copy championship_members.copy && PSQL
+  # runbook:r2a
+  docker exec prod_pg mkdir -m 700 /tmp/cpbl469-r2-<ts2> && docker cp /root/cpbl469-wp3-<ts>/. prod_pg:/tmp/cpbl469-r2-<ts2>/ && printf '%s  %s\n' <championships 的 sha256> championships.copy <championship_managers 的 sha256> championship_managers.copy <championship_members 的 sha256> championship_members.copy | docker exec -i -w /tmp/cpbl469-r2-<ts2> prod_pg sha256sum -c - && docker exec -w /tmp/cpbl469-r2-<ts2> prod_pg wc -l championships.copy championship_managers.copy championship_members.copy && echo R2A-CHECKED
   ```
-  `PSQL` 的參數：`-v va=<步驟 4 的 verified_at> -v base_championships=<count> -v base_managers=<count> -v base_members=<count>`。`wp3-r2` 區塊的 `<ts2>` 換成同一個值。
+  **通過**（全部成立）：退出 0；恰三行 `championships.copy: OK`、`championship_managers.copy: OK`、`championship_members.copy: OK`；
+  `wc -l` 三個檔的行數逐一等於交付報告中步驟 1 的 `count|championships|N`、`count|championship_managers|N`、`count|championship_members|N`；最後一行 `R2A-CHECKED`。
+  **停止後**：⛔ 不送 R2b（一句 SQL 都還沒送、DB 沒動），回報（見 N1、N2）。
+  R2b（DB 連線 1；只在 R2a 通過後送）：VPS 指令＝`PSQL`，參數 `-v va=<步驟 4 的 verified_at> -v base_championships=<count> -v base_managers=<count> -v base_members=<count>`，stdin＝`wp3-r2`；
+  `wp3-r2` 區塊的 `<ts2>` 換成 R2a 的同一個值。
   ```sql
   -- runbook:wp3-r2 回復交易（一筆交易；列數與備份不符就 RAISE，整筆回滾）
   BEGIN;
@@ -515,8 +543,8 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
   COMMIT;
   SELECT 'R2-COMMITTED';
   ```
-  **通過**：`championships.copy: OK`、`championship_managers.copy: OK`、`championship_members.copy: OK` 三行（sha256 相同＝內容逐位元相同，`wc -l` 行數因此也等於步驟 1，仍印出存證）；最後一行 `R2-COMMITTED`，沒有 `ERROR`。
-  **停止後**：sha256 任一不符或少一項 ⇒ 交易根本沒送出，回報（見 N1、N2）；交易報錯（列數不符、2026 列的 `verified_at`／`note` 對不上而刪不掉、外鍵擋下）⇒ 整筆已回滾、一列都沒刪，回報。
+  **通過**：最後一行 `R2-COMMITTED`，沒有 `ERROR`。
+  **停止後**：交易報錯（列數不符、2026 列的 `verified_at`／`note` 對不上而刪不掉、外鍵擋下）⇒ 整筆已回滾、一列都沒刪，回報。
 
 - **R3 讀回**（DB 連線 1）：照步驟 1 再做一次（新的 `<ts>`），最後接 `&& systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service`。
   **通過**：三個 `count|…`、兩個 `history|…` 與三個 sha256 都等於交付報告中步驟 1 的值；`rows2026|0|0`；兩個 `LoadState=not-found`。**停止後**：回報。
