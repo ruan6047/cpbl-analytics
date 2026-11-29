@@ -1,0 +1,174 @@
+// 二軍歷年總冠軍（#471）：紀錄頁表格、球員頁身分標籤、教練頁段落共用。
+// 刻意與一軍「總冠軍 ×N」分開：二軍冠軍不計入一軍隊史與個人總冠軍次數，2020 味全龍、
+// 2023 台鋼雄鷹雖是一軍隊碼，當年以只打二軍的身分奪得二軍冠軍（不得讀成一軍冠軍）。
+// 賽制一律標「賽制未經官方核對」（需求方 2026-11-29 裁定）；總教練與成員查不到時寫「待確認」，
+// 不補推測值。
+import type { ReactNode } from "react";
+import { DataTable, type Column } from "@/components/table";
+import { TeamLogo } from "@/components/ui";
+
+export type FarmChampionshipSeason = {
+  year: number;
+  origin: "resource" | "live";
+  champion_team_code: string;
+  champion_team_name: string | null;
+  runner_up_team_code: string;
+  runner_up_team_name: string | null;
+  wins: number;
+  losses: number;
+  ties: number;
+  games: number;
+  final_game_sno: number;
+  final_game_date: string | null;
+  source_url: string;
+  source_check: { status: "pending" | "opened" | "unavailable"; checked_at?: string | null; evidence?: string | null };
+  format_official: false;
+  name_sources: { team_code: string; name: string; url: string; note?: string | null }[];
+  manager: { name: string | null; status: "listed" | "pending"; source_urls: string[] };
+  members: { status: "listed" | "pending"; count: number | null };
+};
+
+export type FarmChampionshipsResponse = {
+  through_year: number;
+  note: string | null;
+  format_note: string;
+  undecided_years: number[];
+  seasons: FarmChampionshipSeason[];
+};
+
+/** 球員頁：冠軍賽出賽成員年份 ∪ 名字唯一對到本人的二軍冠軍總教練年份。 */
+export type PlayerFarmChampionships = { count: number; years: number[]; manager_years: number[] };
+
+/** 教練頁：以二軍冠軍隊總教練身分奪冠的年份。 */
+export type CoachFarmChampionships = {
+  count: number;
+  items: { year: number; team_code: string; team_name: string | null; sources: string[] }[];
+};
+
+const CHIP = "rounded bg-surface-2 px-1 py-0.5 text-[10px] font-semibold text-faint";
+const PENDING = <span className="text-faint">待確認</span>;
+
+function Team({ code, name }: { code: string; name: string | null }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <TeamLogo code={code} name={name} size={16} decorative />
+      <span>{name ?? code}</span>
+    </span>
+  );
+}
+
+function sourceLabel(url: string): string {
+  return url.startsWith("https://twbsball.dils.tku.edu.tw/") ? "台灣棒球維基館" : "來源";
+}
+
+function Sources({ urls }: { urls: string[] }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {urls.map((u, i) => (
+        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+          {sourceLabel(u)}{urls.length > 1 ? ` ${i + 1}` : ""}
+        </a>
+      ))}
+    </span>
+  );
+}
+
+function score(r: FarmChampionshipSeason): string {
+  return `${r.wins}–${r.losses}${r.ties ? `（${r.ties} 和）` : ""}`;
+}
+
+export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsResponse }) {
+  const cols: Column<FarmChampionshipSeason>[] = [
+    // 年度為固定首欄：行動端寬表橫捲時鎖住（UI_UX_SYSTEM §1 原則 6、§7）
+    { header: "年度", cell: (r) => String(r.year), nowrap: true, sticky: true },
+    { header: "冠軍", cell: (r) => <Team code={r.champion_team_code} name={r.champion_team_name} />,
+      nowrap: true, className: "font-sans font-medium text-ink" },
+    { header: "對手", cell: (r) => <Team code={r.runner_up_team_code} name={r.runner_up_team_name} />,
+      nowrap: true, className: "font-sans" },
+    { header: "系列", cell: (r) => score(r), align: "right", nowrap: true, className: "font-semibold text-accent" },
+    {
+      header: "總教練",
+      cell: (r) => (r.manager.status === "listed" && r.manager.name
+        ? <span className="inline-flex items-center gap-1.5">{r.manager.name}<Sources urls={r.manager.source_urls} /></span>
+        : PENDING),
+      nowrap: true,
+      className: "font-sans text-xs",
+    },
+    {
+      header: "冠軍賽出賽成員",
+      cell: (r) => (r.members.status === "listed" && r.members.count != null ? `${r.members.count} 人` : PENDING),
+      align: "right",
+      nowrap: true,
+    },
+    {
+      header: "來源",
+      cell: (r) => (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <a href={r.source_url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+            封王戰 box score
+          </a>
+          {r.source_check.status === "pending" && (
+            <span title="來源網址尚未逐頁開啟核對" className={CHIP}>未開啟核對</span>
+          )}
+          {r.source_check.status === "unavailable" && (
+            <span title="官網頁面已開啟但取不到內容" className={CHIP}>官網取不到</span>
+          )}
+          {r.name_sources.length > 0 && (
+            <span title={r.name_sources.map((n) => n.note ?? "").filter(Boolean).join("；") || undefined}
+              className="inline-flex items-center gap-1">
+              <span className={CHIP}>當年隊名</span>
+              <Sources urls={[...new Set(r.name_sources.map((n) => n.url))]} />
+            </span>
+          )}
+        </span>
+      ),
+      nowrap: true,
+      className: "font-sans text-xs",
+    },
+  ];
+  return (
+    <>
+      <DataTable columns={cols} rows={data.seasons} rowKey={(r) => r.year} dense />
+      <p className="mt-2 text-[11px] text-faint">
+        二軍總冠軍賽逐年冠軍，{data.format_note}（各年幾戰幾勝未找到官方來源，冠軍依實際勝場）；
+        二軍冠軍不計入一軍隊史與個人總冠軍次數。2005–2007 代訓藍隊由多隊代訓球員合組；
+        2020 味全龍、2023 台鋼雄鷹當年只打二軍、未分一二軍。總教練與當年隊名取自台灣棒球維基館（非官方）。
+        {data.undecided_years.length > 0 && ` ${data.undecided_years.join("、")} 年系列尚未分出勝負。`}
+      </p>
+    </>
+  );
+}
+
+/** 球員頁 Hero 榮譽列：「二軍總冠軍 ×N」，與一軍「總冠軍 ×N」並列但分開。 */
+export function FarmChampionshipTag({ data }: { data: PlayerFarmChampionships | null | undefined }) {
+  if (!data || !data.count) return null;
+  const mgr = data.manager_years.length ? `（總教練身分：${data.manager_years.join("、")}）` : "";
+  return (
+    <span title={`二軍總冠軍年份：${data.years.join("、")}${mgr}（不計入一軍總冠軍次數）`}
+      className="pm-tag !text-ink">
+      二軍總冠軍 ×{data.count}
+    </span>
+  );
+}
+
+export function CoachFarmChampionshipsSection({ data, heading }: {
+  data: CoachFarmChampionships | null | undefined;
+  heading: ReactNode;
+}) {
+  if (!data || !data.items.length) return null;
+  const cols: Column<CoachFarmChampionships["items"][number]>[] = [
+    { header: "年度", cell: (r) => String(r.year), nowrap: true, sticky: true },
+    { header: "球隊", cell: (r) => <Team code={r.team_code} name={r.team_name} />, nowrap: true, className: "font-sans" },
+    { header: "來源", cell: (r) => <Sources urls={r.sources} />, nowrap: true, className: "font-sans text-xs" },
+  ];
+  return (
+    <section className="mb-8">
+      {heading}
+      <p className="mb-2 text-sm font-semibold text-ink">二軍總冠軍 ×{data.count}</p>
+      <DataTable columns={cols} rows={data.items} rowKey={(r) => r.year} dense />
+      <p className="mt-2 text-xs text-faint">
+        以二軍冠軍隊總教練身分奪冠，不計入一軍總冠軍次數；來源：台灣棒球維基館（非官方）。
+      </p>
+    </section>
+  );
+}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FarmChampionshipsTable } from "@/components/farm-championships";
 import { DataTable, type Column } from "@/components/table";
 import { ActivePill, GonePill, Notice, PlayerLink, SourceUnavailable, TeamBadge, TeamLogo } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -109,8 +110,10 @@ export default async function RecordsPage() {
   // #441：五支來源各自 settle，任一失敗只降級依賴它的頁籤區塊；頁框與其他頁籤照常。
   // records → 生涯排行／單季之最；championships → 歷代總冠軍／個人冠軍榜；postseason → 季後賽紀錄；
   // teamRecords → 紀錄集錦；franchises → 歷代球隊，以及王朝榜的例行賽勝率欄與隊名補充。
-  const [dR, frR, chR, psR, trR] = await Promise.all([
+  // farmChampionships → 二軍總冠軍（#471；與一軍冠軍分開的獨立來源）。
+  const [dR, frR, chR, psR, trR, fcR] = await Promise.all([
     settle(api.records()), settle(api.franchises()), settle(api.championships()), settle(api.postseason()), settle(api.teamRecords()),
+    settle(api.farmChampionships()),
   ]);
   const d = dR.ok ? dR.data : null;
   const fr = frR.ok ? frR.data : null;
@@ -193,6 +196,15 @@ export default async function RecordsPage() {
           ) : (
             <Notice>{ch.note ?? "冠軍資料尚未補齊，暫不呈現累計王朝排行。"}</Notice>
           )}
+        </section>
+      ),
+    },
+    {
+      label: "二軍總冠軍",
+      content: (
+        <section aria-labelledby="farm-champions">
+          <h2 id="farm-champions" className="sr-only">二軍歷年總冠軍</h2>
+          {fcR.ok ? <FarmChampionshipsTable data={fcR.data} /> : <SourceUnavailable label="二軍總冠軍" />}
         </section>
       ),
     },

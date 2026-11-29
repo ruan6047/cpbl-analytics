@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { clientGet } from "@/lib/client";
 import { Card, EmptyState, Eyebrow, StatTile, TeamLogo } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
+import { CoachFarmChampionshipsSection, type CoachFarmChampionships } from "@/components/farm-championships";
 import { StaffChampionshipsSection, type StaffChampionships } from "@/components/staff-championships";
 
 type CoachData = {
@@ -22,6 +23,8 @@ type CoachData = {
   player_id: string | null;
   player_ambiguous: boolean;
   staff_championships?: StaffChampionships | null;
+  /** #471 二軍冠軍隊總教練身分的奪冠年份（與一軍 manager_eras 分開）。 */
+  farm_championships?: CoachFarmChampionships | null;
 };
 type UmpData = {
   name: string; season: number;
@@ -120,6 +123,8 @@ function CoachView({ d }: { d: CoachData }) {
           <DataTable columns={mcols} rows={d.manager_eras} rowKey={(r, i) => `${r.team_code}-${i}`} dense />
         </section>
       )}
+      <CoachFarmChampionshipsSection data={d.farm_championships}
+        heading={<Eyebrow className="mb-3">二軍總冠軍（總教練）</Eyebrow>} />
       <StaffChampionshipsSection data={d.staff_championships}
         heading={<Eyebrow className="mb-3">教練團奪冠</Eyebrow>} />
       <section className="mb-8">
@@ -231,7 +236,8 @@ export default function PersonPage() {
   if (kind === "coach" && coach) {
     // #470：有教練團奪冠紀錄者（含退役純教練）也顯示個人頁；入口維持不變（D1）。
     // API 只回不屬於任何球員頁的列（已歸到球員頁者在此為 null），故此條件不會開啟有球員頁者的教練頁。
-    if (!coach.roles.length && !coach.manager_eras.length && !coach.staff_championships?.items.length) {
+    if (!coach.roles.length && !coach.manager_eras.length && !coach.staff_championships?.items.length
+      && !coach.farm_championships?.items.length) {
       return <EmptyState>查無此教練。</EmptyState>;
     }
     return <CoachView d={coach} />;
