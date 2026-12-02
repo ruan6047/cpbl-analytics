@@ -223,11 +223,13 @@ def _httpx_fetch(timeout: float) -> Fetcher:
     def fetch(path: str, params: dict) -> Mapping:
         import httpx
 
+        from cpbl.ingest.stats_payload import stats_json
+
         with httpx.Client(base_url=STATS_BASE, timeout=timeout, follow_redirects=True,
                           headers={"User-Agent": USER_AGENT}) as client:
             response = client.get(path, params=params)
             response.raise_for_status()
-            return response.json()
+            return stats_json(response)
     return fetch
 
 

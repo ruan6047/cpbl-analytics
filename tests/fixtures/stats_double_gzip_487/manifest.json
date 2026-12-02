@@ -1,0 +1,92 @@
+{
+  "purpose": "#487: real stats.cpbl.com.tw response bodies, bytes exactly as received on the wire (before any decoding). The double-gzip bodies were served with content-encoding: gzip; the identity sample is the uncompressed control.",
+  "source": "https://github.com/ruan6047/cpbl-analytics/issues/487 (research probe 2026-12-02T10:46Z; planning identity probe 2026-12-02T12:17Z)",
+  "samples": [
+    {
+      "file": "E1-schedule.raw.bin",
+      "url": "https://stats.cpbl.com.tw/api/proxy/v1/games/schedule",
+      "params": {
+        "kindCode": "A",
+        "year": "2026",
+        "month": "12"
+      },
+      "fetched_at_utc": "2026-12-02T10:46:24+00:00",
+      "status": 200,
+      "response_content_encoding": "gzip",
+      "request_accept_encoding": "gzip, deflate",
+      "gzip_layers": 2,
+      "sha256": "bc3ebafa9e0fd291254978bd7618f19beb536b6f94eb06679e3b976815845e22"
+    },
+    {
+      "file": "E2-game.raw.bin",
+      "url": "https://stats.cpbl.com.tw/api/proxy/v1/games/2026-A-226",
+      "params": null,
+      "fetched_at_utc": "2026-12-02T10:46:25+00:00",
+      "status": 200,
+      "response_content_encoding": "gzip",
+      "request_accept_encoding": "gzip, deflate",
+      "gzip_layers": 2,
+      "sha256": "4cea53b76b5d337f82f2115b599def99821eecda126932a70f9177d6e5823675"
+    },
+    {
+      "file": "E3-players-logs.raw.bin",
+      "url": "https://stats.cpbl.com.tw/api/proxy/v1/players/logs",
+      "params": {
+        "playerType": "pitcher",
+        "acnt": "0000006507",
+        "year": "2026",
+        "kindCode": "A"
+      },
+      "fetched_at_utc": "2026-12-02T10:46:27+00:00",
+      "status": 200,
+      "response_content_encoding": "gzip",
+      "request_accept_encoding": "gzip, deflate",
+      "gzip_layers": 2,
+      "sha256": "f3034ad78d67ff7412fb58d36eaf0564944161a730d0495bfa5a8f1ab6a255ef"
+    },
+    {
+      "file": "E4-lb-pr-table.raw.bin",
+      "url": "https://stats.cpbl.com.tw/api/proxy/v1/leaderboards/pr-table",
+      "params": {
+        "searchType": "pitcher",
+        "gameKind": "A",
+        "year": "2026"
+      },
+      "fetched_at_utc": "2026-12-02T10:46:28+00:00",
+      "status": 200,
+      "response_content_encoding": "gzip",
+      "request_accept_encoding": "gzip, deflate",
+      "gzip_layers": 2,
+      "sha256": "00751c8e6af4cb5d44ac1deb0faa3e4abd09e5bff1eadd92463ac71680a84c95"
+    },
+    {
+      "file": "E8-lb-summary.raw.bin",
+      "url": "https://stats.cpbl.com.tw/api/proxy/v1/leaderboards/summary",
+      "params": {
+        "gameKind": "A",
+        "year": "2026"
+      },
+      "fetched_at_utc": "2026-12-02T10:46:37+00:00",
+      "status": 200,
+      "response_content_encoding": "gzip",
+      "request_accept_encoding": "gzip, deflate",
+      "gzip_layers": 2,
+      "sha256": "96fee4ed86d1a1fee9af9996cd8f441bb053ab549410cef01eb33e585547f671"
+    },
+    {
+      "file": "E1-schedule-identity.raw.bin",
+      "url": "https://stats.cpbl.com.tw/api/proxy/v1/games/schedule",
+      "params": {
+        "kindCode": "A",
+        "year": "2026",
+        "month": "12"
+      },
+      "fetched_at_utc": "2026-12-02T12:17:28+00:00",
+      "status": 200,
+      "response_content_encoding": null,
+      "request_accept_encoding": "identity",
+      "gzip_layers": 0,
+      "sha256": "568f6094dc44cde1247b7111ca3b714d89d0e791c6dfb4f630187b7aaed96fd0"
+    }
+  ]
+}

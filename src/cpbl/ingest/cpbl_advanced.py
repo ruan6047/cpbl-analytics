@@ -31,6 +31,7 @@ import httpx
 from cpbl.db import conn
 from cpbl.ingest import advanced_snapshot as snap
 from cpbl.ingest.advanced_snapshot import RunSpec, ValidationReport
+from cpbl.ingest.stats_payload import stats_json
 
 log = logging.getLogger("cpbl.advanced")
 
@@ -60,7 +61,7 @@ def _client() -> httpx.Client:
 def _leaderboard_rows(client: httpx.Client, lb: str, params: dict) -> list[dict]:
     r = client.get(f"{BASE}/api/proxy/v1/leaderboards/{lb}", params=params)
     r.raise_for_status()
-    data = r.json().get("Data") or {}
+    data = stats_json(r).get("Data") or {}
     return data.get("Leaderboard") or []
 
 
@@ -186,7 +187,7 @@ def _summary_dict(client: httpx.Client, game_kind: str, year: int) -> dict:
     r = client.get(f"{BASE}/api/proxy/v1/leaderboards/{_SUMMARY}",
                    params={"gameKind": game_kind, "year": str(year)})
     r.raise_for_status()
-    return (r.json().get("Data") or {}).get("Leaderboard") or {}
+    return (stats_json(r).get("Data") or {}).get("Leaderboard") or {}
 
 
 def _fetch_league_summary(client: httpx.Client, game_kind: str, year: int,
