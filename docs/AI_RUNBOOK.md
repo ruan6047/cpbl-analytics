@@ -333,6 +333,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
   寫入一律 `ON CONFLICT (year) DO NOTHING`：⛔ 不覆蓋、不刪既有列；既有列冠軍與判定不符只記 warning（`present_conflict`）。實作：`src/cpbl/ingest/championships.py`。
 - **寫入者（新增）**：正式站 VPS 主機 timer `cpbl469-champion-autofill.timer`（每日 12:10 Asia/Taipei，`Persistent=true`）→
   `cpbl469-champion-autofill.service` → `docker exec prod_cpbl_api cpbl-champion-autofill`（unit 檔版本化在 `ops/vps/`）。
+  首次安裝的首次執行由 WP3 執行者經 SSH 直接 `docker exec` 同一入口（下方步驟 4），之後由 timer 執行。
   入口 ⛔ **不呼叫 `migrate()`**；補了列（`action=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
   程式隨主站一般部署重建 `prod_cpbl_api` 送到，timer 裝一次即可、不分年份；**不屬 #393 lane**（不動 `/var/lib/cpbl393-*`、`cpbl393-*` timer），
   也不登記在 `scripts/schedule-registry.json`（該表只描述 Mac launchd，由 `scripts/schedule_watch.py` 以 plist 對帳，表達不了 VPS systemd）。
@@ -358,9 +359,10 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - 步驟紀錄＝執行者的全程呼叫紀錄（JSONL）。步驟 1 的 `count`／`history`／`members` 行、三個 sha256 與步驟時刻要寫進**本機交付報告**（離開主機）；回復時以交付報告的值為準。
 - 執行者的 SSH 寫入被工具守門擋下 ⇒ 停在該步、回報 PM（由需求方決定親口授權或改由需求方執行，執行者照樣讀輸出判斷）。
 - 全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器；不與 #470／#471 的正式寫入同窗；避開 VPS 11:10、週一 13:10、主站部署，裝好後避開本 timer 的 12:10。
-- 次數上限（規劃修訂 r3 §4）：SSH 16（前進 ≤11、含回復 ≤16：R1、R2 各分成兩條指令，R1a 的 `docker top` 重查計入診斷）、DB 連線 10、正式站公開 GET 20。
+- 次數上限（#480 規劃 r3 §5；需求方裁定 Q7）：SSH 18（前進 ≤11、含回復 ≤17）、DB 連線 11（前進 ≤7、含回復 ≤9）、正式站公開 GET 20。
+  計法：步驟 4 含重送最多 2 次；步驟 4 的「停寫確認＋讀回」全程最多 2 次（含停寫確認不過時的再送、`migrate` 路徑取 `va`）；R1、R2 各分成兩條指令；R1a 的 `docker top` 重查計 1 次診斷。
 - **核對與改變狀態分開送**：一條指令裡的關鍵指令以 `&&` 串接（有結尾標記的就印標記，例如 `R1A-STOPPED`），任一失敗整條非零、不印標記、後面不執行；
-  只有退出碼本身就是判讀對象時才用 `;`，並把它印出來（步驟 4 的 `start-rc=`、R1a 的 `docker-top-rc=`），⛔ 不讓後面的成功蓋掉前面的失敗；
+  只有退出碼本身就是判讀對象時才用 `;`，並把它印出來（步驟 4 的 `exec-rc=`、步驟 5b 的 `start-rc=`、R1a 與停寫確認的 `docker-top-rc=`），⛔ 不讓後面的成功蓋掉前面的失敗；
   需要執行者判讀的核對（sha256、列數、程序清單）與它把關的寫入（安裝、刪除 unit、回復交易）是兩條指令，**判讀通過才送下一條**。
 
 **SQL 區塊怎麼送**：下方每個 ```` ```sql ```` 區塊由執行者**逐字**存成本機檔，只把 `<ts>` 換成步驟 1 的時間戳，經 SSH 的 stdin 交給 VPS 上的 psql：
@@ -378,10 +380,10 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 | 代號 | 狀態 | 處理它的步驟 |
 |---|---|---|
 | F1 | 檢查指令非零、沒輸出、輸出與期望不符 | 全部步驟：只認「通過」列出的正面輸出，其他一律停 |
-| F2 | 首次執行結果不明（沒拿到 JSON、SSH 斷線、journal 取不到） | 步驟 4「結果不明」：⛔ 不重試，先跑步驟 5 的讀回看 DB |
-| F3 | 首次執行明確失敗（JSON `action=error`、退出 1） | 步驟 4「明確失敗」：讀回確認 2026 兩列不存在才重試 1 次 |
+| F2 | 首次執行結果不明（沒有 `exec-rc=`、沒拿到或拿到不只一行 JSON、JSON 無法解析、退出碼與 JSON 不一致、SSH 斷線或逾時） | 步驟 4「結果不明」：⛔ 不直接重試，先停寫確認＋讀回，照讀回歸屬規則 |
+| F3 | 首次執行明確失敗（`exec-rc` 非零，且恰一行 JSON `action=error`，同時成立） | 步驟 4「明確失敗」：停寫確認＋讀回確認 2026 兩表都沒有才重試 1 次 |
 | F4 | 讀回與種子不符、1990–2025 兩表有變、1990–2025 某年成員變成 0 | 步驟 5：不啟用 timer，進回復 R1→R2→R3 |
-| F5 | 啟用 timer 後狀態不符 | 步驟 6：進回復 R1 |
+| F5 | 步驟 5b unit 試跑不通過；啟用 timer 後狀態不符 | 步驟 5b、步驟 6：不啟用（或停用）timer，進回復 R1 |
 | F6 | 回復時寫入可能仍在跑 | R1a：停用與停止都成功（`R1A-STOPPED`）、兩者 inactive、容器內沒有入口程序，判定通過才送 R1b 與 R2 |
 | F7 | 回復時備份不完整或被改 | R2a：三檔 sha256 逐一等於交付報告值（恰三項）且列數相符，判定通過才另送 R2b 交易；刪除、TRUNCATE、COPY、列數核對同一筆交易 |
 
@@ -389,6 +391,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有未知的第二個寫入者（步驟 5 的差異會停下，但不追查是誰）；N4 PostgreSQL／systemd／Docker 的行為與文件不符；N5 執行者誤讀輸出（不做機械防護，以呼叫紀錄留痕、PM 事後對照）。
 
 **歸屬**（取代逐次紀錄檔）：步驟 1 的備份必須不含 2026 列；之後正式庫出現的 2026 冠軍與總教練列只可能是本入口寫的。回復時的刪除條件＝`year = 2026`、`verified_at`＝步驟 4 JSON 的值（總教練再加 `note`＝入口常數），且該值晚於步驟 1 時刻。
+步驟 4 通過時的 JSON 取自本步指令自己的輸出；F2／`migrate` 路徑依步驟 4 的讀回歸屬規則取值。
 
 ##### 步驟
 
@@ -445,19 +448,41 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
    **通過**：退出 0；service 區段 `LoadState=loaded`；timer 區段 `LoadState=loaded` 且 `UnitFileState=disabled`；最後一行 `STEP3B-INSTALLED`。
    **停止後**：照 R1（R1a→R1b）移除 unit（沒有寫入，不做 R2、R3），回報。
 
-4. **首次執行**（DB 連線 1；`systemctl start` 會等 oneshot 跑完）：
+4. **首次執行**（DB 連線 1；經 SSH 直接 `docker exec` 入口，不經 unit）：
    ```bash
-   systemctl start cpbl469-champion-autofill.service; echo "start-rc=$?"; inv=$(systemctl show -p InvocationID --value cpbl469-champion-autofill.service); echo "invocation=$inv"; journalctl _SYSTEMD_INVOCATION_ID="$inv" -o cat --no-pager
+   /usr/bin/docker exec prod_cpbl_api cpbl-champion-autofill; echo "exec-rc=$?"
    ```
-   **通過**：`start-rc=0`；`invocation=` 後面非空；journal 有一行 JSON，其中 `"action": "inserted"`、`"manager": "inserted"`、`"members": "rebuilt"`、`"year": 2026`、`"champion_team_code": "AAA011"`、`"runner_up_team_code": "ACN011"`，
-   且有 `"verified_at"`；整段輸出沒有 `migrate` 字樣。**之後**：把 `verified_at` 的值寫進交付報告（步驟 5 與 R2 的 `va`）。
-   **停止後**（三種，判斷以 DB 為準，⛔ 不以「看起來沒寫」代替讀回）：
-   - **明確失敗**（JSON `"action": "error"`，`start-rc` 非零）（F3）：跑步驟 5 的讀回，`va` 用 `1970-01-01T00:00:00+00:00`。沒有 `champion|2026|…`、`manager|2026|…` 兩行 ⇒ 本次未提交，可**重送本步一次**；
-     有 ⇒ 停、回報。重試仍不通過 ⇒ 停、回報（不再重試）。
-   - **結果不明**（沒拿到 JSON、`invocation=` 為空、SSH 斷線、journal 取不到）（F2）：⛔ 不直接重試。先跑步驟 5 的讀回（`va` 同上）：兩行都沒有 ⇒ 視為未提交，可重送本步一次；
-     有 ⇒ 讀回的兩個 `verified_at|…` 值必須相同且晚於步驟 1 時刻（歸屬），用它當 `va` 再讀回一次，照步驟 5 判定通過則往下、不通過則回復；
-     兩值不同或不晚於步驟 1 ⇒ 停、回報（不是本次寫的，⛔ 不回復）；讀回本身失敗 ⇒ 停、回報。
-   - **其他動作**（`present`／`present_conflict`／`no_decisive_game`／`not_decided`／`disabled`）或有 `migrate` 字樣：停、回報（與前提不符；有 `migrate` 字樣另照 R1→R2→R3 回復）。
+   「這一次」＝本條指令自己的輸出：入口的 JSON（stdout）與記錄行（stderr）只經這次 `docker exec` 回到本條 SSH 指令，timer 或先前嘗試的輸出不會出現在這裡。
+   本步不用 `systemctl start`、不讀 journal、不比時間、不數行；沒有 systemd 逾時，卡住屬「結果不明」（SSH 逾時或斷線）。
+   依據：入口輸出形狀＝#469 結案唯讀 SSH 輸出 `closeout-journal.txt`（SHA256 `7761d76b2123c894853d3fecf45184955df5c45bcea276bdfd35f0553508098c`）第 3 行（記錄行）、第 4 行（`inserted` JSON）、第 8 行（`present` JSON）的內容部分；
+   `docker exec` 經 SSH（無 TTY）轉回容器內 stdout／stderr 並傳回退出碼＝#480 WP0 T1（2026-12-02 唯讀實測：`probe-stdout`、`probe-stderr` 兩行都回來，`exec-rc=3`）；
+   停寫確認的 `docker top` 形狀＝#480 WP0 T2（2026-12-02 唯讀實測：`docker-top-rc=0`、表頭含 `PID`、有程序列、無入口程序）。
+   「JSON 行」＝以 `{` 開頭的行；「恰一行 JSON 且能解析」＝JSON 行恰好一行，且整行能解析成一個 JSON 物件。判定**由上往下，取第一個符合的**：
+   1. **有 `migrate` 字樣**（輸出任一行）：與前提不符。照 R1（R1a→R1b）停寫並移除 unit，之後 R2→R3。
+      R2 的 `va`：本次輸出同時「`exec-rc=0`、恰一行 JSON 且能解析、下方「通過」的六個鍵值都相符、`verified_at` 存在且以 `+00:00` 結尾」⇒ 用該值；
+      否則在 R1a 通過後做「停寫確認＋讀回」，照讀回歸屬規則：「未提交」⇒ `va`＝`1970-01-01T00:00:00+00:00`（R2 只還原成員）；「用該值」⇒ 用該值；「停」⇒ 做完 R1 就停、回報（⛔ 不做 R2）。
+      R2b 的列數護欄擋下（例如極短窗內的晚提交）⇒ 整筆已回滾，停、回報。
+   2. **通過**（全部成立）：`exec-rc=0`；恰一行 JSON 且能解析；其中 `"action": "inserted"`、`"manager": "inserted"`、`"members": "rebuilt"`、`"year": 2026`、`"champion_team_code": "AAA011"`、`"runner_up_team_code": "ACN011"`；
+      `"verified_at"` 存在且以 `+00:00` 結尾。**之後**：把 `verified_at` 的原值寫進交付報告（步驟 5 與 R2 的 `va`）。
+   3. **明確失敗**（F3；三項同時成立）：`exec-rc` 非零；恰一行 JSON 且能解析；`"action": "error"`。
+      ⇒ 停寫確認＋讀回（`va`＝`1970-01-01T00:00:00+00:00`）：「未提交」（兩表都沒有 2026）⇒ 可**重送本步一次**；有任一列 ⇒ 停、回報。
+   4. **其他動作**（三項同時成立）：`exec-rc=0`；恰一行 JSON 且能解析；`action` 是 `present`／`present_conflict`／`no_decisive_game`／`not_decided`／`disabled`。⇒ 停、回報（⛔ 不回復）。
+   5. **結果不明**（F2）＝以上都不是的任何情況，例如：沒有 `exec-rc=` 行（SSH 斷線、逾時）、沒有 JSON 或 JSON 不只一行、JSON 無法解析、`exec-rc` 非零但 JSON 不是 `error`、JSON 是 `error` 但 `exec-rc=0`。
+      ⇒ ⛔ 不直接重試；停寫確認＋讀回（`va` 同上），照讀回歸屬規則：「未提交」⇒ 可重送本步一次；「用該值」⇒ 以它當 `va` 照步驟 5 再讀回判定（通過則往下、不通過則 F4 回復）；「停」⇒ 停、回報（⛔ 不回復）。
+
+   **重送**：全程最多一次，重送的輸出照同一組五類判定；重送後再落 F3 ⇒ 停、回報；再落 F2 ⇒ 停寫確認＋讀回，只有「用該值」照上往下，「未提交」或「停」⇒ 停、回報（⛔ 不再重送）。
+
+   **停寫確認＋讀回**（一條 SSH；DB 連線 1）：VPS 指令＝`docker top prod_cpbl_api -eo pid,args; echo "docker-top-rc=$?"; PSQL`，`PSQL` 參數 `-v va=1970-01-01T00:00:00+00:00`，stdin＝`wp3-5`。
+   讀回是唯讀、不是被把關的寫入，所以可與核對同一條（上方「核對與改變狀態分開送」管的是核對＋寫入）。
+   **讀回歸屬規則**（由上往下，取第一個符合的）：
+   - **停寫確認不過**（停寫確認通過＝與 R1a 相同的二擇一：`docker-top-rc=0`、表頭 `PID`、至少一列、沒有任何一列含 `cpbl-champion-autofill`；或 `docker-top-rc=` 非零且錯誤是 No such container）
+     ⇒ 本次讀回作廢；可在次數內再送一次；仍不過 ⇒ 停、回報。讀回本身失敗（`PSQL` 報錯或沒有輸出）⇒ 停、回報。
+   - 沒有 `champion|2026|…`、也沒有 `manager|2026|…` ⇒ **「未提交」**。
+   - 有 `champion|2026|…`；沒有 `manager|2026|…`，或兩行 `verified_at|…` 的值相同；且 `verified_at|championships|…` 的值晚於步驟 1 時刻 ⇒ **「用該值」**（＝冠軍列的 `verified_at`）。
+     只有冠軍列是入口的合法結果（總教練 `missing`／`ambiguous` 時只補冠軍列，見 `championships.py`）；此時 R2b 刪總教練 0 列、刪冠軍 1 列，列數護欄仍成立。
+   - 其他（只有總教練列、兩值不同、冠軍列的值不晚於步驟 1）⇒ **「停」**。
+
+   歸屬為何可信：步驟 1 已確認 `rows2026|0|0`；之後 timer 是 disabled（3b），每次重送前都先停寫確認，所以讀到的 2026 列只可能是本次安裝的入口寫的。
 
 5. **讀回**（DB 連線 1，唯讀）。VPS 指令＝`PSQL`，參數 `-v va=<步驟 4 的 verified_at>`，stdin＝`wp3-5`：
    ```sql
@@ -479,6 +504,14 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
    - `members|2026|<數>` 的數 >0；步驟 1 時 >0 的每一年，這裡仍 >0（各年增減列進交付報告，不作停止條件：重建是核定機制）。
 
    **停止後**（F4）：⛔ 不啟用 timer，照 R1→R2→R3 回復。
+
+   **5b. unit 試跑**（步驟 5 通過後、步驟 6 之前；DB 連線 1；預期不寫入）：
+   ```bash
+   systemctl start cpbl469-champion-autofill.service; echo "start-rc=$?"
+   ```
+   用途：步驟 4 沒經過 unit，這步確認 unit 能執行入口。此時 2026 兩列已在 ⇒ 入口回 `present`、不寫入、不重建成員。不讀 journal、不取 JSON。
+   **通過**：`start-rc=0`。
+   **停止後**（F5）：⛔ 不啟用 timer；照 R1（R1a→R1b）停寫並移除 unit，回報（資料已在步驟 5 驗過，是否再做 R2、R3 由 PM 交需求方決定，與步驟 6 停止後相同）。
 
 6. **啟用 timer**：
    ```bash
