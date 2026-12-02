@@ -39,6 +39,7 @@ import httpx
 
 from cpbl.completion import completed_games_sql
 from cpbl.db import conn
+from cpbl.ingest.stats_payload import stats_json
 
 log = logging.getLogger("cpbl.pitch")
 
@@ -136,7 +137,7 @@ def _fetch_logs(client: httpx.Client, acnt: str, year: int, kind_code: str) -> l
     r = client.get(LOGS_EP, params={
         "playerType": "pitcher", "acnt": acnt, "year": str(year), "kindCode": kind_code})
     r.raise_for_status()
-    return (r.json().get("Data") or {}).get("Logs") or []
+    return (stats_json(r).get("Data") or {}).get("Logs") or []
 
 
 def _fetch_game(client: httpx.Client, year: int, kind_code: str, game_sno: int) -> dict:
@@ -146,7 +147,7 @@ def _fetch_game(client: httpx.Client, year: int, kind_code: str, game_sno: int) 
     """
     r = client.get(f"{GAMES_EP}/{year}-{kind_code}-{game_sno}")
     r.raise_for_status()
-    return (r.json().get("Data") or {}).get("Game") or {}
+    return (stats_json(r).get("Data") or {}).get("Game") or {}
 
 
 def _fetch_game_livelog(client: httpx.Client, year: int, kind_code: str, game_sno: int) -> list[dict]:

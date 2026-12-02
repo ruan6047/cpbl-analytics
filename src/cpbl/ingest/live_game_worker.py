@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from cpbl.completion import POSTSEASON_OFFICIAL_KINDS, requires_official_completion
+from cpbl.ingest.stats_payload import stats_json
 
 log = logging.getLogger("cpbl.liveworker.source")
 
@@ -254,7 +255,7 @@ class StatsLiveSource:
             params={"kindCode": kind_code, "year": str(year), "month": str(month)},
         )
         response.raise_for_status()
-        payload = response.json()
+        payload = stats_json(response)
         if self.payload_observer is not None:
             try:
                 self.payload_observer(kind_code, year, month, payload)
@@ -275,7 +276,7 @@ class StatsLiveSource:
     def fetch_game(self, game_id: str) -> dict:
         response = self.client.get(f"{_BASE}/api/proxy/v1/games/{game_id}")
         response.raise_for_status()
-        game = (response.json().get("Data") or {}).get("Game") or {}
+        game = (stats_json(response).get("Data") or {}).get("Game") or {}
         if not isinstance(game, dict) or not game.get("GameId"):
             raise ValueError("stats single-game schema drift: Game 無識別欄位")
         auth = self.trusted_game_observer

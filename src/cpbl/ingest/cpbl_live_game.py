@@ -17,6 +17,8 @@ from typing import Any
 
 import httpx
 
+from cpbl.ingest.stats_payload import stats_json
+
 log = logging.getLogger("cpbl.livegame")
 
 BASE = "https://stats.cpbl.com.tw"
@@ -28,7 +30,7 @@ def fetch_game(year: int, kind: str, sno: int, timeout: float = 30.0) -> dict:
     url = f"{BASE}/api/proxy/v1/games/{year}-{kind}-{sno}"
     r = httpx.get(url, headers={"User-Agent": UA}, timeout=timeout, follow_redirects=True)
     r.raise_for_status()
-    return r.json().get("Data") or {}
+    return stats_json(r).get("Data") or {}
 
 
 def _find_trackman(obj: Any, path: str = "") -> list[tuple[str, Any]]:

@@ -42,6 +42,7 @@ from cpbl.ingest.cpbl_pitch_tracking import (
     completed_game_snos,
     parse_pitches,
 )
+from cpbl.ingest.stats_payload import stats_json
 
 log = logging.getLogger("cpbl.shadow")
 
@@ -158,7 +159,7 @@ def dedupe_latest_per_game(rows: list[ScheduleRow]) -> list[ScheduleRow]:
 def fetch_schedule_month(client: httpx.Client, year: int, kind_code: str, month: int) -> list[dict]:
     r = client.get(SCHEDULE_EP, params={"kindCode": kind_code, "year": str(year), "month": str(month)})
     r.raise_for_status()
-    return (r.json().get("Data") or {}).get("Games") or []
+    return (stats_json(r).get("Data") or {}).get("Games") or []
 
 
 def diff_schedule_status(
