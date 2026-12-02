@@ -4,6 +4,7 @@ import { cache } from "react";
 import { cachedApiJson } from "./api-cache.ts";
 import { fetchApiJson } from "./fetch-result.ts";
 import type { DailySummary, PregameServingMeta } from "./daily-summary";
+import type { FarmChampionshipsResponse } from "@/components/farm-championships";
 import type { LiveEntryStatus } from "./postseason-journey";
 import type { PostseasonSeriesContextV2 } from "./postseason-series-contract";
 import type { PregameResponse } from "./pregame-card";
@@ -599,6 +600,9 @@ export const api = {
       franchise_ranking?: { team_code: string; team: string | null; titles: number; years: number[]; rk: number }[];
       player_ranking?: { name: string; pid: string; titles: number; years: number[]; active: boolean; is_manager: boolean; rk: number }[];
     }>("/api/v1/records/championships", 600),
+  // 二軍歷年總冠軍（#471）：與一軍 championships 分開，不計入一軍隊史與個人冠軍次數。
+  farmChampionships: () =>
+    get<FarmChampionshipsResponse>("/api/v1/records/farm-championships", 600),
   // 例行賽球隊紀錄集錦（全史完整資料；每項一位保持者）。
   teamRecords: () =>
     get<{

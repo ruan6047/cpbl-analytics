@@ -1,3 +1,4 @@
+import type { PlayerFarmChampionships } from "@/components/farm-championships";
 import type { StaffChampionships } from "@/components/staff-championships";
 import type { PregameResponse } from "./pregame-card";
 import type { GameFacts } from "./game-facts";
@@ -193,6 +194,8 @@ export const detail = {
       championships?: { count: number; years: number[] } | null;
       /** #470 教練團奪冠（獨立於 championships，不計入總冠軍次數）。 */
       staff_championships?: StaffChampionships | null;
+      /** #471 二軍總冠軍（冠軍賽出賽成員＋唯一同名的二軍冠軍總教練年份；不計入 championships）。 */
+      farm_championships?: PlayerFarmChampionships | null;
       teams?: { code: string; name: string; from: number; to: number }[];
       overseas?: { league: string; team: string | null; year: number }[];
       awards?: { year: number; category: string; award: string }[];
