@@ -51,7 +51,8 @@ def coach_profile(name: str) -> dict:
         cur.execute("SELECT id FROM cpbl.players WHERE name = %s", (name,))
         ids = [r[0] for r in cur.fetchall()]
         staff_champs = staff_championships.fetch_for_coach(cur, name)
-        farm_champs = farm_championships.for_coach(cur, name)
+    # 二軍總冠軍（#471）：只讀資料檔、不佔用上面的連線；故障只讓本欄回 None（見 coach_field）
+    farm_champs = farm_championships.coach_field(name)
     return {
         "name": name,
         "roles": roles,

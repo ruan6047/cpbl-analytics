@@ -462,8 +462,9 @@ def player_career(player_id: str) -> dict:
         # 教練團奪冠（#470）：獨立欄位，不併入上面的 championships 次數
         staff_champs = staff_championships.fetch_for_player(cur, player_id)
         # 二軍總冠軍（#471）：獨立欄位，不併入上面的一軍 championships 次數；
-        # 比照一軍含名字唯一對到本人的二軍冠軍總教練年份（需求方 2026-11-29 裁定衝突 5）
-        farm_championships = farm_champs.for_player(cur, player_id)
+        # 比照一軍含名字唯一對到本人的二軍冠軍總教練年份（需求方 2026-11-29 裁定衝突 5）。
+        # player_field 以 savepoint 隔離：二軍故障只讓本欄為 None，⛔ 不連坐既有生涯回應。
+        farm_championships = farm_champs.player_field(c, player_id)
         _pit_extra = {"pitching": pcareer, "best_p": pbests,
                       "rank_p": {"w": prk[0], "sv": prk[1], "so": prk[2]} if prk else None,
                       "championships": championships,

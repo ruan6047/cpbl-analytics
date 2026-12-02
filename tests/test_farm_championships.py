@@ -317,7 +317,7 @@ def test_farm_queries_never_touch_first_team_championship_tables():
                players={"P1": "甲"})
     fc.collect(cur, as_of=date(2027, 10, 5))
     fc.for_player(cur, "P1", as_of=date(2027, 10, 5))
-    fc.for_coach(cur, "郭建霖", as_of=date(2027, 10, 5))
+    fc.for_coach("郭建霖")
     assert cur.sqls and not any("championship" in q for q in cur.sqls)
 
 
@@ -374,14 +374,13 @@ def test_player_member_and_manager_same_year_counted_once(fixture_resource):
 
 
 def test_coach_page_counts_by_name_and_skips_pending_2007():
-    cur = _Cur()
-    out = fc.for_coach(cur, "郭建霖", as_of=date(2026, 11, 29))
+    out = fc.for_coach("郭建霖")
     assert out["count"] == 2 and [i["year"] for i in out["items"]] == [2015, 2011]
     assert all(i["sources"] for i in out["items"])
     assert out["items"][0]["team_code"] == "AJK022"
-    assert fc.for_coach(cur, "林百亨", as_of=date(2026, 11, 29)) is None
-    assert fc.for_coach(cur, "葉君璋", as_of=date(2026, 11, 29))["items"][0]["team_code"] == "AAA011"
-    assert fc.for_coach(cur, "無此人", as_of=date(2026, 11, 29)) is None
+    assert fc.for_coach("林百亨") is None
+    assert fc.for_coach("葉君璋")["items"][0]["team_code"] == "AAA011"
+    assert fc.for_coach("無此人") is None
 
 
 # ============================================================ WP3 定版工具（純函式＋防呆）
@@ -456,8 +455,267 @@ def test_apply_members_stops_when_games_disagree_with_resource():
         fc.apply_members(data, {2025: _games_2025(), 2026: flipped}, {})
 
 
-def test_members_cli_refuses_default_database_url():
-    from cpbl.config import settings
 
+# ============================================================ 審核第 1 輪修正（#471 exec-r2）
+
+import contextlib  # noqa: E402
+
+import psycopg  # noqa: E402
+
+
+class _TxCur:
+    """模擬 PostgreSQL 交易語意的假 cursor：一支 SQL 出錯後整個交易中止，後續查詢一律
+    ``InFailedSqlTransaction``，直到外層 savepoint 回滾（``_TxConn.transaction``）。"""
+
+    def __init__(self, conn, *, fail_on=(), rows=None):
+        self.conn = conn
+        self.fail_on = tuple(fail_on)
+        self.rows_for = rows or {}
+        self.sqls: list[str] = []
+        self._rows: list = []
+        self.description: list = []
+
+    def execute(self, sql, params=None):
+        self.sqls.append(sql)
+        if self.conn.aborted:
+            raise psycopg.errors.InFailedSqlTransaction("current transaction is aborted")
+        if any(f in sql for f in self.fail_on):
+            self.conn.aborted = True
+            raise psycopg.errors.UndefinedTable("模擬二軍讀取故障")
+        self._rows = next((list(v(params) if callable(v) else v) for k, v in self.rows_for.items() if k in sql), [])
+        return self
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+
+class _TxConn:
+    def __init__(self, **kw):
+        self.aborted = False
+        self.savepoints = 0
+        self.cur = _TxCur(self, **kw)
+
+    def cursor(self):
+        return self.cur
+
+    def execute(self, sql, params=None):
+        return self.cur.execute(sql, params)
+
+    @contextlib.contextmanager
+    def transaction(self):
+        self.savepoints += 1
+        before = self.aborted
+        try:
+            yield self
+        except BaseException:
+            self.aborted = before  # ROLLBACK TO SAVEPOINT：交易回到 savepoint 前的狀態
+            raise
+
+
+def _patch_conn(monkeypatch, module, conn):
+    @contextlib.contextmanager
+    def fake():
+        yield conn
+    monkeypatch.setattr(module, "conn", fake)
+
+
+# ---- finding 1：二軍讀取故障不得讓既有球員／教練 API 失敗
+
+def test_player_career_survives_farm_query_failure(monkeypatch):
+    from cpbl.api.routers import players
+
+    c = _TxConn(fail_on=("g.year > %(after)s",), rows={"championship_members": [(2019,)]})
+    _patch_conn(monkeypatch, players, c)
+    out = players.player_career.uncached("P1")
+    assert out["championships"] == {"count": 1, "years": [2019]}  # 既有一軍欄位照常
+    assert out["farm_championships"] is None
+
+
+def test_player_career_survives_missing_resource(monkeypatch):
+    from cpbl.api.routers import players
+
+    def boom():
+        raise FileNotFoundError("farm_championships.json")
+    monkeypatch.setattr(fc, "load", boom)
+    _patch_conn(monkeypatch, players, _TxConn(rows={"championship_members": [(2019,)]}))
+    out = players.player_career.uncached("P1")
+    assert out["championships"] == {"count": 1, "years": [2019]}
+    assert out["farm_championships"] is None
+
+
+def test_farm_failure_is_isolated_in_savepoint_so_later_queries_still_run():
+    c = _TxConn(fail_on=("g.year > %(after)s",))
+    assert fc.player_field(c, "P1") is None
+    assert c.savepoints == 1
+    c.execute("SELECT 1")  # 同一連線後續查詢不得因二軍故障而 InFailedSqlTransaction
+
+
+def test_coach_profile_survives_missing_resource(monkeypatch):
+    from cpbl.api.routers import people
+
+    def boom():
+        raise FileNotFoundError("farm_championships.json")
+    monkeypatch.setattr(fc, "load", boom)
+    _patch_conn(monkeypatch, people, _TxConn(rows={"FROM cpbl.players WHERE name": [("K1",)]}))
+    out = people.coach_profile("郭建霖")
+    assert out["name"] == "郭建霖" and out["player_id"] == "K1"
+    assert out["farm_championships"] is None
+
+
+def test_coach_profile_farm_section_reads_no_database(monkeypatch):
+    # 教練歸戶只看資料檔 listed 總教練；即時推導年份的總教練恆為待確認，故不需查正式庫。
+    from cpbl.api.routers import people
+
+    c = _TxConn(fail_on=("g.year > %(after)s", "official_final", "batting_gamelog"))
+    _patch_conn(monkeypatch, people, c)
+    out = people.coach_profile("郭建霖")
+    assert out["farm_championships"]["count"] == 2
+    assert not c.aborted
+
+
+# ---- finding 3：members 只接受標記為 #471 隔離暫存庫的資料庫，且經 cpbl.db.conn()
+
+class _MarkerConn(_TxConn):
+    def __init__(self, marker):
+        super().__init__(rows={"shobj_description": [(marker,)]})
+
+
+def test_members_cli_refuses_database_without_scratch_marker(monkeypatch):
+    import cpbl.db
+
+    c = _MarkerConn(None)  # 共享本機庫：沒有暫存庫標記（不論 DSN 怎麼寫）
+    _patch_conn(monkeypatch, cpbl.db, c)
     with pytest.raises(ValueError, match="隔離暫存庫"):
-        fc.cmd_members(_two_year_data(), FIXTURES, settings.database_url)
+        fc.cmd_members(_two_year_data(), FIXTURES)
+    assert not any("batting_gamelog" in q for q in c.cur.sqls)  # 沒讀任何 box 列就停
+
+
+def test_members_cli_reads_marked_scratch_read_only_via_db_conn(monkeypatch, tmp_path):
+    import cpbl.db
+
+    c = _MarkerConn(fc.SCRATCH_MARKER)
+    _patch_conn(monkeypatch, cpbl.db, c)
+    data = _two_year_data()
+    for y, games in ((2025, _games_2025()), (2026, _ps_games_2026())):
+        (tmp_path / f"ps_{y}.json").write_text(json.dumps(_ps_payload(y, games)), encoding="utf-8")
+    fc.cmd_members(data, tmp_path)
+    assert c.cur.sqls[0] == "SET TRANSACTION READ ONLY"
+    assert "shobj_description" in c.cur.sqls[1]
+
+
+def _ps_payload(year, games, names=None):
+    teams = sorted({t for g in games for t in (g.away_team_code, g.home_team_code)})
+    names = names or {t: t for t in teams}
+    return {"season": year, "series": [{
+        "kind_code": "F", "team1_code": teams[0], "team1_name": names[teams[0]],
+        "team2_code": teams[1], "team2_name": names[teams[1]],
+        "games": [{"game_sno": g.game_sno, "date": g.game_date.isoformat(), "away_code": g.away_team_code,
+                   "home_code": g.home_team_code, "away_score": g.away_score, "home_score": g.home_score}
+                  for g in games]}]}
+
+
+# ---- finding 4：WP3 對冠軍、對手、比數與資料檔（＝R3 表）任一不一致即停
+
+def test_apply_members_stops_when_runner_up_differs():
+    data = _two_year_data()
+    other = [fc.FinalGame(g.game_sno, g.game_date,
+                          "ZZZ999" if g.away_team_code == "AKP022" else g.away_team_code,
+                          "ZZZ999" if g.home_team_code == "AKP022" else g.home_team_code,
+                          g.away_score, g.home_score, g.completed) for g in _ps_games_2026()]
+    with pytest.raises(ValueError, match="2026"):
+        fc.apply_members(data, {2025: _games_2025(), 2026: other}, {})
+
+
+def test_apply_members_stops_when_series_score_differs():
+    data = _two_year_data()
+    g = _ps_games_2026()
+    # 3–0 改成 2–1：第一場改判對手勝，勝方與封王場不變
+    first = g[0]
+    champ_home = first.home_team_code == "AEO022"
+    a, h = (9, 0) if champ_home else (0, 9)
+    changed = [fc.FinalGame(first.game_sno, first.game_date, first.away_team_code, first.home_team_code,
+                            a, h, True)] + g[1:]
+    r = fc.series_result(changed)
+    assert (r.champion, r.wins, r.losses, r.final_game_sno) == ("AEO022", 2, 1, 3)
+    with pytest.raises(ValueError, match="2026"):
+        fc.apply_members(data, {2025: _games_2025(), 2026: changed}, {})
+
+
+def test_apply_members_accepts_r3_raw_for_all_22_years_when_available():
+    raw = Path.home() / ".wf-evidence/cpbl-analytics/471/research-history/work/raw/prod"
+    if not raw.is_dir():
+        pytest.skip("R3 原文只在開發機證據目錄")
+    data = copy.deepcopy(fc.load())
+    games = {int(p.stem[3:]): fc._ps_games(json.loads(p.read_text(encoding="utf-8")))
+             for p in raw.glob("ps_*.json")}
+    fc.apply_members(data, games, {})  # 不得因較嚴格的比對而停在已定版的 22 年
+
+
+# ---- finding 6：opened 證據只屬於本次推導確認的封王場
+
+def test_apply_members_drops_stale_opened_when_this_run_cannot_confirm():
+    data = _two_year_data()
+    by = {s["year"]: s for s in data["seasons"]}
+    assert by[2026]["source_check"]["status"] == "opened"  # 資料檔定版值
+    fc.apply_members(data, {2025: _games_2025(), 2026: _ps_games_2026()}, {}, fetched={})
+    assert by[2026]["source_check"] == {"status": "pending", "checked_at": None, "evidence": None}
+
+
+def test_series_change_of_final_game_resets_source_check(tmp_path):
+    data = _two_year_data()
+    s25 = next(s for s in data["seasons"] if s["year"] == 2025)
+    assert s25["source_check"]["status"] == "opened" and s25["final_game_sno"] == 5
+    # 更正：2025 系列只有 4 場、第 4 場封王（封王場改動）
+    games = [_g(i, f"2025-10-0{i}", "AEO022", "AKP022", *sc_)
+             for i, sc_ in zip(range(1, 5), [(0, 1), (1, 0), (0, 1), (0, 1)], strict=True)]
+    (tmp_path / "ps_2025.json").write_text(json.dumps(_ps_payload(2025, games)), encoding="utf-8")
+    fc.cmd_series(data, tmp_path)
+    assert s25["final_game_sno"] == 4
+    assert s25["source_check"] == {"status": "pending", "checked_at": None, "evidence": None}
+
+
+# ---- finding 5：2020 味全／2023 台鋼的二軍冠軍不進一軍輸出（規劃 §9）
+
+_SEED_052 = Path(__file__).resolve().parents[1] / "migrations" / "052_championships.sql"
+
+
+def _first_team_seed() -> dict[int, tuple[str, str]]:
+    import re
+    rows = re.findall(r"\((\d{4}), '([^']+)', (?:'[^']+'|NULL)\s*,\s*'([^']+)'",
+                      _SEED_052.read_text(encoding="utf-8"))
+    return {int(y): (champ, franchise) for y, champ, franchise in rows}
+
+
+def test_first_team_franchise_titles_exclude_farm_2020_and_2023(monkeypatch):
+    from cpbl.api.routers import teams
+
+    farm = {s["year"]: s["champion_team_code"] for s in fc.load()["seasons"]}
+    assert (farm[2020], farm[2023]) == ("AAA011", "AKP011")  # 前提：資料檔確有這兩年的一軍隊碼二軍冠軍
+    seed = _first_team_seed()
+    assert seed[2020][0] == "ADD011" and seed[2023][0] == "AAA011"
+
+    def champ_years(params):
+        return [(y,) for y, (_c, fr) in sorted(seed.items()) if fr == params[0]]
+    for code, farm_year in (("AAA011", 2020), ("AKP011", 2023)):
+        _patch_conn(monkeypatch, teams, _TxConn(rows={"FROM cpbl.championships": champ_years}))
+        out = teams.team_eras.uncached(code)
+        expected = [y for y, (_c, fr) in sorted(seed.items()) if fr == code]
+        assert out["championships"] == expected and out["championship_count"] == len(expected)
+        assert farm_year not in out["championships"]
+
+
+def test_player_first_team_championships_exclude_farm_2020_and_2023(monkeypatch):
+    from cpbl.api.routers import players
+
+    s = {x["year"]: x for x in fc.load()["seasons"]}
+    wc, tsg = s[2020]["members"]["player_ids"][0], s[2023]["members"]["player_ids"][-1]
+    # wc：2020 二軍冠軍成員；一軍冠軍成員表只有 2023（味全一軍）⇒ 一軍只算 2023
+    first = {wc: [(2023,)], tsg: []}
+    for pid, farm_year in ((wc, 2020), (tsg, 2023)):
+        _patch_conn(monkeypatch, players, _TxConn(rows={"championship_members": first[pid]}))
+        out = players.player_career.uncached(pid)
+        assert (out["championships"] or {}).get("years", []) == [y for (y,) in first[pid]]
+        assert farm_year in out["farm_championships"]["years"]
