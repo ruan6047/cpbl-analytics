@@ -717,5 +717,11 @@ def test_player_first_team_championships_exclude_farm_2020_and_2023(monkeypatch)
     for pid, farm_year in ((wc, 2020), (tsg, 2023)):
         _patch_conn(monkeypatch, players, _TxConn(rows={"championship_members": first[pid]}))
         out = players.player_career.uncached(pid)
-        assert (out["championships"] or {}).get("years", []) == [y for (y,) in first[pid]]
+        first_years = [y for (y,) in first[pid]]
+        if first_years:
+            # 一軍年份與次數兩個公開欄位都要釘住（Hero 直接讀 count，審核第 2 輪 finding 5）
+            assert out["championships"] == {"count": len(first_years), "years": first_years}
+        else:
+            assert out["championships"] is None  # 只有二軍冠軍 ⇒ 一軍欄位不存在，次數不被二軍撐出來
         assert farm_year in out["farm_championships"]["years"]
+        assert out["farm_championships"]["count"] == len(out["farm_championships"]["years"])
