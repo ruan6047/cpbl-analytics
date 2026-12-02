@@ -1,9 +1,9 @@
 {
  "schema_version": 1,
- "generated_at": "2026-11-29T23:30:00+08:00",
+ "generated_at": "2026-11-30T04:55:13+08:00",
  "generator": {
   "series": "python -m cpbl.farm_championships series --ps-dir <#471 研究 R3 raw/prod>",
-  "members": "python -m cpbl.farm_championships members --ps-dir <#471 研究 R3 raw/prod> --dsn <隔離暫存庫>（WP3，尚未執行）",
+  "members": "DATABASE_URL=<#471 隔離暫存庫> python -m cpbl.farm_championships members --ps-dir <#471 研究 R3 raw/prod>（暫存庫須帶 COMMENT ON DATABASE … IS 'cpbl471-scratch'；WP3 已於 2026-11-30 以當時 --dsn 版本執行定版）",
   "manual": "總教練與當年隊名人工依 #471 研究 R2 §2、R3 §5.4 及需求方 2026-11-29 裁定填寫"
  },
  "note": "冠軍、對手與比數取自官網二軍總冠軍賽逐場資料；總教練與當年隊名取自台灣棒球維基館（非官方）。",
