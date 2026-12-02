@@ -450,17 +450,20 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
    t0=$(date -u '+%Y-%m-%d %H:%M:%S') && echo "since=$t0 UTC" && { systemctl start cpbl469-champion-autofill.service; echo "start-rc=$?"; journalctl -u cpbl469-champion-autofill.service --since "$t0 UTC" --utc -o short-iso-precise --no-pager; }
    ```
    「這一次」＝`since=` 之後這個 unit 的 journal：啟動前先記下當下的 UTC 時間，再只讀它之後的紀錄。`journalctl -u` 也會列出 `systemd[1]:` 的 Starting／Finished 等行，這些行裡的 unit 描述含 `no migrate` 字樣。
-   依據：#469 結案時唯讀 SSH 以 `journalctl -u cpbl469-champion-autofill.service` 讀到首次執行與 12:10 執行的入口 JSON（#469 結案留言）；`--since` 的時間界線、`--utc`、`-o short-iso-precise` 與 journald 寫入時序未在 VPS 實跑（屬 N4），失效時落到下方「結果不明」。
-   **通過**：`since=` 一行；`start-rc=0`；journal 恰一行含 `systemd[1]: Starting cpbl469-champion-autofill.service`、恰一行含 `systemd[1]: Finished cpbl469-champion-autofill.service`，且 Starting 那行的時間不早於 `since=`；
-   恰一行入口 JSON（`docker[<pid>]: {` 開頭的那一行），其中 `"action": "inserted"`、`"manager": "inserted"`、`"members": "rebuilt"`、`"year": 2026`、`"champion_team_code": "AAA011"`、`"runner_up_team_code": "ACN011"`，
-   且有 `"verified_at"`；`systemd[1]:` 以外的行都沒有 `migrate` 字樣。**之後**：把 `verified_at` 的值寫進交付報告（步驟 5 與 R2 的 `va`）。
-   **停止後**（三種，判斷以 DB 為準，⛔ 不以「看起來沒寫」代替讀回；先判「明確失敗」）：
+   入口 JSON 是不是這一次的，看 JSON 裡的 `verified_at`，不看 journal 的行時間或行數：`verified_at` 是入口執行當下產生的 UTC 時刻，舊執行的值一定早於 `since=`；舊輸出延後出現時行數可能剛好對上，`verified_at` 不會。
+   依據：#469 結案時唯讀 SSH 以 `journalctl -u cpbl469-champion-autofill.service` 讀到首次執行與 12:10 執行的入口 JSON（#469 結案留言）；`date -u` 在 VPS 上的輸出、`--since` 的時間界線、`--utc`、`-o short-iso-precise`、journald 寫入時序，以及容器與主機時鐘一致，都未在 VPS 實跑（屬 N4），失效時落到下方「結果不明」。
+   **通過**：整條指令退出 0；`since=` 一行；`start-rc=0`；journal 恰一行含 `systemd[1]: Starting cpbl469-champion-autofill.service`、恰一行含 `systemd[1]: Finished cpbl469-champion-autofill.service`，且 Starting 那行的時間不早於 `since=`；
+   恰一行入口 JSON（`docker[<pid>]: {` 開頭的那一行），其中 `"action": "inserted"`、`"manager": "inserted"`、`"members": "rebuilt"`、`"year": 2026`、`"champion_team_code": "AAA011"`、`"runner_up_team_code": "ACN011"`；
+   `"verified_at"` 以 `+00:00` 結尾，取它的前 19 個字元、把 `T` 換成空白，不早於 `since=` 的值（`since=` 在步驟 1 之後，所以也滿足〈歸屬〉的「晚於步驟 1 時刻」）；`systemd[1]:` 以外的行都沒有 `migrate` 字樣。**之後**：把 `verified_at` 的值寫進交付報告（步驟 5 與 R2 的 `va`）。
+   **停止後**（判斷以 DB 為準，⛔ 不以「看起來沒寫」代替讀回；由上往下，取第一個符合的）：
+   - **有 `migrate` 字樣**（`systemd[1]:` 以外的任一行）：與前提不符，不論其他各項，照 R1→R2→R3 回復、回報。R2 的 `va`：入口 JSON 合乎上面的 `verified_at` 條件就用它；否則先跑步驟 5 的讀回（`va` 用 `1970-01-01T00:00:00+00:00`），兩行都沒有就用這個值，有兩行就照下方「結果不明」的歸屬取值；取不到 ⇒ 做完 R1 停、回報（⛔ 不做 R2）。
    - **明確失敗**（入口 JSON `"action": "error"`，`start-rc` 非零）（F3）：跑步驟 5 的讀回，`va` 用 `1970-01-01T00:00:00+00:00`。沒有 `champion|2026|…`、`manager|2026|…` 兩行 ⇒ 本次未提交，可**重送本步一次**；
      有 ⇒ 停、回報。重試仍不通過 ⇒ 停、回報（不再重試）。
-   - **結果不明**（沒有 `since=` 或 `start-rc=` 行、沒拿到入口 JSON 或不只一行、Starting／Finished 不是各恰一行或 Starting 早於 `since=`、SSH 斷線、journal 取不到）（F2）：⛔ 不直接重試。先跑步驟 5 的讀回（`va` 同上）：兩行都沒有 ⇒ 視為未提交，可重送本步一次；
+   - **其他動作**（恰一行入口 JSON，`action` 是 `present`／`present_conflict`／`no_decisive_game`／`not_decided`／`disabled`）：停、回報（與前提不符）。
+   - **結果不明**（F2）＝上面都不是、而「通過」又不全成立的任何情況，例如：整條指令非零（即使已印出 journal）、沒有 `since=` 或 `start-rc=` 行、沒拿到入口 JSON 或不只一行、入口 JSON 無法解析、`verified_at` 缺少或早於 `since=`、Starting／Finished 不是各恰一行或 Starting 早於 `since=`、SSH 斷線、journal 取不到。
+     ⛔ 不直接重試。先跑步驟 5 的讀回（`va` 用 `1970-01-01T00:00:00+00:00`）：兩行都沒有 ⇒ 視為未提交，可重送本步一次；
      有 ⇒ 讀回的兩個 `verified_at|…` 值必須相同且晚於步驟 1 時刻（歸屬），用它當 `va` 再讀回一次，照步驟 5 判定通過則往下、不通過則回復；
      兩值不同或不晚於步驟 1 ⇒ 停、回報（不是本次寫的，⛔ 不回復）；讀回本身失敗 ⇒ 停、回報。
-   - **其他動作**（`present`／`present_conflict`／`no_decisive_game`／`not_decided`／`disabled`）或 `systemd[1]:` 以外的行有 `migrate` 字樣：停、回報（與前提不符；有 `migrate` 字樣另照 R1→R2→R3 回復）。
 
 5. **讀回**（DB 連線 1，唯讀）。VPS 指令＝`PSQL`，參數 `-v va=<步驟 4 的 verified_at>`，stdin＝`wp3-5`：
    ```sql
