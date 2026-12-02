@@ -64,6 +64,27 @@ test("player tag shows farm count separately from 總冠軍", () => {
   assert.equal(renderToStaticMarkup(<FarmChampionshipTag data={null} />), "");
 });
 
+// #471 審核第 1 輪 finding 2：年份不能只放原生 title（觸控無效、鍵盤到不了）。
+test("player tag years are reachable by keyboard and touch (Tooltip, not native title)", () => {
+  const html = renderToStaticMarkup(
+    <FarmChampionshipTag data={{ count: 2, years: [2011, 2015], manager_years: [2015] }} />);
+  assert.ok(!/\stitle=/.test(html), "不得用原生 title 承載年份");
+  assert.match(html, /tabindex="0"/);            // 可用 Tab 聚焦，聚焦即顯示年份
+  assert.ok(!html.includes('aria-label="顯示說明"'), "可及名稱應是標籤文字本身");
+  const el = FarmChampionshipTag({ data: { count: 2, years: [2011, 2015], manager_years: [2015] } }) as ReactElement<{ content: string }>;
+  assert.equal(el.props.content, "二軍總冠軍年份：2011、2015（總教練身分：2015）（不計入一軍總冠軍次數）");
+});
+
+// finding 7：來源連結觸控熱區 ≥44px（UI_UX_SYSTEM §7、§11.4 的 min-h-11）。
+test("source links have 44px touch targets", () => {
+  const html = renderToStaticMarkup(<FarmChampionshipsTable data={DATA} />)
+    + renderToStaticMarkup(<CoachFarmChampionshipsSection heading={null} data={{
+      count: 1, items: [{ year: 2015, team_code: "AJK022", team_name: "Lamigo二軍", sources: [TW, `${TW}#2`] }] }} />);
+  const anchors = html.match(/<a [^>]*>/g) ?? [];
+  assert.ok(anchors.length >= 5);
+  for (const a of anchors) assert.match(a, /min-h-11/, a);
+});
+
 test("coach section lists manager years with sources", () => {
   const t = text(<CoachFarmChampionshipsSection heading={<h2>二軍</h2>} data={{
     count: 2, items: [

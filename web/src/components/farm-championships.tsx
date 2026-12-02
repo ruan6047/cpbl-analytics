@@ -5,6 +5,7 @@
 // 不補推測值。
 import type { ReactNode } from "react";
 import { DataTable, type Column } from "@/components/table";
+import { Tooltip } from "@/components/tooltip";
 import { TeamLogo } from "@/components/ui";
 
 export type FarmChampionshipSeason = {
@@ -64,18 +65,22 @@ function sourceLabel(url: string): string {
   return url.startsWith("https://twbsball.dils.tku.edu.tw/") ? "台灣棒球維基館" : "來源";
 }
 
+// 來源連結觸控熱區 ≥44px（UI_UX_SYSTEM §7、§11.4 的 min-h-11）。-my-3 抵銷多出的高度，
+// 密表列高不變（同 daily-hub 的寫法）；編號連結另給 min-w-11，避免兩個編號擠在一起點錯。
+const LINK = "-my-3 inline-flex min-h-11 items-center text-accent hover:underline";
+const NUM_LINK = `${LINK} min-w-11 justify-center`;
+
 // 多個來源同站時只寫一次站名，連結以編號並排（單行，避免表格列被撐高）。
 function Sources({ urls }: { urls: string[] }) {
   if (!urls.length) return null;
-  const link = "text-accent hover:underline";
   if (urls.length === 1) {
-    return <a href={urls[0]} target="_blank" rel="noopener noreferrer" className={link}>{sourceLabel(urls[0])}</a>;
+    return <a href={urls[0]} target="_blank" rel="noopener noreferrer" className={LINK}>{sourceLabel(urls[0])}</a>;
   }
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+    <span className="inline-flex items-center whitespace-nowrap">
       <span className="text-faint">{sourceLabel(urls[0])}</span>
       {urls.map((u, i) => (
-        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className={link}
+        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className={NUM_LINK}
           aria-label={`${sourceLabel(u)}來源 ${i + 1}`}>{i + 1}</a>
       ))}
     </span>
@@ -113,7 +118,7 @@ export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsRespon
       header: "來源",
       cell: (r) => (
         <span className="inline-flex flex-wrap items-center gap-1.5">
-          <a href={r.source_url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+          <a href={r.source_url} target="_blank" rel="noopener noreferrer" className={LINK}>
             封王戰 box score
           </a>
           {r.source_check.status === "pending" && (
@@ -148,15 +153,18 @@ export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsRespon
   );
 }
 
-/** 球員頁 Hero 榮譽列：「二軍總冠軍 ×N」，與一軍「總冠軍 ×N」並列但分開。 */
+/** 球員頁 Hero 榮譽列：「二軍總冠軍 ×N」，與一軍「總冠軍 ×N」並列但分開。
+ *
+ * 年份放在共用 Tooltip（點一下／Tab 聚焦即顯示），⛔ 不得退回原生 title：觸控無效、鍵盤到不了
+ * （UI_UX_SYSTEM §3.4；#471 審核第 1 輪 finding 2）。標籤文字必須是單一字串，Tooltip 才把它當
+ * 可及名稱，否則會被換成「顯示說明」。 */
 export function FarmChampionshipTag({ data }: { data: PlayerFarmChampionships | null | undefined }) {
   if (!data || !data.count) return null;
   const mgr = data.manager_years.length ? `（總教練身分：${data.manager_years.join("、")}）` : "";
   return (
-    <span title={`二軍總冠軍年份：${data.years.join("、")}${mgr}（不計入一軍總冠軍次數）`}
-      className="pm-tag !text-ink">
-      二軍總冠軍 ×{data.count}
-    </span>
+    <Tooltip content={`二軍總冠軍年份：${data.years.join("、")}${mgr}（不計入一軍總冠軍次數）`} suppressUnderline>
+      <span className="pm-tag cursor-help touch-manipulation !text-ink">{`二軍總冠軍 ×${data.count}`}</span>
+    </Tooltip>
   );
 }
 
