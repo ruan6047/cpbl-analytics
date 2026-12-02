@@ -75,6 +75,17 @@ test("player tag years are reachable by keyboard and touch (Tooltip, not native 
   assert.equal(el.props.content, "二軍總冠軍年份：2011、2015（總教練身分：2015）（不計入一軍總冠軍次數）");
 });
 
+// 審核第 2 輪 finding 2：年份觸發元素本身（.pm-tag 約 22px 高）點擊區要 ≥44px。
+// 以觸發元素自己的 ::before 往上下各延伸 11px（22＋11×2＝44），不改共用 .pm-tag 樣式與版面。
+test("player tag trigger has a 44px tall hit area without changing shared .pm-tag", () => {
+  const html = renderToStaticMarkup(
+    <FarmChampionshipTag data={{ count: 2, years: [2011, 2015], manager_years: [] }} />);
+  const cls = (html.match(/<span [^>]*class="([^"]*pm-tag[^"]*)"/)?.[1] ?? "").replace(/&#x27;/g, "'");
+  for (const c of ["relative", "before:absolute", "before:-inset-y-[11px]", "before:inset-x-0", "before:content-['']"]) {
+    assert.ok(cls.split(/\s+/).includes(c), `${c} in ${cls}`);
+  }
+});
+
 // finding 7：來源連結觸控熱區 ≥44px（UI_UX_SYSTEM §7、§11.4 的 min-h-11）。
 test("source links have 44px touch targets", () => {
   const html = renderToStaticMarkup(<FarmChampionshipsTable data={DATA} />)

@@ -163,7 +163,9 @@ export function FarmChampionshipTag({ data }: { data: PlayerFarmChampionships | 
   const mgr = data.manager_years.length ? `（總教練身分：${data.manager_years.join("、")}）` : "";
   return (
     <Tooltip content={`二軍總冠軍年份：${data.years.join("、")}${mgr}（不計入一軍總冠軍次數）`} suppressUnderline>
-      <span className="pm-tag cursor-help touch-manipulation !text-ink">{`二軍總冠軍 ×${data.count}`}</span>
+      {/* 點擊區 ≥44px（UI_UX_SYSTEM §1、§7、§11.4）：.pm-tag 本體約 22px 高，以自身 ::before 往上下各延伸
+          11px 當熱區，不改共用 .pm-tag、不撐高 Hero 列（同 playoffs/watch-section 的 before:-inset-y 寫法）。 */}
+      <span className="pm-tag relative cursor-help touch-manipulation !text-ink before:absolute before:inset-x-0 before:-inset-y-[11px] before:content-['']">{`二軍總冠軍 ×${data.count}`}</span>
     </Tooltip>
   );
 }
