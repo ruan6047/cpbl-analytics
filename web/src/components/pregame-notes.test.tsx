@@ -69,6 +69,7 @@ test("先發名單只標正式先發；未公布時寫打線未公布", () => {
   assert.ok(render(real, false).includes("data-starter"));
   const html = render({ ...real, lineup: { status: "not_announced", source: null, player_ids: [] } }, false);
   assert.ok(html.includes("打線未公布") && !html.includes("data-starter"));
+  assert.ok(!teamHtml("home").includes("打線未公布"), "公布後只標打者，不再掛狀態");
 });
 
 test("不完整的一天寫問號，不寫成 0", () => {
@@ -80,10 +81,10 @@ test("不完整的一天寫問號，不寫成 0", () => {
   assert.match(html, /data-day="1".*?>\?<\/span>/);
 });
 
-test("先發公布前就定稿的版本：開打後不寫「公布後顯示」，也不掛先發名單標籤", () => {
+test("先發公布前就定稿的版本：開打後不寫「公布後顯示」", () => {
   const html = render({ ...real, current: real.earlier[0], earlier: [] }, true);
   assert.ok(html.includes("發布時官方先發還沒公布"));
-  assert.ok(!html.includes("官方先發公布後顯示") && !html.includes("已標出正式先發打者"));
+  assert.ok(!html.includes("官方先發公布後顯示"));
 });
 
 // ── 兩隊頁籤（需求方裁定 issuecomment-7947272841）──
@@ -122,7 +123,6 @@ test("預設客隊；戰績與勝率在頁籤外，兩隊同時顯示", () => {
   const record = html.slice(0, html.indexOf("role=\"tablist\""));
   for (const t of current.payload.teams) assert.ok(record.includes(`${t.record!.w}-${t.record!.l}`));
   assert.ok(html.indexOf("現役勝率卡") > html.indexOf("role=\"tabpanel\""));
-  assert.ok(html.includes("點隊名換另一隊"), "要讓讀者知道另一隊有內容");
 });
 
 test("頁籤語意：每個版本各有一個面板，選中的頁籤與面板互相對應、id 不重複", () => {
@@ -171,7 +171,8 @@ test("空狀態跟著球隊走：一隊沒有內容時寫明，另一隊照常�
   const matchups = current.payload.matchups.map((m) => m.pitcher_team_code === homeCode ? { ...m, items: [], reason: "starter_pending" as const } : m);
   const version = { ...current, payload: { ...current.payload, teams, matchups } };
   const home = teamHtml("home", version);
-  for (const text of [NOTES_COPY.formEmpty, NOTES_COPY.formEarly, NOTES_COPY.bullpenEmpty, matchupEmptyText("starter_pending", false)]) assert.ok(home.includes(text), text);
+  for (const text of [NOTES_COPY.formEarly, NOTES_COPY.bullpenEmpty, matchupEmptyText("starter_pending", false)]) assert.ok(home.includes(text), text);
+  assert.ok(!home.includes(NOTES_COPY.formEmpty), "開季打席不足只留一句");
   assert.ok(!home.includes("data-level") && !home.includes("data-tier"));
   const away = teamHtml("away", version);
   assert.ok(away.includes("data-level") && !away.includes(NOTES_COPY.bullpenEmpty));
@@ -185,4 +186,42 @@ test("球數長條兩隊用同一把尺，切換後才能互相比較", () => {
   const version = { ...current, payload: { ...current.payload, teams } };
   assert.ok(teamHtml("away", version).includes("height:10px"));
   assert.ok(teamHtml("home", version).includes("height:20px"));
+});
+
+// ── 不放說明文字（需求方裁定 issuecomment-7948106165）──
+test("觀戰重點只有標題、結論與狀態：逐字列出整個面板的文字，多一句說明就會失敗", () => {
+  const strip = (html: string) => html.replace(/<[^>]+>/g, "|").split("|").map((t) => t.trim()).filter(Boolean);
+  const team = current.payload.teams.find((t) => t.side === "away")!;
+  const duel = current.payload.matchups.find((m) => m.pitcher_team_code === team.team_code)!;
+  const one = { ...current, payload: { ...current.payload,
+    teams: current.payload.teams.map((t) => t === team ? { ...t, form: { ...t.form, items: t.form.items.slice(0, 1) }, bullpen: t.bullpen.slice(0, 1) } : t),
+    matchups: current.payload.matchups.map((m) => m === duel ? { ...m, items: m.items.slice(0, 1) } : m) } };
+  assert.deepEqual(strip(teamHtml("away", one)), [
+    "觀戰重點", "樂天（客隊）", "台鋼（主隊）",
+    "打者近況", "林政華", "變好", "近 10 場 OPS", ".924", "本季", ".647",
+    "牛棚近期使用負荷", "3 天前", "前天", "昨天", "邱緯綸", "高負荷", "·", "·", "47",
+    "投打對決", "陳克羿", "（先發）", "對 台鋼",
+    "陳文杰", "17 打席", "線索弱", "先發", "略偏打者", "對戰 wOBA", ".599", "平常", ".302",
+  ]);
+  const html = render({ ...real, earlier: [] }, false);
+  for (const word of ["不代表", "不是預測", "怎麼判斷", "截至", "依最近", "只當", "一次看一隊", "不足以"]) assert.ok(!html.includes(word), word);
+});
+
+test("負荷燈號只是文字，不能點開；沒有連到方法頁", () => {
+  for (const side of ["away", "home"] as const) {
+    const html = teamHtml(side);
+    assert.equal(html.match(/<button/g)?.length, 2, "只有兩個球隊頁籤是按鈕");
+    assert.ok(!html.includes("/methodology") && !html.includes("aria-describedby"));
+  }
+});
+
+test("救援、中繼為 0 不顯示，兩者都 0 不占一行", () => {
+  const base = current.payload.teams[0].bullpen[0];
+  const make = (saves: number, holds: number) => ({ ...current, payload: { ...current.payload,
+    teams: current.payload.teams.map((t) => ({ ...t, bullpen: [{ ...base, saves, holds }] })) } });
+  assert.ok(teamHtml("away", make(0, 8)).includes(">中繼 8</p>"));
+  const none = teamHtml("away", make(0, 0));
+  assert.ok(!none.includes("救援") && !none.includes("中繼"));
+  assert.doesNotMatch(none, /<p[^>]*><\/p>/, "不留空白行");
+  assert.ok(none.includes("aria-label=\"球數："), "圖表的無障礙名稱要留著");
 });

@@ -2,6 +2,8 @@
 //
 // - 看點是開賽前保存的版本，前端只排字：⛔ 不重算、不替沒有原看點的比賽補內容、不判斷命中與否。
 // - 對決是「過去對戰紀錄」，⛔ 不寫成今天的預測；用語由測試整表掃描。
+// - 需求方裁定（#396 issuecomment-7948106165）：觀戰重點不放說明文字。⛔ 不要加回資料口徑、前提條件、
+//   「不代表今天…」「不是預測」或「怎麼判斷」，也不改放 ⓘ；這裡只留結論、必要狀態與結果。
 
 import { resolveSavedPregameCard, type PregameCardModel, type SavedPregameOutput } from "./pregame-card.ts";
 import { shortDate, taipeiTime, type Load, type StarterClassification } from "./playoffs-watch.ts";
@@ -57,29 +59,18 @@ export type PregameNotesResponse = {
 export const NOTES_COPY = {
   tab: "賽前",
   record: "本季戰績",
-  recordCaption: "截至本場之前",
   heading: "觀戰重點",
   teamTabs: "切換球隊",
-  teamHint: "一次看一隊，點隊名換另一隊",
   form: "打者近況",
-  formCaption: "近期有出賽的打者",
-  formNote: "近 10 場和本季差很多才列，只描述最近的表現，不代表今天會延續，也不代表今天會先發。",
   formEmpty: "目前沒有明顯變化",
   formEarly: "開季打席數還不夠比較",
   bullpen: "牛棚近期使用負荷",
-  bullpenCaption: "近 7 天有後援出賽",
   bullpenEmpty: "近 7 天沒有後援出賽",
-  bullpenNote: "燈號依最近幾天的球數與連續登板天數，只表示近期負荷，不代表今天能不能出賽。數字是單日球數。"
-    + "救援、中繼是截至本場之前的本季次數。剛升一軍還沒登板的投手不會出現，剛降二軍的可能還在。",
   matchup: "投打對決",
   matchupEmpty: "目前沒有符合條件的對位",
-  matchupNote: "列出的是過去對戰紀錄，不是預測。標「線索弱」的組合方向可能是錯的，只當背景參考。"
-    + "這裡列得比「對戰」頁的重點多：那邊只挑較明確的，沒挑到的仍可在對手清單查到完整紀錄。",
-  matchupMethod: "怎麼判斷",
   starterPending: "官方先發公布後顯示",
   starterNeverSaved: "發布時官方先發還沒公布",
   lineupPending: "打線未公布",
-  lineupKnown: "已標出正式先發打者",
   starter: "先發",
   preparing: "賽前看點準備中",
   missing: "這場比賽沒有保存賽前看點。賽前看點從 2027 球季開始保存，不會事後補做。",
@@ -97,10 +88,10 @@ export const DIRECTION_TEXT = { up: "變好", down: "變差" } as const;
 /** 每側先顯示的組數；其餘收在「再看 N 組」，不刪資料。 */
 export const MATCHUP_PREVIEW = 3;
 
-/** 對決傾向：較明確才直說表現較好；線索弱一律帶出「還不足以確定」。 */
+/** 對決結論一句：較明確才直說表現較好，線索弱只說略偏哪邊（強弱由旁邊的標籤表達）。 */
 export function favorsText(m: Pick<MatchupItem, "tier" | "favors">): string {
   const who = m.favors === "hitter" ? "打者" : "投手";
-  return m.tier === "clear" ? `過去對戰${who}表現較好` : `過去對戰略偏${who}，次數或差距還不足以確定`;
+  return m.tier === "clear" ? `${who}表現較好` : `略偏${who}`;
 }
 
 /** 兩隊頁籤：隊名＋主客。 */
@@ -120,18 +111,20 @@ export function matchupEmptyText(reason: NotesMatchup["reason"], started: boolea
   return started ? NOTES_COPY.starterNeverSaved : NOTES_COPY.starterPending;
 }
 
-/** 先發公布狀態（版本列用）：只看保存內容，不看現在的狀態。 */
+/** 救援、中繼次數：0 不顯示，兩者都 0 回空字串（不占一行）。 */
+export function reliefText(p: Pick<BullpenItem, "saves" | "holds">): string {
+  return ([["救援", p.saves], ["中繼", p.holds]] as const).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join("　");
+}
+
+/** 先發公布狀態（先前版本標題用）：只看保存內容，不看現在的狀態。 */
 function starterStage(p: NotesPayload): string {
   const known = p.matchups.filter((m) => m.pitcher.player_id !== null).length;
   return known >= 2 ? "先發公布後" : known === 1 ? "一隊先發公布後" : "先發公布前";
 }
 
-/** 版本列：發布時間、資料截至、第幾版。 */
+/** 版本列：發布時間與第幾版。 */
 export function versionText(v: NotesVersion): string {
-  const parts = [`發布時間 ${taipeiTime(v.published_at) ?? "—"}`];
-  if (v.payload.data_through) parts.push(`資料截至 ${shortDate(v.payload.data_through)} 賽後`);
-  parts.push(`第 ${v.version} 版（${starterStage(v.payload)}）`);
-  return parts.join("・");
+  return `${taipeiTime(v.published_at) ?? "—"} 發布・第 ${v.version} 版`;
 }
 
 /** 先前版本的標題；比賽日和目前看點不同（延賽前發布）就寫明原定日期。 */
@@ -144,7 +137,7 @@ export function earlierText(v: NotesVersion, current: NotesVersion | null): stri
 /** 發布時還缺哪幾場的資料；沒有缺口回空陣列。 */
 export function gapTexts(p: NotesPayload): string[] {
   const names = new Map(p.teams.map((t) => [t.team_code, t.team_name]));
-  return p.gaps.map((g) => `發布時${names.get(g.team_code) ?? ""} ${shortDate(g.game_date)} 的比賽資料還沒到齊，這一版可能少算那一場。`);
+  return p.gaps.map((g) => `發布時缺${names.get(g.team_code) ?? ""} ${shortDate(g.game_date)} 的比賽資料`);
 }
 
 /** 沒有本場看點時的說明：還沒開打＝準備中；已開打＝沒有保存（⛔ 不補做）。 */

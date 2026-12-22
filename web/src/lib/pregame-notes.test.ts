@@ -4,17 +4,17 @@ import { test } from "node:test";
 import { SAVED_PREGAME_OUTPUT } from "./pregame-card-fixtures.ts";
 import {
   absentText, earlierText, favorsText, gapTexts, hitterResultText, matchupEmptyText, matchupResultText, NOTES_COPY,
-  pitcherResultText, rateText, savedProbabilityCard, versionText, type NotesVersion, type PregameNotesResponse,
+  pitcherResultText, rateText, reliefText, savedProbabilityCard, versionText, type NotesVersion, type PregameNotesResponse,
 } from "./pregame-notes.ts";
 
 // 真實歷史場次（2026 第 243 場）以隔離庫演練產生的回應，不是手寫樣本。
 const real = JSON.parse(readFileSync(new URL("./__fixtures__/pregame_notes_2026-A-243.json", import.meta.url), "utf8")) as PregameNotesResponse;
 const current = real.current as NotesVersion;
 
-test("對決用語：較明確才直說，線索弱一定帶出不足以確定", () => {
-  assert.equal(favorsText({ tier: "clear", favors: "hitter" }), "過去對戰打者表現較好");
-  assert.equal(favorsText({ tier: "clear", favors: "pitcher" }), "過去對戰投手表現較好");
-  assert.equal(favorsText({ tier: "weak", favors: "pitcher" }), "過去對戰略偏投手，次數或差距還不足以確定");
+test("對決用語：較明確才直說，線索弱只說略偏，都只有一句", () => {
+  assert.equal(favorsText({ tier: "clear", favors: "hitter" }), "打者表現較好");
+  assert.equal(favorsText({ tier: "clear", favors: "pitcher" }), "投手表現較好");
+  assert.equal(favorsText({ tier: "weak", favors: "pitcher" }), "略偏投手");
 });
 
 test("全部文案不含誇大或預測用語", () => {
@@ -23,12 +23,19 @@ test("全部文案不含誇大或預測用語", () => {
   for (const word of ["剋星", "天敵", "吃定", "火燙", "看好", "命中", "必", "今天會贏"]) assert.ok(!all.includes(word), word);
 });
 
+test("救援、中繼為 0 不顯示，兩者都 0 是空字串", () => {
+  assert.equal(reliefText({ saves: 6, holds: 16 }), "救援 6　中繼 16");
+  assert.equal(reliefText({ saves: 0, holds: 8 }), "中繼 8");
+  assert.equal(reliefText({ saves: 20, holds: 0 }), "救援 20");
+  assert.equal(reliefText({ saves: 0, holds: 0 }), "");
+});
+
 test("率值省略個位 0", () => {
   assert.deepEqual([0.647, 1.342, 0, 0.9].map(rateText), [".647", "1.342", ".000", ".900"]);
 });
 
-test("版本列寫發布時間、資料截至與先發狀態", () => {
-  assert.equal(versionText(current), "發布時間 08/05 12:05・資料截至 08/04 賽後・第 2 版（先發公布後）");
+test("版本列只寫發布時間與第幾版；先前版本標題另帶先發狀態與原定日期", () => {
+  assert.equal(versionText(current), "08/05 12:05 發布・第 2 版");
   assert.equal(earlierText(real.earlier[0], current), "第 1 版・08/05 09:35 發布・先發公布前");
   assert.ok(earlierText(real.earlier[0], { ...current, target_game_date: "2026-08-20" }).endsWith("・原定 08/05 比賽"));
   assert.ok(earlierText(real.earlier[0], null).endsWith("・原定 08/05 比賽"));
@@ -45,7 +52,7 @@ test("沒有看點：開打前是準備中，開打後是沒有保存", () => {
 test("缺口寫明是哪一隊哪一天", () => {
   assert.deepEqual(gapTexts(current.payload), []);
   const p = { ...current.payload, gaps: [{ team_code: "AJL011", game_sno: 240, game_date: "2026-08-04", reason: "box_missing" }] };
-  assert.deepEqual(gapTexts(p), ["發布時樂天桃猿 08/04 的比賽資料還沒到齊，這一版可能少算那一場。"]);
+  assert.deepEqual(gapTexts(p), ["發布時缺樂天桃猿 08/04 的比賽資料"]);
 });
 
 test("結果只陳述：打者、投手、對戰", () => {

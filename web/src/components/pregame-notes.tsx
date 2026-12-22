@@ -1,19 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { MainTabs, mainTabId, TabPanel } from "@/components/hierarchical-tabs";
-import { dayLabel, levelDetail } from "@/components/playoffs/watch-load-strip";
+import { dayLabel } from "@/components/playoffs/watch-load-strip";
 import { PregameCard } from "@/components/pregame-card";
-import { Tooltip } from "@/components/tooltip";
 import { Notice, PlayerLink, Skeleton, TeamLogo } from "@/components/ui";
-import { methodologyHref } from "@/lib/methodology-anchors";
 import { LEVEL_TEXT, LEVEL_TONE } from "@/lib/playoffs-watch";
 import {
   absentText, DIRECTION_TEXT, earlierText, favorsText, gapTexts, hitterResultText, matchupEmptyText,
-  MATCHUP_PREVIEW, matchupResultText, NOTES_COPY, pitcherResultText, rateText, savedProbabilityCard, teamTabText,
-  TIER_TEXT, versionText, type BullpenItem, type FormItem, type MatchupItem, type NotesMatchup, type NotesResults,
+  MATCHUP_PREVIEW, matchupResultText, NOTES_COPY, pitcherResultText, rateText, reliefText, savedProbabilityCard,
+  teamTabText, TIER_TEXT, versionText, type BullpenItem, type FormItem, type MatchupItem, type NotesMatchup, type NotesResults,
   type NotesTeam, type NotesVersion, type PregameNotesResponse,
 } from "@/lib/pregame-notes";
 import { teamShort } from "@/lib/teams";
@@ -31,18 +28,16 @@ type Side = NotesTeam["side"];
 
 const CARD = "rounded-md bg-surface px-4 py-4";
 
-function Section({ title, caption, aside, children, note, className }: {
-  title: string; caption?: string; aside?: ReactNode; children: ReactNode; note?: ReactNode; className?: string;
+function Section({ title, aside, children, className }: {
+  title: string; aside?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
     <section className={className}>
       <h4 className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-ink">
         {title}
-        {caption && <span className="text-xs font-normal text-muted">{caption}</span>}
         {aside}
       </h4>
       {children}
-      {note && <p className="mt-3 text-xs leading-relaxed text-muted">{note}</p>}
     </section>
   );
 }
@@ -110,8 +105,8 @@ function FormRow({ item, results }: { item: FormItem; results: NotesResults | nu
         <span className={`text-xs font-bold ${item.direction === "up" ? "text-up" : "text-down"}`}>{DIRECTION_TEXT[item.direction]}</span>
       </div>
       <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
-        <span>近 10 場 OPS <b className="font-mono tabular-nums text-ink">{rateText(item.recent.ops)}</b>（{item.recent.pa} 打席）</span>
-        <span>本季 <span className="font-mono tabular-nums text-ink">{rateText(item.season.ops)}</span>（{item.season.pa} 打席）</span>
+        <span>近 10 場 OPS <b className="font-mono tabular-nums text-ink">{rateText(item.recent.ops)}</b></span>
+        <span>本季 <span className="font-mono tabular-nums text-ink">{rateText(item.season.ops)}</span></span>
       </p>
       {results && <Result label={NOTES_COPY.result}>{hitterResultText(results.hitters[item.player_id])}</Result>}
     </li>
@@ -127,32 +122,19 @@ function pitchText(d: BullpenItem["load"]["days"][number]): string {
 function BullpenRow({ item, scaleMax, results }: { item: BullpenItem; scaleMax: number; results: NotesResults | null }) {
   const tone = LEVEL_TONE[item.load.level];
   const days = [...item.load.days].sort((a, b) => b.offset - a.offset);
-  const reason = levelDetail(item);
-  const lamp = (
-    <>
-      <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
-      {LEVEL_TEXT[item.load.level]}
-    </>
-  );
+  const relief = reliefText(item);
   return (
     <li data-level={item.load.level} className="py-2 text-sm">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-bold text-ink"><PlayerLink pid={item.player_id} name={item.name ?? item.player_id} /></span>
-            {reason ? (
-              <Tooltip content={reason} suppressUnderline>
-                <button type="button" aria-label={`${LEVEL_TEXT[item.load.level]}：顯示理由`}
-                  className={`relative inline-flex min-h-6 touch-manipulation items-center gap-1 rounded text-xs font-bold ${tone.text} before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-['']`}>
-                  {lamp}
-                </button>
-              </Tooltip>
-            ) : <span className={`inline-flex items-center gap-1 text-xs font-bold ${tone.text}`}>{lamp}</span>}
+            <span className={`inline-flex items-center gap-1 text-xs font-bold ${tone.text}`}>
+              <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
+              {LEVEL_TEXT[item.load.level]}
+            </span>
           </div>
-          <p className="mt-0.5 text-xs text-muted">
-            救援 <span className="font-mono tabular-nums">{item.saves}</span>
-            <span className="ml-2.5">中繼 <span className="font-mono tabular-nums">{item.holds}</span></span>
-          </p>
+          {relief && <p className="mt-0.5 text-xs tabular-nums text-muted">{relief}</p>}
         </div>
         <div className="flex shrink-0 items-end gap-1" role="img"
           aria-label={`球數：${days.map((d) => `${dayLabel(d.offset)} ${d.complete ? `${d.pitches} 球` : d.pitches ? `已知 ${d.pitches} 球，另有未知` : "未知"}`).join("、")}`}>
@@ -171,6 +153,12 @@ function BullpenRow({ item, scaleMax, results }: { item: BullpenItem; scaleMax: 
   );
 }
 
+/** 單隊牛棚名單。目前全列；要收起低負荷投手時只改這裡（比照 MatchupSide 的「再看 N 組」）。 */
+function BullpenList({ items, scaleMax, results }: { items: readonly BullpenItem[]; scaleMax: number; results: NotesResults | null }) {
+  if (!items.length) return <Empty>{NOTES_COPY.bullpenEmpty}</Empty>;
+  return <Columns items={items} head={DAY_HEAD} row={(b) => <BullpenRow key={b.player_id} item={b} scaleMax={scaleMax} results={results} />} />;
+}
+
 function MatchupRow({ item, pitcher, lineup, results }: {
   item: MatchupItem; pitcher: string | null; lineup: Lineup; results: NotesResults | null;
 }) {
@@ -185,8 +173,8 @@ function MatchupRow({ item, pitcher, lineup, results }: {
       </div>
       <p className="mt-0.5 text-xs text-ink">{favorsText(item)}</p>
       <p className="mt-0.5 text-xs text-muted">
-        對戰 wOBA <span className="font-mono tabular-nums">{rateText(item.observed)}</span>，依兩人平常表現估{" "}
-        <span className="font-mono tabular-nums">{rateText(item.expected)}</span>
+        對戰 wOBA <span className="font-mono tabular-nums text-ink">{rateText(item.observed)}</span>
+        <span className="ml-3">平常 <span className="font-mono tabular-nums text-ink">{rateText(item.expected)}</span></span>
       </p>
       {results && <Result label={NOTES_COPY.matchupResult}>{matchupResultText(results, pitcher, item.player_id)}</Result>}
     </li>
@@ -236,33 +224,23 @@ export function TeamNotes({ version, lineup, results, closed, side, onSide }: {
   const scaleMax = Math.max(1, ...teams.flatMap((t) => t.bullpen.flatMap((b) => b.load.days.map((d) => d.pitches))));
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-baseline gap-x-2 pt-1">
-        <h3 className="text-base font-bold tracking-[0.04em] text-ink">{NOTES_COPY.heading}</h3>
-        <p className="text-xs text-muted">{NOTES_COPY.teamHint}</p>
-      </div>
+      <h3 className="mb-2 pt-1 text-base font-bold tracking-[0.04em] text-ink">{NOTES_COPY.heading}</h3>
       <MainTabs label={NOTES_COPY.teamTabs} value={team.side} onChange={onSide} panelId={panelId}
         items={teams.map((t) => ({ value: t.side, label: teamTabText(t) }))} />
       <TabPanel id={panelId} labelledBy={mainTabId(panelId, team.side)}>
         {/* key：換隊就重建內容，「再看 N 組」不會把上一隊的展開狀態帶過來。 */}
         <div key={team.side} className="space-y-7">
-          <Section title={NOTES_COPY.form} caption={NOTES_COPY.formCaption} note={NOTES_COPY.formNote}>
+          <Section title={NOTES_COPY.form}>
             {team.form.items.length
               ? <Columns items={team.form.items} row={(i) => <FormRow key={i.player_id} item={i} results={results} />} />
-              : <Empty>{NOTES_COPY.formEmpty}{team.form.early_season && <span className="block text-xs">{NOTES_COPY.formEarly}</span>}</Empty>}
+              : <Empty>{team.form.early_season ? NOTES_COPY.formEarly : NOTES_COPY.formEmpty}</Empty>}
           </Section>
-          <Section title={NOTES_COPY.bullpen} caption={NOTES_COPY.bullpenCaption} note={NOTES_COPY.bullpenNote}>
-            {team.bullpen.length
-              ? <Columns items={team.bullpen} head={DAY_HEAD}
-                  row={(b) => <BullpenRow key={b.player_id} item={b} scaleMax={scaleMax} results={results} />} />
-              : <Empty>{NOTES_COPY.bullpenEmpty}</Empty>}
+          <Section title={NOTES_COPY.bullpen}>
+            <BullpenList items={team.bullpen} scaleMax={scaleMax} results={results} />
           </Section>
           <Section title={NOTES_COPY.matchup}
-            aside={(!closed || !!duel?.items.length)
-              && <span className="pm-tag font-normal">{lineup.status === "announced" ? NOTES_COPY.lineupKnown : NOTES_COPY.lineupPending}</span>}
-            note={<>{NOTES_COPY.matchupNote}{" "}
-              <Link href={methodologyHref("matchup-credibility")} className="whitespace-nowrap underline decoration-line underline-offset-2 hover:text-accent">
-                {NOTES_COPY.matchupMethod}
-              </Link></>}>
+            aside={lineup.status !== "announced" && (!closed || !!duel?.items.length)
+              && <span className="pm-tag font-normal">{NOTES_COPY.lineupPending}</span>}>
             {duel ? <MatchupSide side={duel} lineup={lineup} results={results} closed={closed} />
               : <Empty>{NOTES_COPY.matchupEmpty}</Empty>}
           </Section>
@@ -284,7 +262,7 @@ function VersionBody({ version, lineup, results, closed, probability, side, onSi
   return (
     <div className="space-y-4">
       {gapTexts(version.payload).map((text) => <Notice key={text} label="資料缺口">{text}</Notice>)}
-      <Section className={CARD} title={NOTES_COPY.record} caption={NOTES_COPY.recordCaption}>
+      <Section className={CARD} title={NOTES_COPY.record}>
         <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">{teams.map((t) => <RecordRow key={t.team_code} team={t} />)}</div>
       </Section>
       <TeamNotes version={version} lineup={lineup} results={results} closed={closed}

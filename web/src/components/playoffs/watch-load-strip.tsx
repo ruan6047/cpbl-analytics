@@ -31,7 +31,7 @@ export function dayLabel(offset: number): string {
 }
 
 /** 燈號提示內容：觸發理由、灰色的缺資料理由；沒有可說明的內容回 null（燈號不成為按鈕）。 */
-export function levelDetail(p: { load: Pick<WatchPitcher["load"], "level" | "triggers" | "incomplete"> }): ReactNode | null {
+export function levelDetail(p: WatchPitcher): ReactNode | null {
   const { load } = p;
   if (load.triggers.length) return <p>{load.triggers.map(triggerText).join("、")}</p>;
   if (load.level === "unknown" && load.incomplete.length) {
