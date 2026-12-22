@@ -20,7 +20,6 @@ import pytest
 
 from cpbl import head_managers as hm
 from cpbl import season_close
-from cpbl.api.routers import teams
 from cpbl.franchises import franchise_of
 from tests import test_season_close as real391
 from tests.test_championship_managers import _manager_rows
@@ -67,7 +66,7 @@ def real_2026_games(team: str) -> list[hm.TeamGame]:
 
 
 def eras(team: str, terms=TERMS_2026, games=None) -> list[dict]:
-    rows = hm.combine(team, wiki_rows(team),
+    rows = hm.combine(team, hm.apply_corrections(wiki_rows(team), hm.load_corrections()),
                       hm.team_stints(terms, team, real_2026_games(team) if games is None else games), era_name="")
     hm.count_championships(rows, TITLES)
     return rows
@@ -191,8 +190,8 @@ def test_titles_previously_shown_as_zero():
     got = {(r["team_code"], r["name"], r["from_year"]): r["championships"]
            for team in ("AAA011", "AJL011", "AEO011") for r in eras(team) if r["championships"]}
 
-    assert got == {("AAA011", "宋宦勳", 1990): 1, ("AAA011", "徐生明", 1991): 3, ("AAA011", "葉君璋", 2019): 2,
-                   ("AJL011", "洪一中", 2004): 7, ("AJL011", "古久保健二", 2024): 1,
+    assert got == {("AAA011", "宋宦勳", 1990): 1, ("AAA011", "徐生明", 1996): 3, ("AAA011", "葉君璋", 2019): 2,
+                   ("AJL011", "洪一中", 2004): 1, ("AJL011", "洪一中", 2011): 6, ("AJL011", "古久保健二", 2024): 1,
                    ("AEO011", "劉榮華", 2004): 2, ("AEO011", "葉君璋", 2015): 1}
 
 
@@ -487,15 +486,23 @@ def test_gaps_in_our_past_games_do_not_change_the_wiki_part(monkeypatch, missing
         assert (_span(row)[1:6], row["g"], row["postseason"]) == (EXPECTED["ACN011", "平野惠一"][0], 360, 3)
 
 
-def test_wiki_row_through_2025_without_a_record_is_still_recomputed(monkeypatch):
-    """``cpbl.managers`` 的戰績可以是 NULL：全年只有一位總教練的年份，球隊頁照舊以站方比賽重算。"""
-    monkeypatch.setattr(teams, "_franchise_year_record", lambda *_: {2025: {"w": 60, "l": 59, "t": 1}})
-    row = {"name": "甲", "from_year": 2025, "to_year": 2025, "g": None, "w": None, "l": None, "ties": None,
-           "win_pct": None}
+def test_missing_record_is_unverified_and_never_added_up_as_zero():
+    """戰績是空的列（維基缺、或校正檔標無法確認）：接上 2026 也維持空值，⛔ 不當 0 相加；季後賽照原來源。"""
+    row = {"team_code": "ACN011", "era_name": "", "name": "平野惠一", "from_year": 2024, "to_year": 2025,
+           "g": None, "w": None, "l": None, "ties": None, "win_pct": None, "postseason": 2}
 
-    teams._recompute_solo_years(None, "AAA011", [row])
+    [alone] = hm.combine("ACN011", [row], [], era_name="")
+    [joined] = hm.combine("ACN011", [row], hm.team_stints(TERMS_2026, "ACN011", real_2026_games("ACN011")), era_name="")
 
-    assert (row["g"], row["w"], row["l"], row["ties"], row["win_pct"], row["source"]) == (120, 60, 59, 1, 0.504, "db")
+    for r, to_year, postseason in ((alone, 2025, 2), (joined, 2026, 3)):
+        assert (r["to_year"], r["postseason"], r["record_unverified"], r["not_yet_played"]) == (to_year, postseason, True, False)
+        assert [r[k] for k in ("g", "w", "l", "ties", "win_pct")] == [None] * 5
+
+
+def test_known_records_are_not_marked_unverified():
+    assert not any(r["record_unverified"] for r in eras("ACN011"))
+    [waiting] = hm.combine("ACN011", [], [hm.Stint("新", 2027, 2027, not_yet_played=True)], era_name="")
+    assert (waiting["g"], waiting["record_unverified"]) == (0, False)
 
 
 def test_the_2025_record_does_not_stand_in_for_an_unplayed_2026(monkeypatch):

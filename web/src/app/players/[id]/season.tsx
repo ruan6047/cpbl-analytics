@@ -9,7 +9,7 @@ import { Card, EmptyState, ENTITY_LINK_TEXT, PercentileBar, Skeleton, StatAbbr, 
 import { DataTable, type Column } from "@/components/table";
 import { detail, type PlayerProfile, type StatRow } from "@/lib/client";
 import { fmtIP } from "@/lib/format";
-import { managerPostseasonText, managerRecordText } from "@/lib/manager-record";
+import { managerGamesText, managerPostseasonText, managerRecordText } from "@/lib/manager-record";
 import { ADV, type CareerStats, type Role, f3, fmtAdv, numOf } from "./lib";
 import { BestSeasonGrid } from "./parts";
 import { StaffChampionshipsSection } from "@/components/staff-championships";
@@ -171,8 +171,8 @@ export function CareerSummary({ careerStats, role }: { careerStats: CareerStats 
                 </Link>
               ) : "—", nowrap: true },
               { header: "年度", cell: (m) => m.from_year === m.to_year ? String(m.from_year) : `${m.from_year}–${m.to_year}`, nowrap: true, className: "text-muted" },
-              { header: "出賽", cell: (m) => String(m.g ?? "—"), className: "font-mono" },
-              { header: "勝-和-敗", cell: (m) => managerRecordText({ w: m.w, t: m.ties, l: m.l, notYetPlayed: m.not_yet_played }), className: "font-mono" },
+              { header: "出賽", cell: (m) => managerGamesText(m.g), className: "font-mono" },
+              { header: "勝-和-敗", cell: (m) => managerRecordText({ w: m.w, t: m.ties, l: m.l, notYetPlayed: m.not_yet_played, unverified: m.record_unverified }), className: "font-mono" },
               { header: "勝率", cell: (m) => m.win_pct == null ? "—" : m.win_pct.toFixed(3).replace(/^0\./, "."), className: "font-mono text-accent font-semibold" },
               { header: "季後賽", cell: (m) => managerPostseasonText(m.postseason), className: "text-muted" },
               { header: "總冠軍", cell: (m) => m.championships ? <span className="font-bold text-ink">×{m.championships}</span> : "—" },
