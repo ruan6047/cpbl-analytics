@@ -265,16 +265,15 @@ def execute_queue(run, queue, approved_year):
 def plan_missing(run, games):
     """Prepare exact reference-bound tickets for every completed game given (at most 30).
 
-    每輪能送幾張由呼叫端決定（``vps_pi_pipeline.turn``）；這裡先截斷的話，後面的場次永遠不會被看到。
+    回傳（票, {場次: 錯誤}）。一場製票失敗只影響那一場；已完賽而兩邊都沒有它，就是不缺。
+    每輪能送幾張由呼叫端決定（``vps_pi_pipeline.Turns``）；這裡先截斷的話，後面的場次永遠不會被看到。
 
     The trusted issuer still controls the Pi identity and delivery and supplies the external digest.
     Merely returning a ticket here does not place it in the trusted queue.
     """
-    from datetime import timedelta
-
     if not games:
-        return []
-    result=[]
+        return [],{}
+    result,refused=[],{}
     with conn() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         cur=c.cursor(row_factory=dict_row)
@@ -283,22 +282,35 @@ def plan_missing(run, games):
                 _assert_complete(cur,game)
             except ValueError:
                 continue
-            gaps={}
-            for table,allowed in pi_www_residual.FIELDS.items():
-                rows=_selected(c,table,game,(*_names(table),*sorted(allowed)))
-                # Empty late-field sources never authorize fabricated zeros or full Box recreation.
-                missing=sorted(name for name in allowed if any(row[name] is None for row in rows)
-                               and (game[1] in ("C","E") or name not in ("left_umpire","right_umpire")))
-                if not rows and table=="game_detail":
-                    missing=["attendance","game_time","weather_desc"]
-                if missing:
-                    gaps[table]=missing
-            cur.execute("""SELECT 1 FROM cpbl.game_livelog WHERE (year,kind_code,game_sno)=(%s,%s,%s) LIMIT 1""",game)
-            needs_events=cur.fetchone() is None
-            if not gaps and not needs_events:
+            try:
+                ticket=_plan(c,cur,run,game)
+            except (ValueError,TypeError,LookupError) as error:
+                refused[f"{game[1]}-{game[2]}"]=error
                 continue
-            ticket={"version":1,"source_id":"pi-www","game":list(game),"start":run.now.isoformat(),
-                    "end":(run.now+timedelta(minutes=20)).isoformat(),"fields":gaps,"event_pair":needs_events}
-            ticket["reference_sha256"],_=capture_reference(c,ticket)
-            result.append(ticket)
-    return result
+            if ticket:
+                result.append(ticket)
+    return result,refused
+
+
+def _plan(c, cur, run, game):
+    """這一場還缺什麼；不缺回 ``None``。"""
+    from datetime import timedelta
+
+    gaps={}
+    for table,allowed in pi_www_residual.FIELDS.items():
+        rows=_selected(c,table,game,(*_names(table),*sorted(allowed)))
+        # Empty late-field sources never authorize fabricated zeros or full Box recreation.
+        missing=sorted(name for name in allowed if any(row[name] is None for row in rows)
+                       and (game[1] in ("C","E") or name not in ("left_umpire","right_umpire")))
+        if not rows and table=="game_detail":
+            missing=["attendance","game_time","weather_desc"]
+        if missing:
+            gaps[table]=missing
+    cur.execute("""SELECT 1 FROM cpbl.game_livelog WHERE (year,kind_code,game_sno)=(%s,%s,%s) LIMIT 1""",game)
+    needs_events=cur.fetchone() is None
+    if not gaps and not needs_events:
+        return None
+    ticket={"version":1,"source_id":"pi-www","game":list(game),"start":run.now.isoformat(),
+            "end":(run.now+timedelta(minutes=20)).isoformat(),"fields":gaps,"event_pair":needs_events}
+    ticket["reference_sha256"],_=capture_reference(c,ticket)
+    return ticket

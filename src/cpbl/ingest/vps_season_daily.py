@@ -290,16 +290,10 @@ def _turn(games, cursor):
     return [key for key in sorted(games) if key > after] + [key for key in sorted(games) if key <= after]
 
 
-def _tries(ledger, lane, outstanding, save):
-    """官網工作各場上次送出的先後；送出前就存檔，中途被中斷的那場下一輪才不會又排第一。"""
-    from cpbl.ingest.vps_pi_pipeline import note_try
-
-    tried = ledger[lane] = {name: at for name, at in ledger.get(lane,{}).items() if name in outstanding}
-
-    def on_try(name):
-        note_try(tried,name)
-        save(ledger)
-    return tried, on_try
+def _eligible(year, kinds):
+    """進度檔裡的場次名稱現在還能不能處理：兩軍各自收官後，那一軍的舊名稱留著但不再送。"""
+    return lambda name: (bool(derived.KEY.fullmatch(name)) and (key := derived._key(year,name))[1] in kinds
+                         and not is_frozen(*key))
 
 
 def _regular(run, policy, ledger, save, *, weekly_games=None):
@@ -312,7 +306,7 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
     last_observations = weekly_games or {}
     known = set(recent)
     for name in sorted(set(ledger.get("pending",{})) | set(last_observations)
-                       | set(ledger.get("www_pending",[])) | set(ledger.get("career_pending",[]))
+                       | {name for queue in ("www_queue","career_queue") for name in ledger.get(queue,{}).get("waiting",())}
                        | {name for name,item in ledger.get("canonical",{}).items() if item.get("state")=="pending"}):
         if not derived.KEY.fullmatch(name):
             continue
@@ -365,36 +359,11 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         and value.get("game") == list(derived._key(year,name)))
     www_pending=False
     if "www" in policy["daily"]:
-        from cpbl.ingest import vps_pi_pipeline, vps_www_residual
+        from cpbl.ingest import vps_pi_pipeline
 
-        tickets=vps_www_residual.plan_missing(run,work)
-        outstanding=set(ledger.get("www_pending",[]))
-        work_names={f"{g[1]}-{g[2]}" for g in work}
-        outstanding-=work_names
-        outstanding.update(f"{t['game'][1]}-{t['game'][2]}" for t in tickets)
-        ledger["www_pending"]=sorted(outstanding)
-        if tickets and not policy.get("allow_www",False):
-            www_pending=True
-            run.detail["www_state"]="held_no_pi_source_authority"
-        elif tickets:
-            prior=ledger.setdefault("www_box",{})
-            todo={f"{t['game'][1]}-{t['game'][2]}":t for t in tickets
-                  if prior.get(f"{t['game'][1]}-{t['game'][2]}")!=t["reference_sha256"]}
-            tried,on_try=_tries(ledger,"www_tried",outstanding,save)
-            picked=[todo[name] for name in vps_pi_pipeline.turn([t["game"] for t in todo.values()],tried,2)]
-            result=vps_pi_pipeline.hold_on_broker_error(
-                run,"www",lambda:vps_pi_pipeline.run_box(run,picked,expiry,on_try=on_try))
-            www_pending=result is None or any(row["rc"]!=0 for row in result)
-            if result:
-                run.detail["www_results"]=result
-                # Only the successful, independently verified canonical commit advances this memory.
-                for row in result:
-                    if row["rc"]==0:
-                        name=f"{row['game'][1]}-{row['game'][2]}"
-                        prior[name]=row["reference"]
-                        outstanding.discard(name)
-                ledger["www_pending"]=sorted(outstanding)
-                save(ledger)
+        www_pending=vps_pi_pipeline.run_box(
+            run,ledger.setdefault("www_queue",{}),work,expiry,lambda:save(ledger),
+            eligible=_eligible(year,kinds),allowed=bool(policy.get("allow_www",False)))!=0
     chosen,pending = _changed_inputs(work,ledger,label_enabled="labels" in policy["daily"],
                                      pa_enabled="pa" in policy["daily"],no_equipment=no_equipment,
                                      zero_pitches=zero_pitches)
@@ -437,15 +406,8 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         from cpbl.ingest import vps_pi_pipeline
 
         if policy.get("allow_www",False):
-            verified=ledger.setdefault("career",{})
-            outstanding=set(ledger.get("career_pending",[])) | {f"{g[1]}-{g[2]}" for g in work if g[1] in ("A","D")}
-            ledger["career_pending"]=sorted(outstanding)
-            tried,on_try=_tries(ledger,"career_tried",outstanding,save)
-            result=vps_pi_pipeline.hold_on_broker_error(
-                run,"matchups",lambda:vps_pi_pipeline.run_career(run,work,expiry,verified,tried=tried,on_try=on_try,
-                                                                 pending=outstanding))
-            ledger["career_pending"]=sorted(outstanding)
-            if result is None or any(item["held"] or item["unobserved_pairs"] for item in result.values()):
+            if vps_pi_pipeline.run_career(run,ledger.setdefault("career_queue",{}),work,expiry,lambda:save(ledger),
+                                          eligible=_eligible(year,kinds)):
                 code=69
         else:
             run.detail["career_state"]="held_no_pi_source_authority"

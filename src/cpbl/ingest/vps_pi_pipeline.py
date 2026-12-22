@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
 
-from psycopg import sql
+from psycopg import DataError, IntegrityError, sql
 from psycopg.rows import dict_row
 
 from cpbl.db import conn
 from cpbl.ingest import cpbl_fighting as career
-from cpbl.ingest import pa_build
+from cpbl.ingest import pa_build, pi_www_residual
 from cpbl.ingest import pi_www_scoped_broker as broker
 from cpbl.ingest import vps_www_residual as box
 from cpbl.ingest._job_source import job_source
@@ -138,95 +138,226 @@ def _current_window(ticket,run,expiry):
     return {**ticket,"end":limit.isoformat()}
 
 
-def turn(games,tried,limit):
-    """這一輪送哪幾場：沒送過的先（舊場次在前），另留一半名額給送過仍沒補好的，最久沒送的先。
+class Turns:
+    """官網工作的隊伍：還缺資料的場次領號碼排隊，送過就重領一張排到隊尾。
 
-    任一邊不夠時名額讓給另一邊，所以前面幾場一直失敗、或每天都有新場次，兩邊都還是輪得到。
+    每一輪的第一個位置給號碼最小（等最久）的。來源一報錯，同一輪後面的就不送了，所以能保證有人被送到的只有第一個位置：
+    送過的一定離開隊首，排在前面的人只會變少，任何一場最多等「前面的人數＋1」輪。每天都有新場次、第一場又總是報錯也一樣。
+    其餘名額在「沒送過」與「送過仍沒補好」之間輪流給，新場次才不必等完所有舊的失敗場次。
+
+    ``state`` 是進度檔裡的一段：``waiting`` 是 {場次: 號碼}，``tried`` 是其中送過的。送出前就換號碼並存檔，
+    程序中途被中斷，下一輪一樣輪到別人。
     """
-    names={f"{game[1]}-{game[2]}":game for game in games}
-    fresh=sorted((name for name in names if name not in tried),key=lambda name:(names[name][2],names[name][1]))
-    again=sorted((name for name in names if name in tried),key=lambda name:tried[name])
-    chosen=fresh[:limit-min(len(again),limit//2)]
-    return chosen+again[:limit-len(chosen)]
+
+    def __init__(self,state,save):
+        self.save=save
+        self.waiting=state.setdefault("waiting",{})
+        self.tried=state.setdefault("tried",[])
+
+    def _number(self):
+        return max(self.waiting.values(),default=0)+1
+
+    def wait(self,names):
+        """這些場次還缺資料；已經在隊伍裡的號碼不變。"""
+        for name in sorted({*names}-{*self.waiting},key=lambda name:(int(name.partition("-")[2]),name)):
+            self.waiting[name]=self._number()
+
+    def done(self,name):
+        """不再缺了：離開隊伍，不留紀錄。"""
+        self.waiting.pop(name,None)
+        if name in self.tried:
+            self.tried.remove(name)
+
+    def sent(self,name):
+        """準備送出這一場；在送出之前呼叫。"""
+        self.waiting[name]=self._number()
+        if name not in self.tried:
+            self.tried.append(name)
+        self.save()
+
+    def pick(self,ready,limit,eligible=lambda _name:True):
+        """選這一輪要送的場次。``ready(name)`` 回票；回 ``None`` 表示這一場現在送不了，不占名額也不換號碼。"""
+        line=sorted(filter(eligible,self.waiting),key=self.waiting.__getitem__)
+        chosen,seen=[],set()
+
+        def next_of(names):
+            for name in names:
+                if name not in seen:
+                    seen.add(name)
+                    if (ticket:=ready(name)) is not None:
+                        chosen.append((name,ticket))
+                        return True
+            return False
+
+        groups=[[name for name in line if name not in self.tried],[name for name in line if name in self.tried]]
+        if next_of(line) and chosen[0][0] in groups[0]:
+            groups.reverse()
+        while len(chosen)<limit and (next_of(groups[0]) or next_of(groups[1])):
+            groups.reverse()
+        return chosen
 
 
-def note_try(tried,name):
-    """記下「剛送過」；``tried`` 的值只用來比先後。"""
-    tried[name]=max(tried.values(),default=0)+1
+# 一場的資料或回應不合預期時會丟的錯。資料庫連不上、磁碟寫不進去不在內：那是整輪的事，照樣往上拋。
+UNEXPECTED=(ValueError,TypeError,LookupError,DataError,IntegrityError)
 
 
-def run_box(run,tickets,expiry,*,on_try=lambda _name:None):
-    """``on_try`` 在每一張送出之前呼叫：來源報錯會停掉同一輪後面的，下一輪要從沒送到的接下去。"""
-    result=[]
-    if not tickets:
-        return result
-    with job_source("weekly-box-revisions",run.root) as source:
-        for ticket in tickets:
-            bound=_current_window(ticket,run,expiry)
-            on_try(f"{bound['game'][1]}-{bound['game'][2]}")
-            raw,digest=_scope_encoded(bound)
-            data=broker.execute(raw,digest,source.session(),task="box")
-            identifier=_unseen(run,_exact_receipt(data))
-            # Broker checks the acquisition time (current clock, not scheduler invocation time).
-            # Refresh run.now only for receipt validation, without altering the job's history start.
-            execution=SimpleNamespace(now=datetime.now(run.now.tzinfo),detail={},retain_lock=False)
-            try:
-                code=box.apply_bound(execution,bound,digest,data)
-            finally:
-                if execution.retain_lock:
-                    run.retain_lock=True
-            run.accepted_www_receipts.add(identifier)
-            result.append({"game":bound["game"],"rc":code,"reference":bound["reference_sha256"],
-                           **execution.detail["www_result"]})
-    return result
+def _reason(error):
+    """只回自己寫的代碼；其他錯誤的訊息可能帶到資料內容，只留類別名稱。"""
+    return str(error) if type(error) is ValueError and str(error).startswith(("www_","derived_")) else type(error).__name__
 
 
-def run_career(run,games,expiry,verified,*,tried,on_try,pending=None,limit=3):
-    pending=pending if pending is not None else set()
-    pending.update(f"{key[1]}-{key[2]}" for key in games if key[1] in ("A","D"))
-    result={}
-    ready={}
-    for key in games:
-        if key[1] not in ("A","D"):
-            continue
-        name=f"{key[1]}-{key[2]}"
-        with conn() as c:
-            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            ticket,build=_career_ticket(c,key,run.now,expiry)
-            if not ticket:
-                continue
-            if verified.get(name)==build:
-                pending.discard(name)
-                continue
-            ready[name]=(key,ticket,build)
-    if not ready:
-        return result
-    with job_source("scrape-daily",run.root) as source:
-        for name in turn([key for key,_,_ in ready.values()],tried,limit):
-            _,ticket,build=ready[name]
-            # 只替真的要送的場次算對照值；送出前才算，前一場剛寫進去的同組對戰才不會讓這一場對不上。
-            with conn() as c:
-                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                ticket["reference_sha256"],_=_career_basis(c,ticket)
-            on_try(name)
-            raw,digest=_scope_encoded(ticket)
-            packet=broker.execute(raw,digest,source.session(),task="career_matchup")
-            identifier=_unseen(run,_exact_receipt(packet))
-            result[name]=_career_apply(run,ticket,digest,packet)
-            run.accepted_www_receipts.add(identifier)
-            if not result[name]["held"] and not result[name]["unobserved_pairs"]:
-                verified[name]=build
-                pending.discard(name)
-            run.detail["career_results"]=result
-    return result
+def _hold(run,lane,name,error):
+    """這一場自己的問題：記下來，別的場次照常。"""
+    run.detail.setdefault("held_games",{}).setdefault(lane,{})[name]=_reason(error)
 
 
-def hold_on_broker_error(run,lane,action):
+def _send(run,lane,job,task,picked,expiry,turns,prepare,apply):
+    """依序送出並套用。回傳 {場次: 結果}；沒有結果的場次留在隊伍裡。
+
+    只有兩種錯會停掉這一輪剩下的：來源報錯或回應讀不懂（官網不能連續重試）與授權到期。製票、收據、寫入的錯只影響那一場。
+    寫入結果不明（``retain_lock``）一律往上拋。
+    """
+    results={}
     try:
-        return action()
-    except (ValueError,ReplayError) as error:
+        with job_source(job,run.root) as source:
+            session=source.session()       # 設定有問題就在這裡停，不會有任何一場被記成送過
+            for name,ticket in picked:
+                _still_current(expiry)
+                turns.sent(name)
+                try:
+                    raw,digest=_scope_encoded(ticket:=prepare(ticket))
+                except UNEXPECTED as error:
+                    _hold(run,lane,name,error)
+                    continue
+                packet=broker.execute(raw,digest,session,task=task)
+                try:
+                    identifier=_unseen(run,_exact_receipt(packet))
+                    results[name]=apply(ticket,digest,packet)
+                except UNEXPECTED as error:
+                    if run.retain_lock:
+                        raise
+                    _hold(run,lane,name,error)
+                    continue
+                run.accepted_www_receipts.add(identifier)
+    except (ReplayError,*UNEXPECTED) as error:
         if run.retain_lock:
             raise
-        run.detail.setdefault("held_lanes",{})[lane] = (
-            str(error) if type(error) is ValueError and str(error).startswith("www_") else type(error).__name__)
-        return None
+        run.detail.setdefault("held_lanes",{})[lane]=_reason(error)
+    return results
+
+
+def run_box(run,state,work,expiry,save,*,eligible,allowed,limit=2):
+    """官網 box 補件。``work`` 是這一輪看過的場次；之前還缺的不必再出現在 ``work`` 也會排到。回 0 或 69。"""
+    turns=Turns(state,save)
+    verified=state.setdefault("verified",{})
+    tickets={}
+
+    def plan(games):
+        planned,refused=box.plan_missing(run,games)
+        for key,error in refused.items():
+            _hold(run,"www",key,error)
+        tickets.update({f"{ticket['game'][1]}-{ticket['game'][2]}":ticket for ticket in planned})
+        return refused
+
+    refused=plan(work)
+    for key in work:
+        name=f"{key[1]}-{key[2]}"
+        if name not in tickets and name not in refused:
+            turns.done(name)               # 查過了，不缺
+    turns.wait([*tickets,*refused])
+    missing=bool(tickets or refused)
+
+    def ready(name):
+        if name not in tickets:
+            key=(run.now.year,name.partition("-")[0],int(name.partition("-")[2]))
+            if key in work or name in plan([key]):
+                return None
+            if name not in tickets:
+                turns.done(name)
+                return None
+        ticket=tickets[name]
+        if verified.get(name)==ticket["reference_sha256"]:
+            return None                    # 補過了，來源給不出更多
+        try:
+            raw,digest=_scope_encoded(ticket)
+            pi_www_residual.make_manifest(raw,digest,run.now)
+        except UNEXPECTED as error:
+            _hold(run,"www",name,error)
+            return None
+        return ticket
+
+    def apply(ticket,digest,packet):
+        # Broker checks the acquisition time (current clock, not scheduler invocation time).
+        # Refresh run.now only for receipt validation, without altering the job's history start.
+        execution=SimpleNamespace(now=datetime.now(run.now.tzinfo),detail={},retain_lock=False)
+        try:
+            code=box.apply_bound(execution,ticket,digest,packet)
+        finally:
+            if execution.retain_lock:
+                run.retain_lock=True
+        return {"game":ticket["game"],"rc":code,"reference":ticket["reference_sha256"],**execution.detail["www_result"]}
+
+    if not allowed:
+        save()
+        if missing:
+            run.detail["www_state"]="held_no_pi_source_authority"
+        return 69 if missing else 0
+    picked=turns.pick(ready,limit,eligible)
+    results=_send(run,"www","weekly-box-revisions","box",picked,expiry,turns,
+                  lambda ticket:_current_window(ticket,run,expiry),apply) if picked else {}
+    for name,row in results.items():
+        if row["rc"]==0:
+            # Only the successful, independently verified canonical commit advances this memory.
+            verified[name]=row["reference"]
+            turns.done(name)
+    if results:
+        run.detail["www_results"]=list(results.values())
+    save()
+    held=run.detail.get("held_games",{}).get("www")
+    return 69 if held or len(results)<len(picked) or any(row["rc"]!=0 for row in results.values()) else 0
+
+
+def run_career(run,state,work,expiry,save,*,eligible,limit=3):
+    """生涯對戰。一場的對戰以已發布的打席為準；``verified`` 記每場上次核對完的打席版本。回 0 或 69。"""
+    turns=Turns(state,save)
+    verified=state.setdefault("verified",{})
+    turns.wait(f"{key[1]}-{key[2]}" for key in work if key[1] in ("A","D"))
+    builds={}
+
+    def ready(name):
+        key=(run.now.year,name.partition("-")[0],int(name.partition("-")[2]))
+        try:
+            with conn() as c:
+                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                ticket,build=_career_ticket(c,key,run.now,expiry)
+            if ticket is None:
+                return None                # 還沒完賽或打席還沒建好，之後再看
+            if verified.get(name)==build:
+                turns.done(name)
+                return None
+            raw,digest=_scope_encoded(ticket)
+            broker._career_ticket(raw,digest,run.now)
+        except UNEXPECTED as error:
+            _hold(run,"matchups",name,error)
+            return None
+        builds[name]=build
+        return ticket
+
+    def prepare(ticket):
+        # 送出前才算對照值，前一場剛寫進去的同組對戰才不會讓這一場對不上。
+        with conn() as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            return {**ticket,"reference_sha256":_career_basis(c,ticket)[0]}
+
+    picked=turns.pick(ready,limit,eligible)
+    results=_send(run,"matchups","scrape-daily","career_matchup",picked,expiry,turns,prepare,
+                  lambda ticket,digest,packet:_career_apply(run,ticket,digest,packet)) if picked else {}
+    for name,row in results.items():
+        if not row["held"] and not row["unobserved_pairs"]:
+            verified[name]=builds[name]
+            turns.done(name)
+    if results:
+        run.detail["career_results"]=results
+    save()
+    held=run.detail.get("held_games",{}).get("matchups")
+    return 69 if held or len(results)<len(picked) or any(row["held"] or row["unobserved_pairs"] for row in results.values()) else 0

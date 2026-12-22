@@ -22,7 +22,7 @@ from cpbl.ingest.vps_derived import SHA, _finish, _need, _still_current, _transa
 
 DAILY = {"canonical", "labels", "pa", "advanced", "www", "splits", "matchups", "sabr", "f_box"}
 MODEL_FILES = {"mv2023.csv", "mv2024.csv", "mv2025.csv"}
-LEDGER_LIMIT = 2 * 1024 * 1024  # 季末兩軍合計估 0.9 MiB，其中分項的逐場記憶約 0.35 MiB
+LEDGER_LIMIT = 2 * 1024 * 1024  # 季末兩軍合計估 1.4 MiB；其中分項的逐場記憶用隨機假資料量是 0.82 MiB（真的資料重複多、更小）
 
 
 def read_policy(path: Path, expected_digest, now):
@@ -134,34 +134,12 @@ def execute_weekly(run,policy):
     if "www" in policy["daily"]:
         from datetime import timedelta
 
-        from cpbl.ingest import vps_pi_pipeline, vps_www_residual
+        from cpbl.ingest import vps_pi_pipeline
 
         selected=[tuple(item["game"]) for item in result["games"] if item["state"] in ("verified","reused")]
-        tickets=vps_www_residual.plan_missing(run,selected)
-        if tickets and not policy.get("allow_www",False):
-            run.detail["www_state"]="held_no_pi_source_authority"
-            return 69
-        done=next_state.setdefault("www_box",{})
-        pending={f"{ticket['game'][1]}-{ticket['game'][2]}":ticket for ticket in tickets}
-        checked={f"{game[1]}-{game[2]}" for game in selected}
-        # 這週查過、已經不缺的場次不必再記；沒查到的留著，下次才知道誰最久沒送。
-        tried=next_state["www_tried"]={name:at for name,at in next_state.get("www_tried",{}).items()
-                                       if name in pending or name not in checked}
-        pending={name:ticket for name,ticket in pending.items() if done.get(name)!=ticket["reference_sha256"]}
-
-        def on_try(name):
-            vps_pi_pipeline.note_try(tried,name)
-            save_ledger(path,next_state)
-
-        picked=[pending[name] for name in vps_pi_pipeline.turn([ticket["game"] for ticket in pending.values()],tried,2)]
-        expiry=min(run.now+timedelta(minutes=10),policy["expires_at"])
-        matched=vps_pi_pipeline.hold_on_broker_error(run,"www",lambda:vps_pi_pipeline.run_box(run,picked,expiry,on_try=on_try))
-        if matched:
-            run.detail["www_results"]=matched
-            for row in matched:
-                if row["rc"]==0:
-                    done[f"{row['game'][1]}-{row['game'][2]}"]=row["reference"]
-            save_ledger(path,next_state)
-        if matched is None or any(row["rc"]!=0 for row in matched):
+        kinds=[kind for kind in season_close.kinds_of({"major","farm"}-closed) if kind!="F"]
+        if vps_pi_pipeline.run_box(run,next_state.setdefault("www_queue",{}),selected,min(run.now+timedelta(minutes=10),policy["expires_at"]),
+                                   lambda:save_ledger(path,next_state),eligible=vps_season_daily._eligible(policy["year"],kinds),
+                                   allowed=bool(policy.get("allow_www",False))):
             return 69
     return 69 if any(item["state"]=="pending" for item in result["games"]) else 0
