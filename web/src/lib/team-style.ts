@@ -2,8 +2,9 @@
 // 消費端（style-section.tsx）不得自寫使用者可見字串——全部集中本檔，
 // 讓 team-style.test.ts 得以對文案表逐字掃描設計約束：
 //
-// 1. 守備效率列**零形容詞**：desc/note 皆空字串，只呈現數字與排名（約束 3）。
-// 2. 先發吃局／三振型投手必標「本季」；選球紀律可標「具跨季延續性」（約束 3）。
+// 1. 守備效率列**零形容詞**：只呈現數字與排名（約束 3）。
+// 2. 先發吃局／三振型投手必標「本季」；選球紀律可標「具跨季延續性」（約束 3）；
+//    其餘的看法收成標題旁圖標的 `infoNotes`（#498 裁定取代逐軸註記）。
 // 3. **零預測性語言**：任何字串不得連結賽果（勝率/戰績/預測…；約束 5）。
 // 4. 教練名僅時間標記，文案不得暗示「某教練時期有一致風格」（約束 2）。
 // 5. 不用隊伍非官方暱稱（文案紅線）。
@@ -73,10 +74,6 @@ export const outsToIp = (outs: number): string => {
 // —— 軸級文案表（單點；掃描對象）——
 
 export type TeamStyleAxisCopy = {
-  /** 一句話說明（沿凍結 spec §0.2 描述語意）；defense 依約束 3 為空。 */
-  desc: string;
-  /** 穩定性語意標注（約束 3 逐軸固定）；defense 依約束 3 為空。 */
-  note: string;
   /** 明細（原始次數＋rate；只有數字，形容詞不進這裡）。 */
   detail: (v: TeamStyleAxisValue) => string;
   /** 歷史圖 raw 值的軸刻度／tooltip 格式（凍結 spec 的率值）；
@@ -86,48 +83,34 @@ export type TeamStyleAxisCopy = {
 
 export const TEAM_STYLE_COPY: Record<TeamStyleAxisKey, TeamStyleAxisCopy> = {
   speed: {
-    desc: "上壘後啟動盜壘的頻率",
-    note: "跨季延續偏弱",
     detail: (v) => `盜壘企圖 ${(v.counts.sb ?? 0) + (v.counts.cs ?? 0)} 次`
       + (v.raw != null ? `（企圖率 ${pct1(v.raw)}）` : ""),
     formatRaw: pct1,
   },
   smallball: {
-    desc: "犧牲短打換推進的使用頻率",
-    note: "季內樣本偏噪",
     detail: (v) => `犧短 ${v.counts.sh ?? 0} 次`
       + (v.raw != null ? `（佔打席 ${pct1(v.raw)}）` : ""),
     formatRaw: pct1,
   },
   power: {
-    desc: "進攻依賴長打額外壘打的程度",
-    note: "季內樣本偏噪",
     detail: (v) => (v.raw != null ? `ISO ${f3(v.raw)}` : "ISO —")
       + `（額外壘打 ${v.counts.extra_bases ?? 0}）`,
     formatRaw: f3,
   },
   discipline: {
-    desc: "多選保送、少吃三振",
-    note: "",
     detail: (v) => `保送 ${v.counts.bb ?? 0} 次・三振 ${v.counts.so ?? 0} 次`,
   },
   starter_ip: {
-    desc: "先發投手吃局的比重",
-    note: "季內成立、跨季不延續",
     detail: (v) => `先發 ${outsToIp(v.counts.starter_outs ?? 0)} 局／全隊 ${outsToIp(v.counts.outs ?? 0)} 局`,
     formatRaw: pct1,
   },
   pitch_k: {
-    desc: "投手群以三振解決打者的比例",
-    note: "季內成立、跨季不延續",
     detail: (v) => `三振 ${v.counts.so_a ?? 0} 次`
       + (v.raw != null ? `（K% ${pct1(v.raw)}）` : ""),
     formatRaw: pct1,
   },
   // 守備效率：約束 3——只放數字與排名，零形容詞、零傾向描述。
   defense: {
-    desc: "",
-    note: "",
     detail: (v) => (v.raw != null ? `DER ${f3(v.raw)}` : "DER —"),
     formatRaw: f3,
   },
@@ -147,19 +130,20 @@ export const TEAM_STYLE_SECTION = {
   title: "球風",
   scopeBadge: "全年",                 // 約束 7：全季口徑，區塊內明示
   inProgressBadge: "賽季進行中",      // 約束 8
-  subtitle: "七個描述性風格軸：描述這支球隊打球的樣子，與同季聯盟相比（季內 z 值）。",
-  radarCaption: "0 = 當季聯盟平均；顯示截 ±2。",
+  infoLabel: "球風說明",
+  infoNotes: [
+    "和同年聯盟平均比，0 是平均，圖上最多畫到 ±2。",
+    "多數項目只代表當季，隔年不一定延續。",
+    "歷年圖上的總教練名只標示時間。",
+  ],
+  radarCaption: "0 = 當季聯盟平均；顯示截 ±2。", // 只剩賽後報告頁使用；球隊頁收進 infoNotes
   detailHeading: "軸明細",
-  detailCaption: "原始數值與聯盟排名（同季內比較）。",
   historyHeading: "歷史逐季",
-  historyCaption: "逐季原始值；虛線＝當季聯盟平均（聯盟環境逐年變化的參照）。z 與排名見資料點 tooltip。",
-  historyCaptionZ: "選球紀律為複合軸（無單一原始值），以逐季季內 z 呈現；排名見資料點 tooltip。",
   legendTeam: "球隊",
   legendLeague: "聯盟平均",
   tooltipLeagueLabel: "聯盟平均",
   yearSelectorLabel: "選擇球季",
   axisSelectorLabel: "選擇風格軸",
-  managerFootnote: "總教練名僅作時間標記（起迄＝可判定的任期季；現任開區間）；不可判定年份不標示。",
   emptyState: "該年度尚無球風資料（逐場資料自 2018 年起）。",
   rankLabel: (rank: number, n: number) => `聯盟第 ${rank}（/${n} 隊）`,
   managerMarkerLabel: (name: string, from: number, to: number) =>

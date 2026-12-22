@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { Card, EmptyState, InfoDot, PlayerLink, RECORD_GRID, RecordCard, SectionHeading, SourceUnavailable, StatusBadge, TeamLogo } from "@/components/ui";
+import { Card, EmptyState, InfoDot, PlayerLink, RECORD_GRID, RecordCard, SectionHeading, SourceUnavailable, StatusBadge, TeamLogo, dotNotes } from "@/components/ui";
 import { PregameCard } from "@/components/pregame-card";
-import { Tooltip } from "@/components/tooltip";
 import { resolvePregameCard, type PregameResponse } from "@/lib/pregame-card";
 import { shortDate } from "@/lib/daily-summary";
 import type { CalendarGame, TeamHotZoneResponse } from "@/lib/api";
@@ -80,7 +79,7 @@ const f1 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(1));
 // 逐字斷行）：headline 不再附加「近期擊球品質／投球宰制力」——每卡都在同一個
 // SectionHeading 底下、整段文字對本行不帶資訊，卻在最窄的欄位裡跟數字搶空間；
 // anchor 不再附加指標名（「揮空率」）——整個區段排序鍵只有一種，指標名改上移到
-// 卡片標題的 INFO tooltip 統一講一次（見下方 HOT_ZONE_INFO）。headline 只留
+// 卡片標題旁的圖標統一講一次。headline 只留
 // 球員名＋detail 帶樣本數，anchor 只留「數值＋單位」：不動口徑/門檻/數字本身，
 // 純粹是 RecordCard（UX-TEAM-RECORDS1 共用元件，其 anchor 是為「還差 1」
 // 「隊史新高」這種四字內短錨點設計）在長錨點下的寬度預算問題，解法是縮短文字
@@ -88,9 +87,8 @@ const f1 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(1));
 //
 // 2026-07-28 需求方追加：桌機收斂到 1440×1080 不用捲軸還差一截，指定兩種處理
 // （沿用既有 pattern，不自造）：
-//   1. 三行判準/來源說明收進標題後的 INFO 按鈕——沿用 ability-card.tsx 雷達圖
-//      右上角 `?` 的 pattern（Tooltip 包按鈕，interactive，內容可分段），三段
-//      合併成一顆問號而非各自一顆。
+//   1. 判準與來源說明收進標題旁的共用圖標 `InfoDot`（一區一顆；#498 起取代手寫的「?」鈕，
+//      有場次無追蹤時換成驚嘆號、原因排第一行）。
 //   2. 每張卡的次要數據（最高初速／被擊球初速 Avg）改 hover／點按才出現。
 //      **卡面紅線 4「樣本數必須同列顯示」不可退讓**——擊球事件數／用球數這個
 //      「這個數字代表幾次樣本」的限定條件永遠可見，只有次要數值進 tooltip。
@@ -107,7 +105,7 @@ function CardDetail({ name, sample, extra }: { name: string; sample: string; ext
           第二個呼叫點出現後不再各自維護一份 CSS 手法（見 InfoDot docstring）。
           aria-label 帶球員名（非泛用「更多數據」）——每張卡代表不同球員，
           敘述需帶對象才有意義（需求方 2026-07-28 明訂）。 */}
-      <InfoDot label={`${name} 詳細數據`} content={extra} hiddenBelowMd />
+      <InfoDot label={`${name} 詳細數據`} content={extra} dense hiddenBelowMd />
     </div>
   );
 }
@@ -158,34 +156,14 @@ function HotPitchersList({ data }: { data: TeamHotZoneResponse }) {
   );
 }
 
-// 標題 INFO：兩區段判準＋（有缺口才附）覆蓋缺口成因＋資料來源，合併一顆問號。
-// 覆蓋缺口的「數字」本身（幾場無追蹤）不在這裡——那是紅線 1 要求常駐可見的
-// 揭露，留在標題列的 StatusBadge chip；這裡只放「為什麼」（球場端設備覆蓋不全）
-// 這個解釋性文字，不是被排名數字的限定條件，適合收進 hover。
-function HotZoneInfo({ data }: { data: TeamHotZoneResponse }) {
-  return (
-    <div className="space-y-2">
-      <div>
-        <div className="font-semibold">擊球品質判準</div>
-        <div>擊球事件（BIP）≥ {data.batters.min_bip}・排序＝平均擊球初速</div>
-      </div>
-      <div>
-        <div className="font-semibold">投球宰制力判準</div>
-        <div>投球數 ≥ {data.pitchers.min_pitches}・排序＝揮空率</div>
-      </div>
-      {data.coverage != null && data.coverage.untracked_games > 0 && (
-        <div>球場端設備覆蓋不全，無追蹤資料的比賽不計入該隊選手樣本，該隊排名可能因此偏低。</div>
-      )}
-      <div className="text-paper/70">資料來源：官方逐球追蹤（僅 2026 年起提供，不可跨季比較）。</div>
-    </div>
-  );
-}
-
+// 標題旁的說明圖標。覆蓋缺口的「數字」本身（幾場無追蹤）留在標題列的 StatusBadge（紅線 1），
+// 圖標裡只寫它對排名的影響。
 function HotZoneCard({ data }: { data: TeamHotZoneResponse }) {
   const allUntracked = data.available && data.coverage != null
     && data.coverage.games_in_window > 0
     && data.coverage.untracked_games === data.coverage.games_in_window;
   const isEmpty = data.batters.items.length === 0 && data.pitchers.items.length === 0;
+  const untracked = data.coverage?.untracked_games ?? 0;
 
   return (
     <Card padding="p-4">
@@ -193,25 +171,15 @@ function HotZoneCard({ data }: { data: TeamHotZoneResponse }) {
         <span className="flex items-center gap-1.5">
           <span className="text-sm font-bold text-ink">近期球員熱區</span>
           {data.available && (
-            <Tooltip content={<HotZoneInfo data={data} />} suppressUnderline interactive>
-              {/* 18px 圖示（h-4.5 w-4.5）低於 WCAG 2.5.8 的 24px 觸控目標下限（需求方
-                  2026-07-28 375px 實測發現）。同 CardDetail 的「i」按鈕：視覺不放大，
-                  用 `relative` + `::before` 負 inset 補到 24px（每邊 +3px），
-                  不用 ContextSwitcher 的 min-h-11 真實撐大——這裡也在 mb-3 的標題列
-                  裡跟其他文字同列，真的撐到 44px 一樣會拉高整條標題列。 */}
-              <button type="button" aria-label="近期球員熱區判準與資料來源說明"
-                className="relative grid h-4.5 w-4.5 place-items-center rounded-full border border-line bg-surface text-[10px] font-semibold leading-none text-muted before:absolute before:-inset-[3px] before:content-[''] hover:text-ink">
-                ?
-              </button>
-            </Tooltip>
+            <InfoDot label="近期球員熱區說明" {...dotNotes(
+              ["依平均擊球初速（投手依揮空率）排序，只用 2026 年起的官方逐球追蹤。"],
+              [untracked > 0 && "沒有追蹤的比賽不算進來，排名可能偏低。"],
+            )} />
           )}
         </span>
         <span className="flex items-center gap-2">
-          {/* 紅線 1：覆蓋缺口的「數字」必須常駐可見，不得整條藏進 hover——
-              只有「為什麼」的說明文字收進上面的 INFO。 */}
-          {data.coverage != null && data.coverage.untracked_games > 0 && (
-            <StatusBadge tone="warn">{data.coverage.untracked_games}/{data.coverage.games_in_window} 場無追蹤</StatusBadge>
-          )}
+          {/* 紅線 1：覆蓋缺口的「數字」必須常駐可見，不得整條藏進提示。 */}
+          {untracked > 0 && <StatusBadge tone="warn">{untracked} 場無追蹤</StatusBadge>}
           {data.available && data.window && (
             <span className="text-xs text-faint">
               {shortDate(data.window.start)}–{shortDate(data.window.end)}

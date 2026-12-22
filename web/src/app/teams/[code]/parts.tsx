@@ -100,8 +100,7 @@ export function CoachGrid({ coaches, color }: { coaches: Coach[]; color: string 
   if (coaches.length === 0) return null;
   return (
     <section>
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">現役教練團</h2>
-      <p className="mb-3 text-[11px] text-faint">總教練依本站維護的名單，其他教練為官方現役名單（一軍）。</p>
+      <h2 className="mb-3 text-lg font-bold tracking-[0.04em]">現役教練團</h2>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {coaches.map((co) => (
           <Card key={`${co.pos}-${co.name}`} className="flex items-center gap-2.5 p-3">
@@ -155,8 +154,7 @@ export function RetiredNumbers({ retired, color }: { retired: RetiredNumber[]; c
   if (retired.length === 0) return null;
   return (
     <section>
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">退休背號</h2>
-      <p className="mb-3 text-[11px] text-faint">資料來源：中文維基百科各球隊條目；球迷／球團背號不附球員。已恢復使用者淡化標示。</p>
+      <h2 className="mb-3 text-lg font-bold tracking-[0.04em]">退休背號</h2>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {retired.map((r) => {
           const revoked = r.status === "revoked";

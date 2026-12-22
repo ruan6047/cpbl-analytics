@@ -32,8 +32,6 @@ function allCopyStrings(): { source: string; text: string }[] {
   const out: { source: string; text: string }[] = [];
   for (const key of AXIS_KEYS) {
     const c = TEAM_STYLE_COPY[key];
-    out.push({ source: `${key}.desc`, text: c.desc });
-    out.push({ source: `${key}.note`, text: c.note });
     out.push({ source: `${key}.detail`, text: c.detail(sampleValue) });
   }
   for (const badge of Object.values(SEMANTICS_BADGE)) {
@@ -41,6 +39,7 @@ function allCopyStrings(): { source: string; text: string }[] {
   }
   for (const [k, v] of Object.entries(TEAM_STYLE_SECTION)) {
     if (typeof v === "string") out.push({ source: `section.${k}`, text: v });
+    if (Array.isArray(v)) for (const text of v) out.push({ source: `section.${k}`, text });
   }
   out.push({ source: "section.rankLabel", text: TEAM_STYLE_SECTION.rankLabel(3, 6) });
   out.push({ source: "section.managerMarkerLabel", text: TEAM_STYLE_SECTION.managerMarkerLabel("葉君璋", 2021, 2025) });
@@ -82,10 +81,8 @@ const STYLE_ADJECTIVES = [
   "強", "弱", "佳", "差", "好", "壞", "鐵壁", "銅牆",
 ];
 
-test("約束3：守備效率 desc/note 為空、detail 僅數字", () => {
+test("約束3：守備效率 detail 僅數字", () => {
   const d = TEAM_STYLE_COPY.defense;
-  assert.equal(d.desc, "");
-  assert.equal(d.note, "");
   const detail = d.detail(sampleValue);
   for (const adj of STYLE_ADJECTIVES) {
     assert.ok(!detail.includes(adj), `defense.detail 含形容詞「${adj}」：${detail}`);
@@ -101,18 +98,15 @@ test("約束3：守備效率 semantics=numbers_only 不掛任何徽章", () => {
 
 test("約束3：current_season_only 徽章文案＝「本季」", () => {
   assert.equal(SEMANTICS_BADGE.current_season_only, "本季");
-  assert.ok(TEAM_STYLE_COPY.starter_ip.note.includes("跨季不延續"));
-  assert.ok(TEAM_STYLE_COPY.pitch_k.note.includes("跨季不延續"));
+  // 逐軸註記收成標題旁圖標的一句（#498）
+  assert.ok(TEAM_STYLE_SECTION.infoNotes.some((s) => s.includes("只代表當季")));
 });
 
 test("約束3：唯一可標「具跨季延續性」的是 cross_season_stable（選球紀律）", () => {
   assert.equal(SEMANTICS_BADGE.cross_season_stable, "具跨季延續性");
-  // 「跨季延續性」正面宣稱不得出現在其他軸的文案（speed 的「跨季延續偏弱」是弱化語意，允許）
-  for (const key of AXIS_KEYS.filter((k) => k !== "discipline")) {
-    const c = TEAM_STYLE_COPY[key];
-    for (const text of [c.desc, c.note]) {
-      assert.ok(!text.includes("具跨季延續"), `${key} 不得宣稱跨季延續性：${text}`);
-    }
+  // 「跨季延續性」正面宣稱不得出現在徽章以外的文案
+  for (const { source, text } of allCopyStrings().filter((c) => c.source !== "badge")) {
+    assert.ok(!text.includes("具跨季延續"), `${source} 不得宣稱跨季延續性：${text}`);
   }
 });
 
@@ -137,7 +131,7 @@ test("約束2：教練相關文案不暗示時期風格", () => {
       assert.ok(!text.includes(banned), `${source} 含時期風格暗示「${banned}」：${text}`);
     }
   }
-  assert.ok(TEAM_STYLE_SECTION.managerFootnote.includes("僅作時間標記"));
+  assert.ok(TEAM_STYLE_SECTION.infoNotes.some((s) => s.includes("總教練名只標示時間")));
 });
 
 test("教練標記格式＝閉區間「名 起–迄」；單季不重複年份", () => {
@@ -211,9 +205,7 @@ test("歷史圖：六個單成分軸有 formatRaw；discipline 複合軸無（�
   assert.equal(TEAM_STYLE_COPY.power.formatRaw?.(0.086), ".086");
 });
 
-test("歷史圖文案：raw 模式標明聯盟平均參照；z 退回模式說明複合軸", () => {
-  assert.ok(TEAM_STYLE_SECTION.historyCaption.includes("聯盟平均"));
-  assert.ok(TEAM_STYLE_SECTION.historyCaptionZ.includes("複合軸"));
+test("歷史圖文案：圖例標明聯盟平均參照", () => {
   assert.equal(TEAM_STYLE_SECTION.legendLeague, "聯盟平均");
 });
 

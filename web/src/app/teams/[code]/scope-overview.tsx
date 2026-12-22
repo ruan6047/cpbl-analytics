@@ -1,4 +1,4 @@
-import { StatTile } from "@/components/ui";
+import { InfoDot, StatTile } from "@/components/ui";
 import type { TeamSplitScope } from "@/lib/api";
 
 // 純格式化（與 parts.tsx f2/f3 一致；避免把 server 模組圖拉進 client bundle）。
@@ -14,7 +14,7 @@ type MetricKey = "ops" | "era" | "whip" | "rs_pg" | "ra_pg" | "run_diff";
  *
  * half 由父層 HierarchicalTabs 的 activeItem 傳入（不自帶切換器）；此元件只渲染所選 half scope。
  * 三範圍走同一 gamelog+games 聚合路徑（/api/v1/season/team-split，禁混用 team_current）；rankOf
- * 依所選範圍在**同範圍** 6 隊內比、不跨範圍。半季小樣本照常顯示並標場數／「樣本偏小」。DER 無半季
+ * 依所選範圍在**同範圍** 6 隊內比、不跨範圍。半季小樣本照常顯示場數，旁邊加驚嘆號。DER 無半季
  * 粒度且非口徑四指標，切半季固定全年值並去名次、標「· 全年」以免誤導。
  */
 // derUnavailable（#441）：DER 來源暫時無法取得，與「該年沒有 DER」（—）區分。
@@ -45,9 +45,9 @@ export function TeamScopeOverview({ teamCode, scope, teamN, der, half, derUnavai
   return (
     <section className="space-y-3">
       {/* 樣本量標示：小樣本半季照常顯示但標記，避免誤導（需求方定案）。 */}
-      <div className="text-[11px] tabular-nums text-muted">
-        {g > 0 ? `${g} 場` : "尚無完成場"}
-        {smallSample && <span className="ml-1 text-faint">· 樣本偏小</span>}
+      <div className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
+        <span>{g > 0 ? `${g} 場` : "尚無完成場"}</span>
+        {smallSample && <InfoDot kind="limited" label="攻守概覽說明" content={`這半季只打了 ${g} 場，數字起伏大。`} />}
       </div>
       <div className="grid gap-x-6 gap-y-3 lg:grid-cols-2">
         <div>

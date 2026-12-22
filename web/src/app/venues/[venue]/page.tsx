@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DataTable, type Column } from "@/components/table";
-import { Card, EmptyState, Eyebrow, PlayerLink, SourceUnavailable, StatGrid } from "@/components/ui";
+import { Card, EmptyState, Eyebrow, InfoDot, PlayerLink, SourceUnavailable, StatGrid, dotNotes } from "@/components/ui";
 import {
   FACTOR_STATS,
   api,
@@ -85,7 +85,7 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted">
           <span>{spec?.city}</span>
           {factors && (
-            <span>· 資料涵蓋 {factors.from_year}–{factors.to_year}，共 {factors.pooled.games} 場一軍例行賽</span>
+            <span>· 資料 {factors.from_year}–{factors.to_year}，共 {factors.pooled.games} 場一軍例行賽</span>
           )}
           {!factors && spec?.first_year != null && (
             <span>· CPBL 一軍使用 {spec.first_year}–{spec.last_year}</span>
@@ -150,11 +150,7 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
 
       {notFoundResult(factorsR) && notFoundResult(statsR) && spec && (
         <Card>
-          <p className="text-sm font-medium text-ink">歷史 CPBL 場地</p>
-          <p className="mt-1 text-sm text-muted">
-            逐場分析資料目前自 {VENUE_DATA_FROM} 年起；此場地沒有可用的 Park Factor 與打擊環境資料。
-            本頁僅呈現官方規格與 CPBL 一軍使用紀錄，未據此推論場地目前是否營運。
-          </p>
+          <p className="text-sm text-muted">這座球場沒有 {VENUE_DATA_FROM} 年後的比賽，只列規格與使用紀錄。</p>
         </Card>
       )}
 
@@ -171,17 +167,16 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
       {/* 打擊環境：球場逐年 vs 聯盟同年 */}
       {stats && stats.seasons.length > 0 && (
         <section>
-          <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">逐年打擊數據（小字＝與聯盟同年差）</h2>
-          <p className="mb-3 text-sm text-muted">
-            此球場所有出賽選手的合計，非球隊成績；差值僅為對照，未控制出賽球隊組成（控制後的結果見上方 Park Factor）。
-          </p>
+          <div className="mb-3 flex items-center gap-2">
+            <h2 className="text-lg font-bold tracking-[0.04em]">逐年打擊數據（小字＝與聯盟同年差）</h2>
+            <InfoDot label="逐年打擊數據說明" content={["所有球員在這裡的合計，沒有排除球隊強弱的影響。", "GO/AO 越高，滾地球越多。"]} />
+          </div>
           <DataTable
             columns={envColumns(league)}
             rows={stats.seasons}
             rowKey={(r) => r.year}
             dense
           />
-          <p className="mt-2 text-[11px] text-faint">{stats.note}</p>
         </section>
       )}
       {(failed(statsR) || notFoundResult(statsR)) && (
@@ -196,15 +191,10 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
       {/* 選手極端表現（生涯口徑，含 2018 以前）。任一端暫時無法取得時區塊照出，失敗那一端就地標示。*/}
       {(showBat || showPit || playersFailed || playersMissing) && (
         <section>
-          <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">在此球場與自身生涯基準差距最大的選手</h2>
-          <p className="mb-2 text-sm text-muted">
-            差距＝該球場成績減去自身生涯成績，屬<span className="font-semibold text-ink">描述性統計</span>，
-            不代表選手適應或不適應此球場——樣本仍小，且未控制對戰投手、年份與傷勢。請一併看樣本欄（PA／IP）。
-          </p>
-          <p className="mb-3 text-[11px] text-faint">
-            全頁色規則：<span className="font-medium text-down">紅＝高於基準</span>、
-            <span className="font-medium text-up">藍＝低於基準</span>（僅表方向，不含好壞；投手 ERA 越低越好，故藍色為佳）。
-          </p>
+          <div className="mb-3 flex items-center gap-2">
+            <h2 className="text-lg font-bold tracking-[0.04em]">在此球場與自身生涯基準差距最大的選手</h2>
+            <InfoDot label="選手差距說明" content={["和自己生涯成績的差距。樣本還少，不代表適不適應這裡。", "紅色比生涯高，藍色比生涯低；投手防禦率是藍色較好。"]} />
+          </div>
           <div className="grid gap-4 lg:grid-cols-2">
             {bat && batSplit && showBat && (
               <Card>
@@ -249,7 +239,6 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
               </Card>
             )}
           </div>
-          <p className="mt-2 text-[11px] text-faint">{bat?.note ?? pit?.note}</p>
         </section>
       )}
     </div>
@@ -261,7 +250,7 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
 function ParkFactors({ factors }: { factors: VenueFactorsResponse }) {
   const p = factors.pooled;
   // 首屏只講 2 句：得分與全壘打。其餘留給長條與逐季表，不堆砌斷言。
-  const headline = (["r", "hr"] as const).map((s) => pfPhrase(s, p.factors[s].pf, p.games, p.low_sample));
+  const headline = (["r", "hr"] as const).map((s) => pfPhrase(s, p.factors[s].pf, p.games));
 
   const seasonCols: Column<VenueFactorsResponse["seasons"][number]>[] = [
     { header: "年", cell: (r) => r.year, align: "left", nowrap: true, sticky: true },
@@ -291,12 +280,13 @@ function ParkFactors({ factors }: { factors: VenueFactorsResponse }) {
 
   return (
     <section>
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">Park Factor（主客對照法）</h2>
-      <p className="mb-3 text-sm text-muted">
-        {factors.method_note}
-        <br />
-        <span className="text-faint">{factors.data_floor_note}</span>
-      </p>
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-lg font-bold tracking-[0.04em]">Park Factor（主客對照法）</h2>
+        <InfoDot label="Park Factor 說明" {...dotNotes(
+          [`大於 1 表示這裡比其他球場容易發生。拿同一批球隊在別的球場的成績來比，只算 ${VENUE_DATA_FROM} 年起。`],
+          [p.low_sample && `只有 ${p.games} 場，數字起伏大。`],
+        )} />
+      </div>
 
       <Card className="mb-4">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -320,14 +310,9 @@ function ParkFactors({ factors }: { factors: VenueFactorsResponse }) {
         {FACTOR_STATS.map((s) => (
           <PfBar key={s} stat={s} f={p.factors[s]} lowSample={p.low_sample} />
         ))}
-        {p.excluded_team_games > 0 && (
-          <p className="mt-2 text-[11px] text-faint">
-            另有 {p.excluded_team_games} 個「隊-場」因該隊該季沒有其他球場的場次可當基準而排除於估計外。
-          </p>
-        )}
       </Card>
 
-      <h3 className="mb-2 text-sm font-bold text-ink">逐季（PF &gt; 1＝放大該事件）</h3>
+      <h3 className="mb-2 text-sm font-bold text-ink">逐季（大於 1＝較容易發生）</h3>
       <DataTable columns={seasonCols} rows={factors.seasons} rowKey={(r) => r.year} dense />
     </section>
   );

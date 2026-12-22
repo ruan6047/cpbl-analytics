@@ -29,10 +29,10 @@ export const FACTOR_HINT: Record<FactorStat, string> = {
 const NEUTRAL = 0.03;
 
 /** 誠實文案：不寫「這球場不容易全壘打」，只描述相對基準的偏離幅度並附場數。
- *  低樣本時把保留直接寫進句子——徽章在旁邊不夠，斷言句本身必須自帶警語。 */
-export function pfPhrase(stat: FactorStat, pf: number | null, games: number, lowSample = false): string {
-  if (pf == null) return `${FACTOR_LABEL[stat]}無法估計（同隊無其他球場場次可當基準）`;
-  const tail = lowSample ? `（${games} 場，樣本少、波動大）` : `（${games} 場）`;
+ *  低樣本的警語在 Park Factor 標題旁的驚嘆號（#498 裁定取代「句子必須自帶警語」）；場數留在句子裡。 */
+export function pfPhrase(stat: FactorStat, pf: number | null, games: number): string {
+  if (pf == null) return `${FACTOR_LABEL[stat]}無法估計`;
+  const tail = `（${games} 場）`;
   const d = pf - 1;
   if (Math.abs(d) < NEUTRAL) return `${FACTOR_LABEL[stat]}與同隊他場基準持平${tail}`;
   return `${FACTOR_LABEL[stat]}產出${d > 0 ? "高" : "低"}於同隊他場基準 ${Math.round(Math.abs(d) * 100)}%${tail}`;
@@ -75,10 +75,9 @@ export function PfBar({ stat, f, lowSample }: {
   );
 }
 
-/** 低樣本旗標（契約要求可見）。#218 樣本限制用外框淡字章（.pm-st--sample）。 */
+/** 低樣本短標（契約要求可見；原因在標題旁的驚嘆號）。#218 樣本限制用外框淡字章（.pm-st--sample）。 */
 export const LowSample = ({ className = "" }: { className?: string }) => (
   <span
-    title="樣本不足（單季 <30 場、合併 <60 場的估計基礎），數值波動大"
     className={`pm-st pm-st--sample pm-st--sm ${className}`}
   >
     樣本少
