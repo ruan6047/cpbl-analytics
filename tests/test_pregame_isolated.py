@@ -94,30 +94,30 @@ def _schedule(c, sno, day, *, away=AWAY, home=HOME, at="18:35:00", result="", st
                "VisitingPitcherAcnt": starters[0], "HomePitcherAcnt": starters[1]}
     c.execute("INSERT INTO cpbl.game_schedule_status_revisions (year, kind_code, game_sno, raw_present_status, "
               "raw_game_result, raw_game_date, payload_hash, raw_payload, fetched_at, last_seen_at) "
-              "VALUES (2026,'A',%s,%s,%s,%s,%s,%s,%s,%s)",
-              (sno, present, result, day, f"h{sno}{day}{at}{result}{starters}{play_ball}{home}{tag}", json.dumps(payload), seen, seen))
+              "VALUES (%s,'A',%s,%s,%s,%s,%s,%s,%s,%s)",
+              (day.year, sno, present, result, day, f"h{sno}{day}{at}{result}{starters}{play_ball}{home}{tag}", json.dumps(payload), seen, seen))
 
 
 def _game(c, sno, day, *, away=AWAY, home=HOME, score=(0, 0), delay=None, orig=None, kind="A"):
     c.execute("INSERT INTO cpbl.games (year, kind_code, game_season_code, game_sno, game_date, away_team_code, "
               "away_team_name, home_team_code, home_team_name, away_score, home_score, delay_kind, orig_date) "
-              "VALUES (2026,%s,'2',%s,%s,%s,'客隊',%s,'主隊',%s,%s,%s,%s)",
-              (kind, sno, day, away, home, *score, delay, orig))
+              "VALUES (%s,%s,'2',%s,%s,%s,'客隊',%s,'主隊',%s,%s,%s,%s)",
+              (day.year, kind, sno, day, away, home, *score, delay, orig))
 
 
-def _box(c, sno, *, hits=1, relief_pitches=12, roles=None):
+def _box(c, sno, *, hits=1, relief_pitches=12, roles=None, year=2026):
     for vht, team in (("1", AWAY), ("2", HOME)):
         for i, pid in enumerate(HIT[team]):
             role = (roles or {}).get(pid, "先發" if i < 9 else "代打")
             c.execute("INSERT INTO cpbl.batting_gamelog (year, kind_code, game_sno, hitter_acnt, hitter_name, "
                       "visiting_home_type, role_type, plate_appearances, at_bats, hits, singles, total_bases, home_runs, "
-                      "bb, hbp, sac_fly) VALUES (2026,'A',%s,%s,%s,%s,%s,4,4,%s,%s,%s,0,0,0,0)",
-                      (sno, pid, f"打者{pid[0]}-{i}", vht, role, hits, hits, hits))
+                      "bb, hbp, sac_fly) VALUES (%s,'A',%s,%s,%s,%s,%s,4,4,%s,%s,%s,0,0,0,0)",
+                      (year, sno, pid, f"打者{pid[0]}-{i}", vht, role, hits, hits, hits))
         for pid, role, n in ((PIT[team][0], "先發", 90), (RELIEF[team], "最後一任", relief_pitches)):
             c.execute("INSERT INTO cpbl.pitching_gamelog (year, kind_code, game_sno, pitcher_acnt, pitcher_name, "
                       "visiting_home_type, role_type, pitch_cnt, inning_pitched_cnt, inning_pitched_div3, earned_runs, "
-                      "relief_point) VALUES (2026,'A',%s,%s,%s,%s,%s,%s,1,1,0,%s)",
-                      (sno, pid, f"投手{pid[0]}{pid[-1]}", vht, role, n, int(role != "先發")))
+                      "relief_point) VALUES (%s,'A',%s,%s,%s,%s,%s,%s,1,1,0,%s)",
+                      (year, sno, pid, f"投手{pid[0]}{pid[-1]}", vht, role, n, int(role != "先發")))
 
 
 def _seed(c):
@@ -559,3 +559,90 @@ def _build(c, bid):
     c.execute(sql.SQL("INSERT INTO cpbl.game_recap_builds ({}) VALUES ({})").format(
         sql.SQL(",").join(map(sql.Identifier, values)), sql.SQL(",").join(sql.Placeholder() * len(values))),
         list(values.values()))
+
+
+# —— 跨球季（#490：本季由首場日決定，不是今天的年份）——————————————————————————
+
+
+OPENER = date(2027, 3, 27)
+
+
+def _run_2027(day):
+    """day 中午跑一次，只回 2027 的那幾場。"""
+    from cpbl.api import matchups
+
+    matchups._universe_cache.clear()
+    now = datetime(day.year, day.month, day.day, 12, 5, tzinfo=TPE)
+    code, out = run_publish(rehearsal=Rehearsal(now), env={}, live_started=lambda _t: False,
+                            fetch_probabilities=lambda: {(2026, 1): {"home_win_probability": 0.1},
+                                                         (2027, 1): {"home_win_probability": 0.6}})
+    assert code == 0, out
+    return {g["game_sno"]: g for g in out["games"]}
+
+
+def _saved_2027(sno):
+    with db.conn() as c:
+        return c.execute("SELECT payload FROM cpbl.pregame_snapshots WHERE year = 2027 AND game_sno = %s "
+                         "ORDER BY version DESC LIMIT 1", (sno,)).fetchone()[0]
+
+
+def test_opening_day_does_not_borrow_last_season(pg):
+    """2027 開幕戰與 2026 場號相同：戰績、近況、牛棚都從零開始，⛔ 不混進去年同場號或去年的成績。"""
+    with db.conn() as c:
+        _game(c, 1, OPENER)
+        _schedule(c, 1, OPENER, starters=(PIT[AWAY][0], PIT[HOME][0]), seen=datetime(2027, 3, 27, 10, tzinfo=TPE))
+    assert _run_2027(OPENER)[1]["action"] == "published"
+    p = _saved_2027(1)
+    assert p["game"]["year"] == 2027 and p["data_through"] is None and p["gaps"] == []
+    for team in p["teams"]:
+        assert team["record"] is None and team["bullpen"] == []
+        assert team["form"] == {"items": [], "early_season": True}
+    assert [m["items"] for m in p["matchups"]] == [[], []]
+    assert p["win_probability"]["home_win_probability"] == 0.6
+
+
+def test_early_2027_uses_only_2027_games(pg, monkeypatch):
+    from cpbl.completion import completed_games_sql_with_evidence
+    from cpbl.models import as_of
+
+    # 戰績用資料庫今天當完成界線；真實日期還沒到 2027 開季，這裡把界線移到比賽日。
+    monkeypatch.setattr(as_of, "_DONE", completed_games_sql_with_evidence("g", "DATE '2027-03-28'"))
+    with db.conn() as c:
+        _game(c, 1, OPENER, score=(1, 4))
+        _schedule(c, 1, OPENER, result="0")
+        _box(c, 1, relief_pitches=21, year=2027)
+        _game(c, 2, OPENER + timedelta(days=1))
+        _schedule(c, 2, OPENER + timedelta(days=1), starters=(PIT[AWAY][0], PIT[HOME][0]),
+                  seen=datetime(2027, 3, 28, 10, tzinfo=TPE))
+    assert _run_2027(OPENER + timedelta(days=1))[2]["action"] == "published"
+    p = _saved_2027(2)
+    home = next(t for t in p["teams"] if t["side"] == "home")
+    assert (home["record"]["w"], home["record"]["l"]) == (1, 0)
+    assert p["data_through"] == "2027-03-27"
+    assert [(b["saves"], b["holds"]) for b in home["bullpen"]] == [(0, 1)]  # 2026 同場號的救援旗標不算進來
+    assert [d["pitches"] for d in home["bullpen"][0]["load"]["days"] if d["offset"] == 1] == [21]
+    assert any(m["items"] for m in p["matchups"])  # 生涯對戰跨季沿用
+
+
+def test_publishing_and_reading_around_the_season_switch(pg, visible, monkeypatch):
+    """開幕前一天「本季」仍是 2026：發布只看場次自己的球季；不帶 season 的讀取與單場頁其他端點一起在 00:00 切換。"""
+    from cpbl.api import season
+    from cpbl.api.main import app
+
+    eve = OPENER - timedelta(days=1)
+    with db.conn() as c:
+        _game(c, 1, OPENER)
+        _schedule(c, 1, OPENER, seen=datetime(2027, 3, 26, 10, tzinfo=TPE))
+    monkeypatch.setattr(season, "_today", lambda: eve)
+    with db.conn() as c:
+        assert season.refresh(lambda q: c.execute(q).fetchone()[0])
+    client = TestClient(app)
+    assert season.current_season() == 2026
+    assert _run_2027(eve)[1]["action"] in {"published", "too_early"}
+    assert client.get("/api/v1/games/1/pregame").json()["season"] == 2026
+    monkeypatch.setattr(season, "_today", lambda: OPENER)
+    assert _run_2027(OPENER)[1]["action"] in {"published", "unchanged"}
+    body = client.get("/api/v1/games/1/pregame").json()
+    assert body["season"] == 2027 and body["current"]["target_game_date"] == "2027-03-27"
+    assert client.get("/api/v1/games/1/live").json()["game"]["year"] == 2027
+    assert client.get("/api/v1/games/1/pregame", params={"season": 2026}).json()["current"] is None
