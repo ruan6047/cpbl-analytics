@@ -4,19 +4,27 @@
 // SplitsSection 的 scope 由球員頁全域導覽控制；本區只保留生涯賽事類型篩選。
 import { useEffect, useRef, useState } from "react";
 import { type StatRow, detail } from "@/lib/client";
-import { EmptyState, TableSkeleton } from "@/components/ui";
+import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui";
 import { type Role, SPLIT_CATS, splitCat } from "./lib";
 import { CareerTable, SplitsTable } from "./parts";
 import type { PlayerScope } from "./layers";
+import { type SeasonAnswer, createSeasonLoader } from "@/lib/season-answer";
 
-export function SplitsSection({ id, role, seasonKind, scope }: {
+/** 生涯分項固定是 9999 那一列，不看本季。 */
+const CAREER: SeasonAnswer = { year: 9999 };
+
+export function SplitsSection({ id, role, seasonKind, scope, answer }: {
   id: string;
   role: Role;
   seasonKind: "A" | "D";
   scope: PlayerScope;
+  /** 這次操作確認到的本季（season-answer.ts）；undefined＝還在確認。 */
+  answer: SeasonAnswer | undefined;
 }) {
   const [kinds, setKinds] = useState<string[]>(["A"]);
   const [splits, setSplits] = useState<StatRow[] | null>(null);
+  const target = scope === "career" ? CAREER : answer;
+  const loader = useRef(createSeasonLoader());
   // 重抓（切 role／scope／鏡頭）時本區會退回骨架，高度大幅縮水會改變文件高度、
   // 讓瀏覽器把捲動位置往回夾（REVIEW-005 P1）。記住上次實際高度，載入中沿用為下限。
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -26,16 +34,16 @@ export function SplitsSection({ id, role, seasonKind, scope }: {
   }, [splits]);
 
   useEffect(() => {
-    const year = scope === "season" ? 2026 : 9999;
     // 本季分項依一/二軍鏡頭(seasonKind)；生涯分項用 kind 頁籤(A/C/E)
     const k = scope === "season" ? seasonKind : (kinds.length ? kinds.join(",") : "A");
-    let cancelled = false;
+    const next = loader.current("splits", `${id}-${role}-${scope}-${k}`, target);
+    if (!next) return;
     setSplits(null);
-    detail.splits(id, role, year, k)
-      .then((d) => { if (!cancelled) setSplits(d.items); })
-      .catch(() => { if (!cancelled) setSplits([]); });
-    return () => { cancelled = true; };
-  }, [id, role, scope, kinds, seasonKind]);
+    if (next === "clear" || target?.year == null) return; // 還在確認或查不到：不猜年份、不送請求
+    detail.splits(id, role, target.year, k)
+      .then((d) => { if (next.live()) setSplits(d.items); })
+      .catch(() => { if (next.live()) setSplits([]); });
+  }, [id, role, scope, target, kinds, seasonKind]);
 
   return (
     <section className="mb-6">
@@ -56,7 +64,8 @@ export function SplitsSection({ id, role, seasonKind, scope }: {
         )}
       </div>
       <div ref={bodyRef} style={!splits && lastHeight.current ? { minHeight: lastHeight.current } : undefined}>
-      {!splits ? <TableSkeleton rows={4} cols={role === "batting" ? 10 : 9} />
+      {target?.year === null ? <ErrorState>分項資料載入失敗，請稍後重新整理。</ErrorState>
+        : !splits ? <TableSkeleton rows={4} cols={role === "batting" ? 10 : 9} />
         : splits.length === 0 ? (
           <EmptyState>
             {scope === "season" ? "本季此範圍無分項資料（未出賽或該層級無樣本）。" : "生涯此範圍無分項資料。"}
