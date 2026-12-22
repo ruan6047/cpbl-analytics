@@ -11,6 +11,7 @@ export type TooltipProps = {
   suppressUnderline?: boolean; // suppress default dotted underline styles
   interactive?: boolean; // whether popover content is interactive
   decorative?: boolean; // trigger is purely decorative: don't steal focus / don't re-announce
+  describe?: boolean; // 內容常駐成觸發元素的描述：螢幕閱讀器聚焦就讀得到，不必等提示打開（InfoDot，#498）
 };
 
 /**
@@ -40,6 +41,16 @@ export function shouldCloseOnTouch(openAtTouchStart: boolean | null, visibleNow:
 }
 
 /**
+ * 這次 click 是否由鍵盤（Enter／Space）觸發：瀏覽器對鍵盤 click 給 `detail === 0`，且前面沒有 pointer 記錄。
+ *
+ * 聚焦時提示已自動打開，Esc 收起後按 Enter／Space 要能再打開（#498）；只負責打開，收起仍由 Esc／移開焦點處理，
+ * 避免本身有動作的按鈕或連結被按下時提示跟著閃一下。
+ */
+export function isKeyboardActivation(recorded: string | null, clickDetail: number): boolean {
+  return recorded == null && clickDetail === 0;
+}
+
+/**
  * 提示要 portal 到哪裡（#467 Q1）：觸發元素在開啟中的 `<dialog>` 內 ⇒ 該 dialog；否則 body。
  *
  * `showModal()` 開的 dialog 在 top layer、其外的內容 inert：portal 到 body 的提示會被畫在 dialog 底下而且點不到。
@@ -58,6 +69,7 @@ export function Tooltip({
   suppressUnderline = false,
   interactive = false,
   decorative = false,
+  describe = false,
 }: TooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
@@ -244,6 +256,8 @@ export function Tooltip({
       } else {
         showTooltip();
       }
+    } else if (isKeyboardActivation(recorded, nativeEvent.detail) && (!isVisible || isExiting)) {
+      showTooltip();
     }
   };
 
@@ -337,7 +351,8 @@ export function Tooltip({
   // true）時，反而被這個 `undefined` 蓋掉——呼叫端等於白寫了 aria-label。
   const triggerProps: Record<string, unknown> = {
     ref: triggerRef,
-    "aria-describedby": isVisible && !decorative ? id : undefined,
+    // describe：描述常駐，指到下方看不到的同一段內容；不再疊加提示的 id，免得同樣的話讀兩次。
+    "aria-describedby": describe ? `${id}-desc` : isVisible && !decorative ? id : undefined,
     "aria-hidden": decorative ? true : undefined,
     // Decorative triggers must not enter the tab order nor re-announce content.
     tabIndex: decorative ? child.props.tabIndex : (child.props.tabIndex ?? 0),
@@ -361,6 +376,8 @@ export function Tooltip({
   return (
     <>
       {trigger}
+      {/* 用 hidden 而不是 sr-only：不讓整段說明混進標題文字，也不會在逐行朗讀時多讀一次 */}
+      {describe && <span hidden id={`${id}-desc`}>{content}</span>}
       {isMounted &&
         isVisible &&
         createPortal(

@@ -3,6 +3,7 @@ import test from "node:test";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { visibleMarkup } from "../../../test/markup.ts";
 import { Tooltip } from "@/components/tooltip.tsx";
 import { WatchSection } from "./watch-section.tsx";
 import { streakOf, streakText } from "./watch-load.ts";
@@ -16,11 +17,11 @@ import type { Load, LoadLevel, PlayoffsWatch, RecentAppearance, WatchPitcher, Wa
 // （6191101762，PLAN-r2 §16 的 E14／E16／E19／E20／E22／E24／E25）改為「兩層都不出現」並註明項次。
 
 function text(node: ReactNode): string {
-  return renderToStaticMarkup(<>{node}</>).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"')
+  return visibleMarkup(renderToStaticMarkup(<>{node}</>)).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 }
 
-/** 平常畫面：SSR 不渲染 `Tooltip` 內容（掛載後、互動時才 portal 出來），所以這就是「沒互動時看得到的字」。 */
+/** 平常畫面：SSR 不渲染 `Tooltip` 內容，`visibleMarkup` 再去掉 `InfoDot` 只給螢幕閱讀器的描述，剩下就是「沒互動時看得到的字」。 */
 const visible = (data: PlayoffsWatch | null) => text(<WatchSection data={data} />);
 
 /** 展開元件樹（本區元件都無 hook，可直接呼叫），收集每個 `Tooltip` 的觸發元素與提示內容。 */

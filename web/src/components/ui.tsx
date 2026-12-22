@@ -221,36 +221,62 @@ export function RecordCard(props: RecordCardRowProps | RecordCardStackProps) {
   );
 }
 
-// 密排行內用的資訊小圓點觸發鈕（"i"）：包一層 `Tooltip`，用於卡片明細行內聯
-// 「還有更多但不想佔常駐版位」的場景（原始案例：focus-section.tsx 熱區卡的
-// 次要數據；UX-TEAM-HOTZONE1 追加案例：records-section.tsx 隊史刷新卡的原
-// 紀錄段落）。第二個呼叫點出現後從各自檔案內的區域函式抽成這裡的共用元件，
-// 避免同一段「觸控熱區補到 24px 但不放大視覺圖示」的 CSS 手法各自維護一份、
-// 日後不同步走鐘。
+// 說明圖標（#498，規則見 UI_UX_SYSTEM §3.6）：全站說明文字的唯一出口。
+// - `kind="info"`＝圓圈 i：不看會讀錯數字的一般說明。
+// - `kind="limited"`＝實心方塊驚嘆號：數據不足或改用退一階資料。可及名稱自動補「，數據有限」。
+// 一個區塊最多一個，放標題旁；多則說明用陣列合在同一個提示（空值略過，全空就不出現）。
 //
-// 視覺 14px 圖示（`h-3.5 w-3.5`）、字級 `text-[10px]`（UI_UX_SYSTEM §2.3：
-// sub-9px 低於可讀下限，10px 對應既有 `micro` 角色）；`relative`＋`::before`
-// 負 inset（-5px，14+5+5=24）撐出 WCAG 2.5.8 的 24×24 熱區——**不用**
-// `ContextSwitcher` 的 `min-h-11` 真實撐大（那招適合獨立工具列，這裡是密排
-// 行內元素，真的撐到 44px 會把整條明細行/標題列一起拉高）。`aria-label`
-// 必須由呼叫端帶對象具體敘述（如「三振 原紀錄保持人」），不得省略——省略會
-// 退回 `Tooltip` 對「非空文字內容」的預設判定，把字面「i」讀成可及名稱
-// （UX-TEAM-HOTZONE1 修過的真實 bug，見 `tooltip.tsx` cloneElement 註解）。
-export function InfoDot({ label, content, hiddenBelowMd }: {
-  label: string; content: ReactNode;
+// 看得到的是 16px；可點範圍由 `::before` 撐開、不影響排版：滑鼠 24px（WCAG 2.5.8），
+// 觸控裝置 44px。同一行有多個圖標或緊貼其他可點元素時用 `dense`，觸控也維持 24px，免得互相蓋住。
+// `label` 必須寫出對象（如「逐球追蹤說明」），不得省略。
+// 內容由 `Tooltip` 的 `describe` 常駐成描述，螢幕閱讀器聚焦就讀得到。
+const DOT_ICON = {
+  info: (
+    <>
+      <circle cx="8" cy="8" r="7.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="7.9" cy="4.7" r=".97" fill="currentColor" />
+      <path d="M6.5 7.3h1.6v4M6.2 11.4h3.7" fill="none" stroke="currentColor" strokeWidth="1.35" />
+    </>
+  ),
+  limited: (
+    <>
+      <rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="currentColor" />
+      <path d="M8 3.9v4.7" fill="none" stroke="var(--color-surface)" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="8" cy="11.9" r="1.2" fill="var(--color-surface)" />
+    </>
+  ),
+};
+
+export function InfoDot({ label, content, kind = "info", dense = false, hiddenBelowMd }: {
+  label: string;
+  /** 一段內容，或多則說明（每則一段；空值略過）。 */
+  content: ReactNode | readonly ReactNode[];
+  kind?: "info" | "limited";
+  dense?: boolean;
   /** 熱區卡的原始用法：<768px 次要數據常駐顯示（單欄有空間），≥768px 才換成
    * 這顆觸發鈕，兩者互斥（見 focus-section.tsx CardDetail）。預設一律顯示。 */
   hiddenBelowMd?: boolean;
 }) {
-  const display = hiddenBelowMd ? "hidden md:grid" : "inline-grid";
+  const lines = (Array.isArray(content) ? content : [content]).filter((l) => l != null && l !== false && l !== "");
+  if (!lines.length) return null;
+  const body = lines.map((l, i) => <span key={i} className={`block text-pretty ${i ? "mt-1" : ""}`}>{l}</span>);
+  const display = hiddenBelowMd ? "hidden md:inline-grid" : "inline-grid";
   return (
-    <Tooltip content={content} suppressUnderline interactive>
-      <button type="button" aria-label={label}
-        className={`relative ${display} h-3.5 w-3.5 shrink-0 touch-manipulation place-items-center rounded-full border border-line text-[10px] font-semibold leading-none text-muted before:absolute before:-inset-[5px] before:content-[''] hover:text-ink`}>
-        i
+    <Tooltip content={body} suppressUnderline interactive describe>
+      <button type="button" data-kind={kind} aria-label={kind === "limited" ? `${label}，數據有限` : label}
+        className={`relative ${display} h-4 w-4 shrink-0 cursor-help touch-manipulation place-items-center rounded-[4px] text-muted before:absolute before:-inset-1 before:content-[''] ${dense ? "" : "pointer-coarse:before:-inset-3.5"} hover:text-ink focus-visible:text-ink`}>
+        <svg viewBox="0 0 16 16" className="block h-4 w-4" aria-hidden="true">{DOT_ICON[kind]}</svg>
       </button>
     </Tooltip>
   );
+}
+
+/** 同一顆圖標「平常說明＋數據有限的原因」的合併：有任何一條原因成立就換成驚嘆號、原因排前面。 */
+export function dotNotes(info: readonly (string | null | false | undefined)[], limits: readonly (string | null | false | undefined)[]):
+  { kind: "info" | "limited"; content: string[] } {
+  const keep = (xs: readonly (string | null | false | undefined)[]) => xs.filter((x): x is string => !!x);
+  const reasons = keep(limits);
+  return { kind: reasons.length ? "limited" : "info", content: [...reasons, ...keep(info)] };
 }
 
 // RecordCard 清單的共用網格斷點：橫向排列縮短整頁捲動（需求方 2026-07-28 明訂
