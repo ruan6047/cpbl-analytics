@@ -14,6 +14,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Any
+from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 from cpbl.models.matchup_insights import CREDIBILITY_GATE, WOBA_VERSION, InsightCandidate
@@ -28,7 +29,7 @@ CANDIDATE_TEAM_GAMES = 5
 FORM_GAMES = 10
 FORM_MIN_PA = 25
 SEASON_MIN_PA = 100
-FORM_OPS_GAP = 0.250
+FORM_OPS_GAP = 0.250  # 二進位可精確表示，與 Fraction 比較沒有誤差
 FORM_LIMIT = 3
 
 BULLPEN_DAYS = 7
@@ -65,11 +66,11 @@ def _total(rows: Sequence[Mapping[str, Any]], key: str) -> int:
 
 
 def batting_line(rows: Iterable[Mapping[str, Any]]) -> dict:
-    """加總逐場打擊列 → 打席、打數、安打、全壘打與 OPS（分母為 0 ⇒ None）。"""
+    """加總逐場打擊列 → 打席、打數、安打、全壘打與 OPS（整數計數組成的精確分數；分母為 0 ⇒ None）。"""
     rows = list(rows)
     ab, h, bb, hbp, sf = (_total(rows, k) for k in ("at_bats", "hits", "bb", "hbp", "sac_fly"))
     reach = ab + bb + hbp + sf
-    ops = (h + bb + hbp) / reach + _total(rows, "total_bases") / ab if ab and reach else None
+    ops = Fraction(h + bb + hbp, reach) + Fraction(_total(rows, "total_bases"), ab) if ab and reach else None
     return {"games": len(rows), "pa": _total(rows, "plate_appearances"), "ab": ab, "h": h,
             "hr": _total(rows, "home_runs"), "ops": ops}
 
@@ -80,7 +81,7 @@ def form_items(rows_by_hitter: Mapping[str, Sequence[Mapping[str, Any]]],
 
     ``early_season``＝這隊沒有任何候選打者達到本季最低打席；畫面只在沒有人列出時才用它補一句說明。
     """
-    found: list[tuple[float, dict]] = []
+    found: list[tuple[Fraction, dict]] = []
     enough = False
     for pid, all_rows in rows_by_hitter.items():
         rows = [r for r in all_rows if (r.get("plate_appearances") or 0) > 0]
@@ -91,12 +92,12 @@ def form_items(rows_by_hitter: Mapping[str, Sequence[Mapping[str, Any]]],
         if recent["pa"] < FORM_MIN_PA or season["ops"] is None or recent["ops"] is None:
             continue
         gap = recent["ops"] - season["ops"]
-        if round(abs(gap), 3) < FORM_OPS_GAP:
+        if abs(gap) < FORM_OPS_GAP:  # ⛔ 不先四捨五入，也不用浮點差：剛好 .250 要留、.2496 要擋
             continue
         found.append((abs(gap), {
             "player_id": pid, "name": names.get(pid) or pid, "direction": "up" if gap > 0 else "down",
-            "recent": {**recent, "ops": round(recent["ops"], 3)},
-            "season": {**season, "ops": round(season["ops"], 3)},
+            "recent": {**recent, "ops": round(float(recent["ops"]), 3)},
+            "season": {**season, "ops": round(float(season["ops"]), 3)},
         }))
     found.sort(key=lambda x: (-x[0], x[1]["player_id"]))
     return {"items": [item for _, item in found[:FORM_LIMIT]], "early_season": not enough}

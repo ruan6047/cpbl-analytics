@@ -57,6 +57,18 @@ def test_form_gap_boundary_is_250_points(season, listed):
             "甲", "up", 0.8, 0.55)
 
 
+def test_form_gap_uses_unrounded_ops():
+    """近 10 場 8/23、12 壘打、2 犧牲觸擊；本季 28/100、34 壘打：原值差 .249565…，四捨五入才是 .250。"""
+    def row(pa, ab, h, tb):
+        return {"plate_appearances": pa, "at_bats": ab, "hits": h, "total_bases": tb}
+
+    rows = [row(77, 77, 20, 22), *[row(1, 1, 0, 0)] * 9, row(16, 14, 8, 12)]
+    season, recent = rules.batting_line(rows), rules.batting_line(rows[-10:])
+    assert (season["pa"], season["ab"], recent["pa"], recent["ab"]) == (102, 100, 25, 23)
+    assert round(float(recent["ops"] - season["ops"]), 6) == 0.249565
+    assert rules.form_items({"p1": rows}, {})["items"] == []
+
+
 @pytest.mark.parametrize(("recent_pa", "listed"), [(24, False), (25, True)])
 def test_form_needs_25_recent_plate_appearances(recent_pa, listed):
     out = rules.form_items({"p1": _hot(0, recent_pa, 700)}, {})
