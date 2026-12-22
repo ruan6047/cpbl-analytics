@@ -60,8 +60,6 @@ def test_autofill_sql_inserts_once_and_never_touches_history(cur):
     cur.execute(HISTORY_SQL)
     before = cur.fetchall()
     assert len(before) == 36
-    cur.execute("INSERT INTO cpbl.coaches (year, team_code, name, pos) VALUES (2026, 'AAA011', '葉君璋', %s)",
-                (ch.HEAD_COACH_POS,))
 
     first = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
     second = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
@@ -72,12 +70,36 @@ def test_autofill_sql_inserts_once_and_never_touches_history(cur):
                 "verification_status, verified_at FROM cpbl.championships WHERE year = 2026")
     assert cur.fetchall() == [("AAA011", "ACN011", "AAA011",
                                "https://www.cpbl.com.tw/box?year=2026&KindCode=C&gameSno=6", "verified", NOW)]
-    cur.execute("SELECT manager_name, franchise_code, source_url, verification_status, verified_at "
+    cur.execute("SELECT manager_name, franchise_code, source_url, verification_status, verified_at, note "
                 "FROM cpbl.championship_managers WHERE year = 2026")
-    assert cur.fetchall() == [("葉君璋", "AAA011", "https://www.cpbl.com.tw/team/index?teamNo=AAA011",
-                               "verified", NOW)]
+    assert cur.fetchall() == [("葉君璋", "AAA011", ch.HEAD_MANAGERS_URL, "verified", NOW, ch.HEAD_MANAGERS_NOTE)]
     cur.execute(HISTORY_SQL)
     assert cur.fetchall() == before
+
+
+def _manager_members(cur, year: int) -> list[str]:
+    cur.execute("SELECT player_id FROM cpbl.championship_members WHERE year = %s AND role = 'manager'", (year,))
+    return [r[0] for r in cur.fetchall()]
+
+
+@pytest.mark.parametrize("namesakes", [1, 2])
+def test_backfilled_manager_reaches_members_only_when_the_name_is_unique(cur, namesakes):
+    """#476：2026 起成員表的總教練取自 championship_managers；同名多位球員 ⇒ 不歸戶。既有年份成員不變。"""
+    cur.execute("SELECT count(*) FROM cpbl.championships WHERE year = 2026")
+    if cur.fetchone()[0]:
+        pytest.skip("基底已有 2026 冠軍列")
+    cur.execute("SELECT id FROM cpbl.players WHERE name = '葉君璋'")
+    ids = [r[0] for r in cur.fetchall()]
+    for i in range(namesakes - len(ids)):
+        cur.execute("INSERT INTO cpbl.players (id, name) VALUES (%s, '葉君璋') RETURNING id", (f"T47600000{i}",))
+        ids.append(cur.fetchone()[0])
+    assert len(ids) == namesakes
+
+    ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
+    # 成員重建會 TRUNCATE；基底沒有 1990–2024 的球員逐年檔，這裡只驗 2026 的總教練列。
+    ch._rebuild_members(cur, REAL_MAJOR_2026)
+
+    assert _manager_members(cur, 2026) == (ids if namesakes == 1 else [])
 
 
 def test_regular_season_teams_sql_on_real_games(cur):
