@@ -203,8 +203,15 @@ export default async function RecordsPage() {
       label: "二軍總冠軍",
       content: (
         <section aria-labelledby="farm-champions">
-          <h2 id="farm-champions" className="sr-only">二軍歷年總冠軍</h2>
-          {fcR.ok ? <FarmChampionshipsTable data={fcR.data} /> : <SourceUnavailable label="二軍總冠軍" />}
+          {fcR.ok ? (
+            <FarmChampionshipsTable data={fcR.data}
+              heading={<h2 id="farm-champions" className="text-sm font-semibold text-ink">二軍歷年總冠軍</h2>} />
+          ) : (
+            <>
+              <h2 id="farm-champions" className="sr-only">二軍歷年總冠軍</h2>
+              <SourceUnavailable label="二軍總冠軍" />
+            </>
+          )}
         </section>
       ),
     },

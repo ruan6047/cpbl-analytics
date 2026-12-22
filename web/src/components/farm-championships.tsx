@@ -1,7 +1,7 @@
 // 二軍歷年總冠軍（#471）：紀錄頁表格、球員頁身分標籤、教練頁段落共用。
 // 刻意與一軍「總冠軍 ×N」分開：二軍冠軍不計入一軍隊史與個人總冠軍次數，2020 味全龍、
 // 2023 台鋼雄鷹雖是一軍隊碼，當年以只打二軍的身分奪得二軍冠軍（不得讀成一軍冠軍）。
-// 賽制一律標「賽制未經官方核對」（需求方 2026-11-29 裁定）；總教練與成員查不到時寫「待確認」，
+// 賽制一律標「賽制未經官方核對」（需求方 2026-11-29 裁定；2026-12-22 #498 裁定收進標題旁圖標）；總教練與成員查不到時寫「待確認」，
 // 不補推測值。
 import type { ReactNode } from "react";
 import { DataTable, type Column } from "@/components/table";
@@ -91,7 +91,7 @@ function score(r: FarmChampionshipSeason): string {
   return `${r.wins}–${r.losses}${r.ties ? `（${r.ties} 和）` : ""}`;
 }
 
-export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsResponse }) {
+export function FarmChampionshipsTable({ data, heading }: { data: FarmChampionshipsResponse; heading: ReactNode }) {
   const cols: Column<FarmChampionshipSeason>[] = [
     // 年度為固定首欄：行動端寬表橫捲時鎖住（UI_UX_SYSTEM §1 原則 6、§7）
     { header: "年度", cell: (r) => String(r.year), nowrap: true, sticky: true },
@@ -142,10 +142,9 @@ export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsRespon
   ];
   return (
     <>
-      {/* 「賽制未經官方核對」是 #471 裁定要標示的短標，留在畫面；其餘說明收進圖標（#498） */}
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span>{data.format_note}</span>
-        <InfoDot label="二軍總冠軍說明" content={["二軍冠軍不計入一軍次數。", "冠軍依實際勝場認定；總教練和隊名來自台灣棒球維基館。"]} />
+        {heading}
+        <InfoDot label="二軍總冠軍說明" content={["二軍冠軍不計入一軍次數。", `${data.format_note}，冠軍依實際勝場認定；總教練和隊名來自台灣棒球維基館。`]} />
         {data.undecided_years.length > 0 && <span>{data.undecided_years.join("、")} 年系列尚未分出勝負。</span>}
       </div>
       <DataTable columns={cols} rows={data.seasons} rowKey={(r) => r.year} dense />

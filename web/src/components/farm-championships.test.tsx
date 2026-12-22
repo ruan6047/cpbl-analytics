@@ -46,19 +46,26 @@ function text(node: ReactElement): string {
 }
 
 test("records table lists champion, runner-up, series score with ties, manager or 待確認", () => {
-  const html = renderToStaticMarkup(<FarmChampionshipsTable data={DATA} />);
-  const t = text(<FarmChampionshipsTable data={DATA} />);
+  const html = renderToStaticMarkup(<FarmChampionshipsTable heading={<h2>二軍歷年總冠軍</h2>} data={DATA} />);
+  const t = text(<FarmChampionshipsTable heading={null} data={DATA} />);
   assert.match(t, /2011 .*Lamigo二軍.*興農二軍.*4–2（1 和）.*郭建霖/);
   assert.match(t, /2007 .*代訓藍隊.*La New二軍.*4–1.*待確認/);
   // 每年都有封王戰 box 來源連結
   for (const s of DATA.seasons) assert.ok(html.includes(`href="${s.source_url.replace(/&/g, "&amp;")}"`), String(s.year));
-  // 賽制標示與「二軍冠軍不計入一軍」說明（2020 味全龍是一軍隊碼，避免誤讀）
-  assert.match(t, /賽制未經官方核對/);
-  assert.match(plain(visibleMarkup(html)), /賽制未經官方核對/);
+  // 賽制標示與「二軍冠軍不計入一軍」說明（2020 味全龍是一軍隊碼，避免誤讀）收在標題旁同一顆圖標（#498 裁定）
+  assert.doesNotMatch(plain(visibleMarkup(html)), /賽制未經官方核對/);
+  assert.match(html, /<h2>二軍歷年總冠軍<\/h2><button[^>]*aria-label="二軍總冠軍說明"/);
   assert.deepEqual(dots(html), [{ kind: "info", label: "二軍總冠軍說明",
-    text: "二軍冠軍不計入一軍次數。 冠軍依實際勝場認定；總教練和隊名來自台灣棒球維基館。" }]);
+    text: "二軍冠軍不計入一軍次數。 賽制未經官方核對，冠軍依實際勝場認定；總教練和隊名來自台灣棒球維基館。" }]);
   // 成員：有名單顯示人數、沒有顯示待確認
   assert.match(t, /31 人/);
+});
+
+test("records table keeps the undecided-series line on screen", () => {
+  const seen = (undecided_years: number[]) =>
+    plain(visibleMarkup(renderToStaticMarkup(<FarmChampionshipsTable heading={null} data={{ ...DATA, undecided_years }} />)));
+  assert.match(seen([2026]), /2026 年系列尚未分出勝負。/);
+  assert.doesNotMatch(seen([]), /尚未分出勝負/);
 });
 
 test("player tag shows farm count separately from 總冠軍", () => {
@@ -91,7 +98,7 @@ test("player tag trigger has a 44px tall hit area without changing shared .pm-ta
 
 // finding 7：來源連結觸控熱區 ≥44px（UI_UX_SYSTEM §7、§11.4 的 min-h-11）。
 test("source links have 44px touch targets", () => {
-  const html = renderToStaticMarkup(<FarmChampionshipsTable data={DATA} />)
+  const html = renderToStaticMarkup(<FarmChampionshipsTable heading={null} data={DATA} />)
     + renderToStaticMarkup(<CoachFarmChampionshipsSection heading={null} data={{
       count: 1, items: [{ year: 2015, team_code: "AJK022", team_name: "Lamigo二軍", sources: [TW, `${TW}#2`] }] }} />);
   const anchors = html.match(/<a [^>]*>/g) ?? [];
