@@ -259,7 +259,7 @@ export function PostseasonOverview({ journey, nameOf, seedOf, active }: {
           <h2 id="ps-h" className="text-xl font-bold tracking-[0.04em] text-ink">季後賽</h2>
           <span className="self-center">
             <InfoDot label="季後賽說明" content={[
-              journey.slots.some((s) => s.kind === cur && !s.row) && "還沒有比分的場次是官方公告的安排，本站還沒有正式紀錄。",
+              journey.slots.some((s) => s.kind === cur && !s.row) && "不能點的場次是官方公告的安排，本站還沒有正式紀錄。",
               ann.series[cur].rosterLeads.length > 0 && "登錄名單不是先發名單，球員不一定出賽。",
             ]} />
           </span>

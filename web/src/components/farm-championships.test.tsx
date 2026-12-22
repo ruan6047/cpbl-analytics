@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -116,4 +117,9 @@ test("coach section lists manager years with sources", () => {
   assert.match(t, /二軍總教練身分，不計入一軍總冠軍次數。/);
   assert.match(t, /2015 .*Lamigo二軍.*台灣棒球維基館/);
   assert.equal(renderToStaticMarkup(<CoachFarmChampionshipsSection heading={null} data={null} />), "");
+});
+
+test("紀錄室・紀錄集錦：和局中斷只講連勝、連敗，不套到連續完封", () => {
+  const src = readFileSync(new URL("../app/records/page.tsx", import.meta.url), "utf8");
+  assert.ok(src.includes('content="連勝、連敗、連續完封只算同一季；連勝、連敗遇和局中斷。"'));
 });

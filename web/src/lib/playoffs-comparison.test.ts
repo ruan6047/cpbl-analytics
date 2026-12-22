@@ -142,7 +142,7 @@ test("comparisonLimits：背景過期帶日期、還沒建好、缺場、算不�
     metric.scopes.series.teams[code].metrics.der = null;
     metric.scopes.series.teams[code].null_reasons["metric:der"] = ["zero_denominator"];
   }
-  assert.deepEqual(comparisonLimits(metric), ["「—」表示目前算不出來：樣本為 0。"]); // 同一原因多格共用一句
+  assert.deepEqual(comparisonLimits(metric), ["攻守指標的「—」表示目前算不出來：樣本為 0。"]); // 同一原因多格共用一句
 });
 
 test("T5 and all copy carry no prediction language", () => {

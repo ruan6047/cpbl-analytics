@@ -65,7 +65,7 @@ export function SabrSection({ id, role }: { id: string; role: Role }) {
         <h2 className="text-lg font-bold tracking-[0.04em]">進階指標</h2>
         <InfoDot label="進階指標說明" content={[
           "RE24 是打席前後得分期望的變化，wSB 是盜壘帶來的得分，都由本站推算，只算一軍例行賽。",
-          "打者越大越好，投手越小越好。",
+          "RE24 和 wSB 打者越大越好；投手的 RE24 越小越好。",
         ]} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

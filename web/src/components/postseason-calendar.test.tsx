@@ -102,7 +102,7 @@ test("月份標題旁說明：本月沒有虛線公告格時不寫「虛線框�
   const announced = j.slots.filter((s) => !s.row);
   assert.equal(announced.length, 0, "合成輸入：E1–E4、C1–C7 都已對到資料庫列");
   assert.ok(j.slots.filter((s) => s.kind === "C").every((s) => s.href === `/games/${s.seq}?kind=C&year=2026`));
-  const wins = "粗體是勝方。「補賽」「續賽」是改期後打完的比賽。";
+  const wins = "粗體是勝方，今天的比賽除外。「補賽」「續賽」是改期後打完的比賽。";
   assert.deepEqual(calendarNotes({ announced: announced.length > 0, reserve: true }), [wins, "點線框是移動補賽日，不是比賽。"]);
   assert.deepEqual(calendarNotes({ announced: false, reserve: false }), [wins], "沒有季後的月份只有一句");
   const allRows = text(<PostseasonCalendarLegend journey={j} />);

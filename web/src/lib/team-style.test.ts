@@ -134,6 +134,10 @@ test("約束2：教練相關文案不暗示時期風格", () => {
   assert.ok(TEAM_STYLE_SECTION.infoNotes.some((s) => s.includes("總教練名只標示時間")));
 });
 
+test("圖標第一句只講雷達圖和軸明細：歷史逐季多數畫原始值，0 不是平均", () => {
+  assert.equal(TEAM_STYLE_SECTION.infoNotes[0], "雷達圖和軸明細是和同年聯盟平均比，0 是平均；雷達圖最多畫到 ±2。");
+});
+
 test("教練標記格式＝閉區間「名 起–迄」；單季不重複年份", () => {
   assert.equal(TEAM_STYLE_SECTION.managerMarkerLabel("陳金鋒", 2024, 2025), "陳金鋒 2024–2025");
   assert.equal(TEAM_STYLE_SECTION.managerMarkerLabel("洪一中", 2020, 2020), "洪一中 2020");

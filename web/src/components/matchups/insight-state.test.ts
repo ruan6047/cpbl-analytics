@@ -162,7 +162,7 @@ test("洞察說明：生涯範圍帶實際涵蓋率；名單不穩定才換驚�
   const career = { ...base, scope: "career" as const, coverage: { ...base.coverage!, ratio: 0.452 } };
   const stable = insightNotes({ ...career, sensitivity: { ...base.sensitivity!, stable: true } });
   assert.deepEqual(stable, {
-    info: ["描述過去的對戰，不是預測。樣本少的數字已往平均拉近。", "現有對戰資料只涵蓋官方生涯的 45%。"],
+    info: ["描述過去的對戰，不是預測。右上角的差距，樣本少的已往平均拉近。", "現有對戰資料只涵蓋官方生涯的 45%。"],
     limits: [],
   });
   assert.deepEqual(insightNotes({ ...career, sensitivity: { ...base.sensitivity!, stable: false } }).limits,

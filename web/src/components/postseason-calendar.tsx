@@ -46,7 +46,7 @@ export function calendarNotes({ announced, reserve }: { announced: boolean; rese
     announced && "虛線框是官方公告的安排，本站還沒有正式場次",
     reserve && "點線框是移動補賽日，不是比賽",
   ].filter(Boolean).join("；");
-  return ["粗體是勝方。「補賽」「續賽」是改期後打完的比賽。", ...(boxes ? [`${boxes}。`] : [])];
+  return ["粗體是勝方，今天的比賽除外。「補賽」「續賽」是改期後打完的比賽。", ...(boxes ? [`${boxes}。`] : [])];
 }
 
 /** 月曆上方的季後一行（#237 驗收 3、5）：「如有必要」、資訊截至、系列進度入口。 */

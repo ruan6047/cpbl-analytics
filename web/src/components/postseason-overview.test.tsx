@@ -171,8 +171,8 @@ test("挑戰賽分頁：登錄名單一行＝二手報導・UDN・日期，新�
   const line = rosterLine(html);
   assert.equal(line.text, "登錄名單 ： 二手報導・UDN 10/08 （另開新分頁） 。");
   assert.deepEqual(dots(html).map((d) => d.text),
-    ["還沒有比分的場次是官方公告的安排，本站還沒有正式紀錄。 登錄名單不是先發名單，球員不一定出賽。"]);
-  assert.deepEqual(dots(renderToStaticMarkup(view(j, "C"))).map((d) => d.text), ["還沒有比分的場次是官方公告的安排，本站還沒有正式紀錄。"], "台灣大賽還沒有名單來源，不提登錄名單");
+    ["不能點的場次是官方公告的安排，本站還沒有正式紀錄。 登錄名單不是先發名單，球員不一定出賽。"]);
+  assert.deepEqual(dots(renderToStaticMarkup(view(j, "C"))).map((d) => d.text), ["不能點的場次是官方公告的安排，本站還沒有正式紀錄。"], "台灣大賽還沒有名單來源，不提登錄名單");
   assert.equal(count(html, `href="${UDN}"`), 1, "整個總覽只有這一個名單連結");
   assert.match(line.html, new RegExp(`<a href="${UDN}" target="_blank" rel="noopener noreferrer" class="[^"]*min-h-11`));
   assert.doesNotMatch(line.text, /官方|\d+\s*人|投手|捕手|內野|外野/, "不宣稱官方、不呈現人數或守位");

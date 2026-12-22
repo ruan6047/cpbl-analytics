@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { StatRow } from "@/lib/client";
+import { AbilityCard } from "@/components/ability-card";
 import { dots, plain, visibleMarkup } from "../../../../test/markup.ts";
 import { FieldingSection } from "./fielding.tsx";
 import { type Movement, MovementSection, TrackingSection } from "./tracking.tsx";
@@ -67,4 +69,18 @@ test("球種位移：左投才寫聯盟平均已換成左投方向；推定球�
   assert.match(dots(left)[0].text, /左投時，聯盟平均已換成左投方向。/);
   assert.match(plain(visibleMarkup(left)), /球種位移（推定球種・ 1 球）|球種位移（推定球種・1 球）/);
   assert.doesNotMatch(dots(renderToStaticMarkup(<MovementSection mov={mov("右投")} />))[0].text, /左投/);
+});
+
+test("能力值：打者的提示講明沒有合格守位時圖上落在中心，不代表最弱", () => {
+  const card = { available: true, role: "batting", scope: "career",
+    axes: [{ key: "defense", label: "守備", pr: null, grade: null, components: [], note: "守備樣本不足" }] };
+  const [dot] = dots(renderToStaticMarkup(<AbilityCard card={card} />));
+  assert.equal(dot.label, "能力值計算方式說明");
+  assert.ok(dot.text.includes("以守備為主但無合格守位者則標示「守備樣本不足」，不以打擊值代填。圖上會落在中心，不代表最弱。"));
+});
+
+// 這區在用戶端取數，SSR 畫不出來，直接對原始碼的逐字文案
+test("進階指標：越大越好只講 RE24 和 wSB，不套到捕手的 RA/9", () => {
+  const src = readFileSync(new URL("./sabr.tsx", import.meta.url), "utf8");
+  assert.ok(src.includes('"RE24 和 wSB 打者越大越好；投手的 RE24 越小越好。"'));
 });

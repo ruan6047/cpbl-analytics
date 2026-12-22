@@ -36,7 +36,7 @@ export const INSIGHT_COPY = {
  * 所以「官方生涯」這一句只在生涯範圍出現；其他範圍看畫面上的涵蓋率量尺。
  */
 export function insightNotes(r: InsightsResponse): { info: string[]; limits: string[] } {
-  const info = ["描述過去的對戰，不是預測。樣本少的數字已往平均拉近。"];
+  const info = ["描述過去的對戰，不是預測。右上角的差距，樣本少的已往平均拉近。"];
   if (r.scope === "career" && r.coverage) {
     info.push(`現有對戰資料只涵蓋官方生涯的 ${Math.round(Math.min(r.coverage.ratio, 1) * 100)}%。`);
   }

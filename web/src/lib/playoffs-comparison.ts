@@ -271,7 +271,7 @@ export const LIMIT_COPY = {
   stale: (date: string) => `例行賽數字是 ${date} 的版本，更新中的格子標「待更新」。`,
   summaryMissing: "例行賽數字還沒準備好，先標「待更新」。",
   seriesPending: (missing: string, covered: number) => `本系列${missing}還沒到，攻守數字只算 ${covered} 場。`,
-  metricUnavailable: (reasons: string) => `「—」表示目前算不出來：${reasons}。`,
+  metricUnavailable: (reasons: string) => `攻守指標的「—」表示目前算不出來：${reasons}。`,
   reason: { column_null: "部分逐場欄位缺值", zero_denominator: "樣本為 0", box_missing: "逐場 box 未送達", unknown: "資料不足" },
 } as const;
 

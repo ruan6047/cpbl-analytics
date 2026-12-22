@@ -279,7 +279,7 @@ export default async function RecordsPage() {
             <>
               <div className="mb-2 flex items-center gap-2 text-xs text-muted">
                 <span>一軍例行賽全史</span>
-                <InfoDot label="紀錄集錦說明" content="連勝、連敗、連續完封只算同一季，遇和局中斷。" />
+                <InfoDot label="紀錄集錦說明" content="連勝、連敗、連續完封只算同一季；連勝、連敗遇和局中斷。" />
               </div>
               <DataTable columns={teamRecordColumns} rows={trR.data.records} rowKey={(r) => r.label} dense />
             </>
