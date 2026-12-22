@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from cpbl import season_close
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
+from cpbl.ingest import advanced_snapshot as snapshot
 from cpbl.ingest import cpbl_advanced as advanced
 from cpbl.ingest import vps_derived as derived
 from cpbl.ingest.cpbl_pitch_tracking import is_frozen
@@ -102,6 +103,26 @@ def _merge_existing(c, year, kind, role, player, run_id, observed):
     return {**prior, **observed}
 
 
+def _first_snapshot(run, year, kind, role, fetched, stamp, expiry):
+    """當年還沒有任何快照時，用同一次抓取的完整名單建立第一份；人數未達既有下限就不寫。"""
+    spec = snapshot.RunSpec(year, kind, "player_stats", role)
+    report = snapshot.validate(spec, fetched.report, prior=None)
+    if not report.ok:
+        return {"state": "pending_first_snapshot", "players": report.accepted_rows, "errors": report.errors}
+    with conn() as c:
+        derived._transaction(c)
+        if _promoted_pointer(c, year, kind, role) is not None:
+            return {"state": "pending_pointer"}
+        cur = c.cursor()
+        run_id = snapshot.open_run_on_cursor(cur, spec, "full", "leaderboards/pr-table+exit-velocity+batted-ball",
+                                             stamp, observed_rows=report.observed_rows)
+        snapshot.promote_full_on_cursor(cur, spec, run_id, lambda cursor, rid: advanced._stage_player_stats(
+            cursor, rid, fetched.data, year, kind, role, stamp), report)
+        derived._still_current(expiry)
+        derived._finish(run, c)
+    return {"state": "verified", "rows": report.accepted_rows, "first_snapshot": True}
+
+
 def _advanced(run, year, recent, done, expiry):
     output = {}
     day = run.now.date()
@@ -121,14 +142,16 @@ def _advanced(run, year, recent, done, expiry):
                 # Require an existing live pointer before issuing the Stats requests.
                 with conn() as c:
                     original = _promoted_pointer(c, year, kind, role)
-                    if original is None:
-                        output[tag] = {"state":"pending_pointer"}
-                        continue
+                stamp = advanced._now()
                 derived._still_current(expiry)
                 try:
                     report = advanced._merge_scalar(client,query_role,kind,year)
                 except (httpx.HTTPError,ValueError,TypeError,KeyError):
                     output[tag] = {"state":"pending_source"}
+                if original is None:
+                    output[tag] = _first_snapshot(run, year, kind, role, report, stamp, expiry)
+                    run.detail["advanced_results"] = output
+                    continue
                     continue
                 observed = {p:m for p,m in report.data.items() if p in want and m}
                 if not observed or report.report.duplicate_key_rows:
