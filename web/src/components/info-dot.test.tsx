@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -21,6 +22,12 @@ test("兩種圖標：圖形不同，可及名稱不同；limited 會讀出「數
   assert.match(limited, /aria-label="勝率變化說明，數據有限"/);
   assert.match(limited, /<rect/);
   for (const out of [info, limited]) assert.match(out, /<svg[^>]*aria-hidden="true"/);
+});
+
+// 伺服器元件把按鈕傳給 Tooltip 時，RSC 可能送出延遲載入的物件，`Children.only` 會讓整頁 500。
+// 這裡只跑 SSR、重現不了，所以守住「圖標本身是用戶端元件」這個前提。
+test("圖標是用戶端元件，伺服器元件的頁面才能安全使用", () => {
+  assert.match(readFileSync(new URL("./info-dot.tsx", import.meta.url), "utf8"), /^"use client";/);
 });
 
 test("提示內容常駐供螢幕閱讀器描述：按鈕的 aria-describedby 指到同一段文字，平常畫面看不到", () => {
