@@ -20,7 +20,7 @@ export type TeamGroup = { value: string; label: string; content: ReactNode | nul
  * 頂層群組順序由 page.tsx 的 `groups` 決定（現為 近日焦點／賽季／現役陣容／歷屆成員／隊史，
  * **落地預設＝第一個群組「近日焦點」**）；其中 value="season" 的佔位群組由本元件接手渲染，
  * 展開子頁籤 全年/上半季/下半季（半季軸，client 即時切換，驅動攻守概覽）。年度軸＝controls 的
- * YearSelect（URL `?year=`，僅賽季顯示；當季在 years[0] 故當季無參數）。導覽與正式版同列
+ * YearSelect（URL `?year=`，僅賽季顯示；當季無參數）。導覽與正式版同列
  * （`HierarchicalTabs`：群組 → 半季子頁籤 → 其他群組 → 右側年度；#220 需求方裁定 issuecomment-5946305065），
  * 內容接同色 `TabPanel`。⛔ 不要把半季／年度移進面板（#220 曾如此，需求方指為未收齊）。切年度→server 重抓該年
  * 全部賽季區塊資料並 remount。半季只影響攻守概覽；主力選手/對戰/戰績分項隨年度不隨半季
@@ -28,7 +28,7 @@ export type TeamGroup = { value: string; label: string; content: ReactNode | nul
  */
 export const SEASON_GROUP = "season";
 
-export function TeamTabs({ code, teamN, scopes, der, seasonSupporting, groups, year, years, landOnSeason,
+export function TeamTabs({ code, teamN, scopes, der, seasonSupporting, groups, year, years, currentYear, landOnSeason,
   scopesUnavailable = false, derUnavailable = false }: {
   code: string;
   teamN: number;
@@ -41,6 +41,8 @@ export function TeamTabs({ code, teamN, scopes, der, seasonSupporting, groups, y
   groups: TeamGroup[];
   year: number;
   years: number[];
+  /** 本季；戰績取不到時為 null（此時 years 也是空的，選單不顯示）。 */
+  currentYear: number | null;
   /** 帶 `?year=` 進站（含切年度導頁）時直接落在賽季，否則落地預設＝第一個群組（近日焦點）。 */
   landOnSeason?: boolean;
 }) {
@@ -81,7 +83,7 @@ export function TeamTabs({ code, teamN, scopes, der, seasonSupporting, groups, y
           onGroupChange={setActiveGroup}
           onItemChange={(v) => setActiveHalf(v as ScopeKey)}
           controls={onSeason && years.length > 1
-            ? <YearSelect years={years} value={year} basePath={`/teams/${code}`} />
+            ? <YearSelect years={years} value={year} currentYear={currentYear} basePath={`/teams/${code}`} />
             : undefined}
         />
       </StickyNavBar>

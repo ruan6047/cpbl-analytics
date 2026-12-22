@@ -4,6 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { api } from "./api.ts";
 import { apiCacheKey, setSharedCacheForTest } from "./api-cache.ts";
 import { memorySharedCache } from "./api-cache.testkit.ts";
+import { resetCacheSeasonForTest, setCacheSeasonForTest } from "./current-season.ts";
 import { dataOf, failed, fetchApiJson, notFoundResult, settle, unavailableCopy } from "./fetch-result.ts";
 import { ApiError } from "./http-error.ts";
 
@@ -15,8 +16,9 @@ import { ApiError } from "./http-error.ts";
 type Init = RequestInit & { next?: { revalidate?: number } };
 const realFetch = globalThis.fetch;
 let shared = memorySharedCache();
-beforeEach(() => { shared = memorySharedCache(); setSharedCacheForTest(shared.impl); });
-afterEach(() => { globalThis.fetch = realFetch; setSharedCacheForTest(null); });
+// 快取鍵的本季固定住：這裡數的是頁面資料的請求次數（本季的取得另見 current-season.test.ts）。
+beforeEach(() => { shared = memorySharedCache(); setSharedCacheForTest(shared.impl); setCacheSeasonForTest("2026"); });
+afterEach(() => { globalThis.fetch = realFetch; setSharedCacheForTest(null); resetCacheSeasonForTest(); });
 
 function respond(make: () => Response | Promise<Response>) {
   const calls: { url: string; init: Init }[] = [];
@@ -105,10 +107,11 @@ test("成功共享：可快取端點在 TTL 內第二次呼叫不再發 API，�
   assert.ok(ttls.includes("/api/v1/season/fielding ttl=300"), ttls.join("\n"));
 });
 
-test("快取鍵：格式版本＋基底＋完整路徑與 query＋TTL；不同 query 不共用", () => {
-  assert.deepEqual(apiCacheKey("http://api", "/api/v1/seasons?kind_code=D", 600),
-    ["cpbl-441-v2-json-1", "http://api", "/api/v1/seasons?kind_code=D", "ttl=600"]);
-  assert.notDeepEqual(apiCacheKey("http://api", "/x?kind_code=A", 600), apiCacheKey("http://api", "/x?kind_code=D", 600));
+test("快取鍵：格式版本＋基底＋完整路徑與 query＋TTL＋本季；不同 query 或本季不共用", () => {
+  assert.deepEqual(apiCacheKey("http://api", "/api/v1/seasons?kind_code=D", 600, "2026"),
+    ["cpbl-490-v3-json-1", "http://api", "/api/v1/seasons?kind_code=D", "ttl=600", "season=2026"]);
+  assert.notDeepEqual(apiCacheKey("http://api", "/x", 600, "2026"), apiCacheKey("http://api", "/x", 600, "2027"));
+  assert.notDeepEqual(apiCacheKey("http://api", "/x?kind_code=A", 600, "2026"), apiCacheKey("http://api", "/x?kind_code=D", 600, "2026"));
 });
 
 test("失敗不共享：500／斷線／壞 JSON 都不寫入共享快取，下一次呼叫重新請求並取得成功值", async () => {

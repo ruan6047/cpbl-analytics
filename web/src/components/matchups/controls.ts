@@ -4,9 +4,12 @@
 // 本檔不得 import React 或 runtime 依賴（node --experimental-strip-types 測試直跑）。
 import type { Kind, Role, Scope, SortKey } from "./api";
 
-export const CURRENT_YEAR = new Date().getFullYear();
 /** 對戰資料源下限（cpbl-opendata／官網彙總最早年）。 */
 export const MIN_YEAR = 1990;
+
+/** 「指定年度範圍」的預設＝本季與前一年。本季由 /matchups 頁向 API 取得後傳入；⛔ 不用瀏覽器年份：
+ *  1 月到開幕前會預設成還沒有資料的球季（#490）。 */
+export const defaultYearRange = (currentSeason: number) => ({ fromYear: currentSeason - 1, toYear: currentSeason });
 
 export type MatchupControls = {
   kind: Kind;
@@ -29,8 +32,8 @@ export type ControlsPatch = Partial<MatchupControls>;
 export const DEFAULT_CONTROLS: MatchupControls = {
   kind: "A",
   scope: "season",
-  fromYear: CURRENT_YEAR - 1,
-  toYear: CURRENT_YEAR,
+  // 只有 scope=range 才用；球員頁沒有這個範圍，/matchups 會以 API 的本季覆寫。
+  ...defaultYearRange(2026),
   team: null,
   opp: null,
   pick: false,

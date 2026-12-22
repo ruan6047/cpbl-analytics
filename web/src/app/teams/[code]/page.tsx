@@ -585,6 +585,7 @@ export default async function TeamPage({ params, searchParams }: {
           groups={groups}
           year={year ?? split?.season ?? 0}
           years={availableYears}
+          currentYear={season}
           landOnSeason={!!rawYear}
         />
       ) : (

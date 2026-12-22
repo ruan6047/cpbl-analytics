@@ -217,7 +217,7 @@ export default async function GamesPage({
               })}
             </div>
           }
-          controls={<LevelYearNav kind={kind} years={years} selectedYear={selectedYear ?? 0} base="/games" />}
+          controls={<LevelYearNav kind={kind} years={years} selectedYear={selectedYear ?? 0} currentYear={currentYear} base="/games" />}
         />
       </StickyNavBar>
 

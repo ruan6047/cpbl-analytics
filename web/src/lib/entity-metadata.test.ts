@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import test, { afterEach, beforeEach } from "node:test";
 
 import { gameMetadata, gameMetadataPath, gameStatusPath, playerMetadata } from "./entity-metadata.ts";
 import { setSharedCacheForTest } from "./api-cache.ts";
 import { memorySharedCache } from "./api-cache.testkit.ts";
+import { resetCacheSeasonForTest, setCacheSeasonForTest } from "./current-season.ts";
 
 // metadata 的成功資料依原 300 秒共享（#441 規劃 v2）；node:test 以記憶體替身代入 Next 資料快取。
-afterEach(() => setSharedCacheForTest(null));
+beforeEach(() => setCacheSeasonForTest("2026"));
+afterEach(() => { setSharedCacheForTest(null); resetCacheSeasonForTest(); });
 
 const LIVE_0_0 = { game: { away_team_name: "樂天桃猿", home_team_name: "統一7-ELEVEn獅", away_score: 0, home_score: 0 } };
 
