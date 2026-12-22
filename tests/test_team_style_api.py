@@ -8,14 +8,17 @@ build_team_style 的排名／franchise 折疊／退化保護。
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
+from cpbl import head_managers
+from cpbl.api import team_style
 from cpbl.api.team_style import (
     AXIS_SEMANTICS,
     SEMANTICS_VALUES,
     axis_counts,
     build_team_style,
-    fill_current_managers,
     managers_of,
     season_managers,
 )
@@ -78,18 +81,24 @@ def test_managers_of_excludes_undetermined_and_out_of_coverage():
     assert managers_of("AJL011")[2018] == "洪一中"  # Lamigo 年併入樂天 franchise
 
 
-def test_fill_current_managers_two_source_split():
-    """當季標記＝coaches、歷史＝STYLE2；不覆蓋、不延伸前任、查無不標。"""
-    style2 = {2024: "古久保健二", 2025: "古久保健二"}  # 樂天實例
-    lookup = {2026: "曾豪駒"}.get
-    merged = fill_current_managers(style2, {2026}, lookup)
-    # 樂天活證據：2026 由 coaches 補「曾豪駒」，不是延伸 2025 古久保健二
-    assert merged == {2024: "古久保健二", 2025: "古久保健二", 2026: "曾豪駒"}
-    # STYLE2 已判定的季不被 coaches 覆蓋
-    assert fill_current_managers({2026: "甲"}, {2026}, lookup) == {2026: "甲"}
-    # 查無（防禦性）→ 維持不標；歷史不可判定季不在 in_progress 也不會被填
-    assert fill_current_managers(style2, {2026}, lambda _y: None) == style2
-    assert fill_current_managers({}, set(), lookup) == {}
+def test_payload_joins_the_frozen_seasons_and_the_list(monkeypatch):
+    """2025 以前＝STYLE2 判定；2026 起＝總教練名單。球季是否進行中不影響標記，名單沒有的季不標。"""
+    by_team = {(y, t): [_game(sb=n)] for y in (2019, 2024, 2025, 2026) for n, t in enumerate(("ADD011", "AAA011"))}
+    monkeypatch.setattr(team_style, "conn", lambda: nullcontext(SimpleNamespace(cursor=lambda: None)))
+
+    def marks(listed: dict[int, str], in_progress: set[int]) -> dict[int, str | None]:
+        monkeypatch.setattr(team_style.response_cache.CACHE, "get", lambda *_, **__: (by_team, {}, in_progress))
+        monkeypatch.setattr(team_style.head_managers, "season_main_managers", lambda _cur, _team: listed)
+        return {s["year"]: s["manager"] for s in team_style.team_style_payload("ADD011")["seasons"]}
+
+    before = {2019: None, 2024: "林岳平", 2025: "林岳平"}
+    assert marks({2026: "林岳平"}, set()) == marks({2026: "林岳平"}, {2026}) == {**before, 2026: "林岳平"}
+    assert marks({}, set()) == marks({}, {2026}) == {**before, 2026: None}
+
+
+def test_frozen_seasons_end_before_the_list_starts():
+    """兩個來源的年份不重疊，合併時不會有誰蓋掉誰。"""
+    assert max(r["year"] for r in season_managers()) < head_managers.FIRST_YEAR
 
 
 # ---------------------------------------------------------------------------

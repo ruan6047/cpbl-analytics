@@ -18,7 +18,7 @@ from cpbl.api.routers import people, players, teams
 from cpbl.completion import completed_games_sql_with_evidence
 from tests.test_championship_autofill_db import _on_ci_base
 from tests.test_head_manager_corrections import CORRECTED
-from tests.test_head_managers import EXPECTED, TERMS_2026, wiki_rows
+from tests.test_head_managers import EXPECTED, OPENING_2026, TERMS_2026, wiki_rows
 
 PLAYER_IDS = {"葉君璋": "0000000476", "曾豪駒": "0000000041", "洪一中": "0000000549", "林岳平": "0000002609"}
 
@@ -287,3 +287,9 @@ def test_corrected_terms_agree_on_all_three_pages(db, team, name):
     ids = [i for (i,) in db.execute("SELECT id FROM cpbl.players WHERE name = %s", (name,)).fetchall()]
     if len(ids) == 1:  # 同名多人時球員頁刻意不歸戶
         assert players.player_career.__wrapped__(ids[0])["manager_stats"] == eras
+
+
+def test_style_marks_come_from_the_list(db):
+    """真 SQL：六隊 2026 標名單上的總教練（球季結束後仍在）。"""
+    assert {team: hm.season_main_managers(db.cursor(), team) for team in OPENING_2026} == {
+        team: {2026: name} for team, name in OPENING_2026.items()}

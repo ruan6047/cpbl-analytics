@@ -1,4 +1,4 @@
-"""#494：2025 以前總教練任期的人工校正檔（純函式，不連 DB）。
+"""#494：2025 以前總教練任期的人工校正檔，與 2026 起的球風標記（純函式，不連 DB）。
 
 維基列＝``fixtures/managers_wiki_through_2025.json``（六隊全部 89 列）。真 SQL 與三個端點在 ``test_head_managers_db.py``。
 """
@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from datetime import date
 
 import pytest
 
 from cpbl import head_managers as hm
-from tests.test_head_managers import OPENING_2026, TERMS_2026, FakeDB, wiki_rows
+from tests.test_head_managers import OPENING_2026, TERMS_2026, FakeDB, g, wiki_rows
 
 NA = (None,) * 4
 # （隊, 姓名）→ 該人在該隊 2025 以前全部的列：起, 訖, 場, 勝, 敗, 和。依據見規劃 §2、§3 與需求方 2026-12-22 裁定。
@@ -203,3 +204,61 @@ def test_source_never_claims_our_own_calculation_before_2026(pages):
     assert {r["source"] for r in rows if r["to_year"] <= 2025} == {"wiki", "corrected"}
     assert {(r["team_code"], r["name"]) for r in rows if r["source"] == "corrected"} == set(CORRECTED)
     assert {r["name"] for r in rows if r["source"] == "db"} == {"後藤光尊", "曾豪駒"}
+
+
+# =========================================================================== 球風標記：每季帶最多例行賽的人（驗收 5）
+
+
+def main_managers(monkeypatch, changes: list[tuple[str, str]], games: list[hm.TeamGame]) -> dict[int, str]:
+    monkeypatch.setattr(hm, "load_terms",
+                        lambda: tuple(hm.Term("AAA011", n, date.fromisoformat(d)) for n, d in changes))
+    monkeypatch.setattr(hm, "_team_games", lambda _cur, teams: {t: games for t in teams})
+    return hm.season_main_managers(None, "AAA011")
+
+
+def test_real_2026_marks(monkeypatch):
+    monkeypatch.setattr(hm, "load_terms", lambda: TERMS_2026)
+
+    assert {t: hm.season_main_managers(FakeDB(), t) for t in OPENING_2026} == {
+        t: {2026: n} for t, n in OPENING_2026.items()}
+
+
+def test_mid_season_change_marks_whoever_managed_more_games(monkeypatch):
+    changes = [("甲", "2026-01-01"), ("乙", "2026-06-01")]
+    games = [g("2026-05-01"), g("2026-05-02", "L"), g("2026-05-03", "T"), g("2026-06-01"), g("2026-06-02")]
+
+    assert main_managers(monkeypatch, changes, games) == {2026: "甲"}
+    # 進行中：顯示到目前為止帶最多場的人；未完成與季後賽都不算
+    more = [*games, g("2026-06-03"), g("2026-06-04")]
+    assert main_managers(monkeypatch, changes, more) == {2026: "乙"}
+    ignored = [*games, g("2026-06-05", None, upcoming=True), g("2026-10-01", kind="E"), g("2026-10-20", kind="C")]
+    assert main_managers(monkeypatch, changes, ignored) == {2026: "甲"}
+
+
+def test_same_number_of_games_is_not_marked(monkeypatch):
+    changes = [("甲", "2026-01-01"), ("乙", "2026-06-01")]
+
+    assert main_managers(monkeypatch, changes, [g("2026-05-01"), g("2026-06-01")]) == {}
+
+
+def test_returning_manager_adds_up_both_spells(monkeypatch):
+    changes = [("甲", "2026-01-01"), ("乙", "2026-06-01"), ("甲", "2026-07-01")]
+    games = [g("2026-05-01"), g("2026-06-01"), g("2026-06-02"), g("2026-07-01"), g("2026-07-02")]
+
+    assert main_managers(monkeypatch, changes, games) == {2026: "甲"}
+
+
+def test_seasons_are_independent_and_unopened_ones_are_absent(monkeypatch):
+    changes = [("甲", "2026-01-01"), ("乙", "2026-12-01")]
+    season_2026 = [g("2026-05-01")]
+    scheduled = [*season_2026, g("2027-03-28", None, upcoming=True)]
+
+    assert main_managers(monkeypatch, changes, scheduled) == {2026: "甲"}
+    assert main_managers(monkeypatch, changes, [*season_2026, g("2027-03-28")]) == {2026: "甲", 2027: "乙"}
+
+
+def test_unreadable_list_leaves_the_marks_out(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(hm, "RESOURCE", tmp_path / "missing.json")
+
+    assert hm.season_main_managers(FakeDB(), "AAA011") == {}
+    assert "總教練名單無法使用" in caplog.text

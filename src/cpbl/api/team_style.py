@@ -12,9 +12,10 @@
 - ``usable``：可用，附季內噪音／跨季延續偏弱等穩定性語意（速度戰／短打戰術／長打火力）。
 
 教練時間標記（設計約束 2；STYLE2 No-Go → 分段維持逐季，教練名僅時間標記）：
-逐季主教練**直接取 TEAM-STYLE2 artifact 的 39 筆逐季判定結果**（機械抽取打包於
-``resources/team_style2_season_managers.json``，不重新發明判定規則）；不可判定
-或覆蓋外的季（含 2026）一律不標。``managers.to_year`` 是維基最後戰績列年份而非
+2025 以前逐季主教練**直接取 TEAM-STYLE2 artifact 的 39 筆逐季判定結果**（機械抽取打包於
+``resources/team_style2_season_managers.json``，不重新發明判定規則），不可判定的季不標；
+2026 起取總教練名單（``cpbl.head_managers.season_main_managers``：該季帶最多場已完成例行賽的人，
+場數相同不標；#494 需求方裁定，取代 2026 年以後讀 ``cpbl.coaches`` 的做法）。``managers.to_year`` 是維基最後戰績列年份而非
 卸任年（STYLE2 紅線 3），故任何以任期年份範圍推逐季歸屬的做法都被禁止。
 """
 
@@ -24,6 +25,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from cpbl import head_managers
 from cpbl.api import response_cache
 from cpbl.db import conn
 from cpbl.franchises import franchise_of
@@ -62,32 +64,6 @@ def managers_of(franchise: str) -> dict[int, str]:
         for r in season_managers()
         if r["franchise"] == franchise and r["main_manager"] is not None
     }
-
-
-def fill_current_managers(
-    managers: dict[int, str],
-    in_progress_years: set[int],
-    lookup,
-) -> dict[int, str]:
-    """教練標記的兩個來源分工（需求方 2026-07-27 第四批裁定）：
-
-    - **歷史季**＝TEAM-STYLE2 逐季判定 resource（研究凍結，不動）。
-    - **當季（進行中賽季）**＝官網 ``cpbl.coaches``（/team/index 爬蟲、
-      current 系列語意每季重爬覆蓋）——STYLE2 覆蓋不到的進行中賽季由此補標。
-
-    只補「STYLE2 無判定且進行中」的年；歷史不可判定季（如統一 2019）不在
-    in_progress 故維持不標。``lookup(year)`` 查無（防禦性）→ 該年維持不標。
-    嚴禁以「延伸前任」推當季（活證據：富邦 2025 陳金鋒 → 2026 後藤光尊、
-    樂天 2025 古久保健二 → 2026 曾豪駒）。
-    """
-    out = dict(managers)
-    for year in in_progress_years:
-        if year in out:
-            continue  # STYLE2 已判定的季不覆蓋
-        name = lookup(year)
-        if name:
-            out[year] = name
-    return out
 
 
 def axis_counts(axis: str, agg: dict[str, int]) -> dict[str, int]:
@@ -222,14 +198,6 @@ def team_style_payload(code: str) -> dict:
     fc = franchise_of(code)
     by_team, names, in_progress = response_cache.CACHE.get(STYLE_LOAD_KEY, _load_style_inputs, pin=True)
     with conn() as c:
-        def _coach_lookup(year: int) -> str | None:
-            """當季一軍總教練（官網 coaches；pos 精確比對）。查無 → None。"""
-            row = c.execute(
-                "SELECT name FROM cpbl.coaches "
-                "WHERE year = %s AND pos = '一軍總教練' AND team_code = %s",
-                (year, fc),
-            ).fetchone()
-            return row[0].strip() if row and row[0] else None
-
-        managers = fill_current_managers(managers_of(fc), in_progress, _coach_lookup)
+        # 兩個來源以 2025／2026 為界、年份不重疊；名單讀不到 ⇒ 2026 起不標，其他內容照常。
+        managers = managers_of(fc) | head_managers.season_main_managers(c.cursor(), fc)
     return build_team_style(code, by_team, names, in_progress, managers)

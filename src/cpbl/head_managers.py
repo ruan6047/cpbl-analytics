@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -529,3 +530,22 @@ def eras_for_name(cur, name: str) -> list[dict[str, Any]]:
 def is_listed(name: str) -> bool:
     """2026 起的名單裡有沒有這個人（新帥還沒進 ``cpbl.managers``／``cpbl.coaches`` 時，球員頁靠它判斷）。"""
     return any(t.name == name for t in terms_for_pages())
+
+
+def season_main_managers(cur, team_code: str) -> dict[int, str]:
+    """2026 起每一季帶最多場**已完成例行賽**的總教練（球風區塊的時間標記）；場數相同的季不入 dict＝不標。
+
+    只看名單與逐場歸屬，⛔ 不看球季是否進行中，也不用任期年份範圍或前一季推算。"""
+    terms = [t for t in terms_for_pages() if t.team_code == team_code]
+    if not terms:
+        return {}
+    games: dict[int, Counter[str]] = {}
+    for g in _team_games(cur, {team_code})[team_code]:
+        if g.kind_code == "A" and g.result and (name := manager_on(terms, team_code, g.game_date)):
+            games.setdefault(g.year, Counter())[name] += 1
+    out: dict[int, str] = {}
+    for year, counts in games.items():
+        (name, most), *rest = counts.most_common(2)
+        if not rest or rest[0][1] < most:
+            out[year] = name
+    return out
