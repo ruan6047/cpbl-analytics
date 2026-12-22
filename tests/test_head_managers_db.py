@@ -157,6 +157,15 @@ def test_offseason_registration_for_a_former_player(db, monkeypatch):
     assert players.player_career.__wrapped__("T476000001")["manager_stats"] == [era]
 
 
+def test_coach_card_lists_the_manager_without_a_coaches_snapshot(db):
+    """基底的 ``cpbl.coaches`` 沒有富邦（空快照）：「現役教練團」仍照名單顯示現任；轉賣前的舊隊碼不顯示。"""
+    db.execute("DELETE FROM cpbl.coaches WHERE team_code IN ('AEO011', 'AEM011')")
+
+    assert [(c["pos"], c["name"], c["uniform_no"]) for c in _team("AEO011")["coaches"]] == [
+        ("一軍總教練", "後藤光尊", None)]
+    assert _team("AEM011")["coaches"] == []
+
+
 def test_unreadable_list_keeps_the_pages_up(db, monkeypatch):
     def broken():
         raise hm.HeadManagersError("broken")

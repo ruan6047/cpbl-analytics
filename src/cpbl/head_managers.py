@@ -271,8 +271,9 @@ def count_championships(rows: Iterable[dict[str, Any]], titles: Iterable[tuple[s
 def with_current_head(coaches: list[dict[str, Any]], name: str | None) -> list[dict[str, Any]]:
     """「現役教練團」卡片的總教練跟名單走（其他教練仍是 ``cpbl.coaches`` 快照）。
 
-    快照沒有這一隊（空清單）或名單沒有這一隊 ⇒ 原樣。背號只在快照本來就有這個人時才帶。"""
-    if not coaches or name is None:
+    名單沒有這一隊 ⇒ 原樣；快照是空的（新球季還沒抓、該隊漏抓）仍列出名單上的總教練。
+    背號只在快照本來就有這個人時才帶。"""
+    if name is None:
         return coaches
     uniform_no = next((c["uniform_no"] for c in coaches if c["name"] == name), None)
     return [{"pos": HEAD_COACH_POS, "name": name, "uniform_no": uniform_no},

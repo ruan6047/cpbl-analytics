@@ -321,5 +321,7 @@ def test_coach_card_follows_the_list(name, expected):
     assert hm.with_current_head(deepcopy(COACHES), name) == expected
 
 
-def test_coach_card_stays_empty_without_a_snapshot():
-    assert hm.with_current_head([], "外聘") == []
+def test_coach_card_shows_the_listed_manager_without_a_snapshot():
+    """快照是空的（新球季還沒抓、或該隊漏抓）也要照名單顯示現任總教練；名單也沒有這一隊才整塊不顯示。"""
+    assert hm.with_current_head([], "外聘") == [{"pos": "一軍總教練", "name": "外聘", "uniform_no": None}]
+    assert hm.with_current_head([], None) == []

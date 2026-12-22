@@ -276,9 +276,10 @@ def team_players(code: str) -> dict:
             "WHERE team_code=%s AND year=(SELECT max(year) FROM cpbl.coaches WHERE team_code=%s) "
             "ORDER BY (pos LIKE '%%總教練%%') DESC, pos, uniform_no", (code, code))
         coaches = [{"pos": p, "name": n, "uniform_no": u} for p, n, u in cur.fetchall()]
-        # 總教練跟站方名單走（快照不會隨換帥更新，同一頁會出現新舊兩位；#476 裁定 2）
+        # 總教練跟站方名單走（快照不會隨換帥更新，同一頁會出現新舊兩位；#476 裁定 2）。用 code 不用 fc：
+        # 名單只有現役隊碼，轉賣前的舊隊碼（如 AJK011）沒有「現役」教練團。
         coaches = head_managers.with_current_head(coaches, head_managers.manager_on(
-            head_managers.terms_for_pages(), fc, head_managers.taipei_today()))
+            head_managers.terms_for_pages(), code, head_managers.taipei_today()))
         # 教練若為中職前球員（生涯有打/投紀錄）且同名唯一 → 附 player_id 供連結球員頁
         if coaches:
             names = list({c["name"] for c in coaches})
