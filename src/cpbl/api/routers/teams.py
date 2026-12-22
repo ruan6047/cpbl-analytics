@@ -40,46 +40,6 @@ def teams_dim(active: bool = Query(True)) -> dict:
         return {"items": _dicts(cur)}
 
 
-def _franchise_year_record(cur, fc: str, kind_code: str = "A") -> dict[int, dict]:
-    """franchise 跨年代各 era 隊碼合併的逐年一軍 W/L/T（kind A 故自動排除二軍）。
-
-    供 2025 以前的總教練戰績以 DB 重算。回 {year: {w,l,t}}。
-    """
-    members = sorted({c for c in (set(_FRANCHISE) | set(_FRANCHISE.values()) | {fc})
-                      if _franchise_of(c) == fc})
-    cur.execute(
-        "SELECT year, home_team_code, home_score, away_score FROM cpbl.games "
-        f"WHERE kind_code=%s AND {_DONE} "
-        "AND (home_team_code = ANY(%s) OR away_team_code = ANY(%s))",
-        (kind_code, members, members))
-    rec: dict[int, dict] = {}
-    for y, hc, hs, as_ in cur.fetchall():
-        d = rec.setdefault(y, {"w": 0, "l": 0, "t": 0})
-        won = (hs > as_) if hc in members else (as_ > hs)
-        tie = hs == as_
-        d["t" if tie else "w" if won else "l"] += 1
-    return rec
-
-
-def _recompute_solo_years(cur, fc: str, rows: list[dict]) -> None:
-    """2025 以前的維基任期就地以 DB 重算：僅當任期每一年都只有這一位總教練（無換帥／代理）才採用——
-    有 split 的年份無法由比賽逐場掛帥，保留維基拆分。"""
-    if not rows:
-        return
-    year_count: dict[int, int] = {}
-    for m in rows:
-        for y in range(m["from_year"], m["to_year"] + 1):
-            year_count[y] = year_count.get(y, 0) + 1
-    fyr = _franchise_year_record(cur, fc, "A")
-    for m in rows:
-        yrs = range(m["from_year"], m["to_year"] + 1)
-        if any(year_count[y] != 1 for y in yrs):
-            continue
-        w, lo, t = (sum(fyr.get(y, {}).get(k, 0) for y in yrs) for k in ("w", "l", "t"))
-        if w + lo > 0:  # 有 DB 一軍資料才覆寫（早年無 games 不動）
-            m.update(w=w, l=lo, ties=t, g=w + lo + t, win_pct=round(w / (w + lo), 3), source="db")
-
-
 # 現役 franchise → CPBL 前的前身（台灣大聯盟 TML 隊伍無 CPBL 資料，使用者定調放棄、不列）
 _ORIGINS: dict[str, str] = {}
 
@@ -316,13 +276,13 @@ def team_players(code: str) -> dict:
             ") x GROUP BY acnt ORDER BY max(nm)", (yr, farm_code, yr, farm_code))
         farm = [{"player_id": p, "name": n} for p, n in cur.fetchall() if p not in first_ids]
         roster = {"first_batters": first_batters, "first_pitchers": first_pitchers, "farm": farm}
-        # 歷任總教練：2025 以前維基、2026 起站方名單＋逐場計算（cpbl.head_managers）。同名前球員唯一者附 player_id。
+        # 歷任總教練：2025 以前維基＋人工校正、2026 起站方名單＋逐場計算（cpbl.head_managers）。同名前球員唯一者附 player_id。
         managers = [{"era": m["era_name"], "name": m["name"], "from": m["from_year"], "to": m["to_year"],
                      "g": m["g"], "w": m["w"], "l": m["l"], "t": m["ties"], "win_pct": m["win_pct"],
                      "postseason": m["postseason"], "championships": m["championships"],
-                     "source": m["source"], "not_yet_played": m["not_yet_played"]}
-                    for m in head_managers.team_eras(
-                        cur, fc, recompute=lambda rows: _recompute_solo_years(cur, fc, rows))]
+                     "source": m["source"], "not_yet_played": m["not_yet_played"],
+                     "record_unverified": m["record_unverified"]}
+                    for m in head_managers.team_eras(cur, fc)]
         if managers:
             cur.execute(
                 "SELECT name, max(id) FROM cpbl.players p WHERE name = ANY(%s) "
