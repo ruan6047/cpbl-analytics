@@ -581,7 +581,7 @@ def test_live_signal_is_checked_again_before_writing(pg):
 
 def test_rehearsal_truncate_rebuilds_probability_features(pg):
     """截斷後的勝率特徵要由截斷後的資料重建；⛔ 留著最終資料算出的先發差距。"""
-    spec = importlib.util.spec_from_file_location("pregame_rehearsal", ROOT / "scripts" / "pregame_rehearsal.py")
+    spec = importlib.util.spec_from_file_location("pregame_rehearsal", ROOT / "scripts/pregame_rehearsal.py")
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     _announce((PIT[AWAY][0], ""), minutes=-1)
