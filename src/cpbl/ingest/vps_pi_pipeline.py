@@ -138,13 +138,32 @@ def _current_window(ticket,run,expiry):
     return {**ticket,"end":limit.isoformat()}
 
 
-def run_box(run,tickets,expiry):
+def turn(games,tried,limit):
+    """這一輪送哪幾場：沒送過的先（舊場次在前），另留一半名額給送過仍沒補好的，最久沒送的先。
+
+    任一邊不夠時名額讓給另一邊，所以前面幾場一直失敗、或每天都有新場次，兩邊都還是輪得到。
+    """
+    names={f"{game[1]}-{game[2]}":game for game in games}
+    fresh=sorted((name for name in names if name not in tried),key=lambda name:(names[name][2],names[name][1]))
+    again=sorted((name for name in names if name in tried),key=lambda name:tried[name])
+    chosen=fresh[:limit-min(len(again),limit//2)]
+    return chosen+again[:limit-len(chosen)]
+
+
+def note_try(tried,name):
+    """記下「剛送過」；``tried`` 的值只用來比先後。"""
+    tried[name]=max(tried.values(),default=0)+1
+
+
+def run_box(run,tickets,expiry,*,on_try=lambda _name:None):
+    """``on_try`` 在每一張送出之前呼叫：來源報錯會停掉同一輪後面的，下一輪要從沒送到的接下去。"""
     result=[]
     if not tickets:
         return result
     with job_source("weekly-box-revisions",run.root) as source:
         for ticket in tickets:
             bound=_current_window(ticket,run,expiry)
+            on_try(f"{bound['game'][1]}-{bound['game'][2]}")
             raw,digest=_scope_encoded(bound)
             data=broker.execute(raw,digest,source.session(),task="box")
             identifier=_unseen(run,_exact_receipt(data))
@@ -162,11 +181,11 @@ def run_box(run,tickets,expiry):
     return result
 
 
-def run_career(run,games,expiry,verified,*,pending=None,limit=3):
+def run_career(run,games,expiry,verified,*,tried,on_try,pending=None,limit=3):
     pending=pending if pending is not None else set()
     pending.update(f"{key[1]}-{key[2]}" for key in games if key[1] in ("A","D"))
     result={}
-    work=[]
+    ready={}
     for key in games:
         if key[1] not in ("A","D"):
             continue
@@ -179,14 +198,17 @@ def run_career(run,games,expiry,verified,*,pending=None,limit=3):
             if verified.get(name)==build:
                 pending.discard(name)
                 continue
-            ticket["reference_sha256"],_=_career_basis(c,ticket)
-            work.append((name,ticket,build))
-        if len(work)>=limit:
-            break
-    if not work:
+            ready[name]=(key,ticket,build)
+    if not ready:
         return result
     with job_source("scrape-daily",run.root) as source:
-        for name,ticket,build in work:
+        for name in turn([key for key,_,_ in ready.values()],tried,limit):
+            _,ticket,build=ready[name]
+            # 只替真的要送的場次算對照值；送出前才算，前一場剛寫進去的同組對戰才不會讓這一場對不上。
+            with conn() as c:
+                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                ticket["reference_sha256"],_=_career_basis(c,ticket)
+            on_try(name)
             raw,digest=_scope_encoded(ticket)
             packet=broker.execute(raw,digest,source.session(),task="career_matchup")
             identifier=_unseen(run,_exact_receipt(packet))

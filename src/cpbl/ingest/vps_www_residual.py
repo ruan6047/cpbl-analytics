@@ -263,7 +263,9 @@ def execute_queue(run, queue, approved_year):
 
 
 def plan_missing(run, games):
-    """Prepare exact reference-bound tickets from completed canonical games.
+    """Prepare exact reference-bound tickets for every completed game given (at most 30).
+
+    每輪能送幾張由呼叫端決定（``vps_pi_pipeline.turn``）；這裡先截斷的話，後面的場次永遠不會被看到。
 
     The trusted issuer still controls the Pi identity and delivery and supplies the external digest.
     Merely returning a ticket here does not place it in the trusted queue.
@@ -299,6 +301,4 @@ def plan_missing(run, games):
                     "end":(run.now+timedelta(minutes=20)).isoformat(),"fields":gaps,"event_pair":needs_events}
             ticket["reference_sha256"],_=capture_reference(c,ticket)
             result.append(ticket)
-            if len(result)>=4:
-                break
     return result

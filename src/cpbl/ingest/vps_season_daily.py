@@ -288,6 +288,18 @@ def _turn(games, cursor):
     return [key for key in sorted(games) if key > after] + [key for key in sorted(games) if key <= after]
 
 
+def _tries(ledger, lane, outstanding, save):
+    """官網工作各場上次送出的先後；送出前就存檔，中途被中斷的那場下一輪才不會又排第一。"""
+    from cpbl.ingest.vps_pi_pipeline import note_try
+
+    tried = ledger[lane] = {name: at for name, at in ledger.get(lane,{}).items() if name in outstanding}
+
+    def on_try(name):
+        note_try(tried,name)
+        save(ledger)
+    return tried, on_try
+
+
 def _regular(run, policy, ledger, save, *, weekly_games=None):
     year = policy["year"]
     closures = season_close.league_closure(now=run.now,env={})
@@ -356,8 +368,7 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         tickets=vps_www_residual.plan_missing(run,work)
         outstanding=set(ledger.get("www_pending",[]))
         work_names={f"{g[1]}-{g[2]}" for g in work}
-        if len(tickets)<4:
-            outstanding-=work_names
+        outstanding-=work_names
         outstanding.update(f"{t['game'][1]}-{t['game'][2]}" for t in tickets)
         ledger["www_pending"]=sorted(outstanding)
         if tickets and not policy.get("allow_www",False):
@@ -365,8 +376,12 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
             run.detail["www_state"]="held_no_pi_source_authority"
         elif tickets:
             prior=ledger.setdefault("www_box",{})
-            todo=[t for t in tickets if prior.get(f"{t['game'][1]}-{t['game'][2]}")!=t["reference_sha256"]]
-            result=vps_pi_pipeline.hold_on_broker_error(run,"www",lambda:vps_pi_pipeline.run_box(run,todo[:2],expiry))
+            todo={f"{t['game'][1]}-{t['game'][2]}":t for t in tickets
+                  if prior.get(f"{t['game'][1]}-{t['game'][2]}")!=t["reference_sha256"]}
+            tried,on_try=_tries(ledger,"www_tried",outstanding,save)
+            picked=[todo[name] for name in vps_pi_pipeline.turn([t["game"] for t in todo.values()],tried,2)]
+            result=vps_pi_pipeline.hold_on_broker_error(
+                run,"www",lambda:vps_pi_pipeline.run_box(run,picked,expiry,on_try=on_try))
             www_pending=result is None or any(row["rc"]!=0 for row in result)
             if result:
                 run.detail["www_results"]=result
@@ -421,26 +436,20 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
 
         if policy.get("allow_www",False):
             verified=ledger.setdefault("career",{})
-            outstanding=set(ledger.get("career_pending",[]))
-            result=vps_pi_pipeline.hold_on_broker_error(run,"matchups",
-                                lambda:vps_pi_pipeline.run_career(run,work,expiry,verified,pending=outstanding))
+            outstanding=set(ledger.get("career_pending",[])) | {f"{g[1]}-{g[2]}" for g in work if g[1] in ("A","D")}
+            ledger["career_pending"]=sorted(outstanding)
+            tried,on_try=_tries(ledger,"career_tried",outstanding,save)
+            result=vps_pi_pipeline.hold_on_broker_error(
+                run,"matchups",lambda:vps_pi_pipeline.run_career(run,work,expiry,verified,tried=tried,on_try=on_try,
+                                                                 pending=outstanding))
             ledger["career_pending"]=sorted(outstanding)
             if result is None or any(item["held"] or item["unobserved_pairs"] for item in result.values()):
                 code=69
         else:
             run.detail["career_state"]="held_no_pi_source_authority"
             code=69
-    if "advanced" in policy["daily"] and not policy["allow_stats"]:
-        run.detail["advanced_state"] = "held_no_stats_authority"
-        code=69
-    elif "advanced" in policy["daily"]:
-        result = _advanced(run,year,recent,ledger.get("advanced",{}),expiry)
-        for key,item in result.items():
-            if item["state"] == "verified":
-                ledger.setdefault("advanced",{})[key] = run.now.date().isoformat()
-        save(ledger)
-        if any(item["state"].startswith("pending") for item in result.values()):
-            code = 69
+    if _advanced_group(run,policy,ledger,kinds,recent,expiry,save):
+        code = 69
     if _splits(run,policy,ledger,kinds,work,expiry):
         code=69
     save(ledger)

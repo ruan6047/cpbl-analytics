@@ -153,6 +153,20 @@ def _finish(run, connection):
     run.retain_lock = False
 
 
+def _each(run, jobs, action):
+    """逐項執行（各自一筆交易）；一項失敗不擋後面的，全部試完再把第一個錯誤往上報。"""
+    failed = None
+    for job in jobs:
+        try:
+            action(job)
+        except ValueError as error:
+            if run.retain_lock:
+                raise
+            failed = failed or error
+    if failed is not None:
+        raise failed
+
+
 def _labels(run, year, jobs, model_digests, *, expiry=None):
     from cpbl.models import pitch_type, pitch_type_v2
 
@@ -160,10 +174,11 @@ def _labels(run, year, jobs, model_digests, *, expiry=None):
         model = pitch_type_v2.MLB_DIR / name
         _need(not model.is_symlink() and sha256(model.read_bytes()).hexdigest() == digest, "derived_model_digest")
     result = {}
-    for kind in ("A", "D"):
+
+    def label(kind):
         selected = {key: value for key, value in jobs.items() if key.startswith(kind + "-")}
         if not selected:
-            continue
+            return
         games = frozenset(_key(year, key)[2] for key in selected)
         _still_current(expiry)
         with conn() as c:
@@ -183,10 +198,14 @@ def _labels(run, year, jobs, model_digests, *, expiry=None):
                             "v2": v2["written"], "recluster": recluster["written"]}
             run.detail["label_results"] = result
 
+    _each(run, ("A", "D"), label)
+
 
 def _pa(run, year, jobs, *, expiry=None, no_equipment=frozenset(), zero_pitches=frozenset()):
     output = {}
-    for name, expected in jobs.items():
+
+    def build_one(job):
+        name, expected = job
         key = _key(year, name)
         _still_current(expiry)
         with conn() as c:
@@ -201,6 +220,8 @@ def _pa(run, year, jobs, *, expiry=None, no_equipment=frozenset(), zero_pitches=
             _finish(run, c)
             output[name] = {"action": build.action, "build_state": build.build_state}
             run.detail["pa_results"] = output
+
+    _each(run, jobs.items(), build_one)
     return 69 if any(value["build_state"] == pa_build.STATE_RECONCILIATION for value in output.values()) else 0
 
 

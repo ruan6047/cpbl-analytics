@@ -85,6 +85,7 @@ def execute(connection, as_of: date, policy, state, *, closed, source=None, cach
         return {"state":"skipped","reason":reason,"games":[],"next_state":state}
     observe=stats_observer(source) if policy.get("allow_stats") is True and source is not None else None
     results=[]
+    stopped=False
     for game in games:
         tag=_scope_key(game)
         earlier=verified.get(tag)
@@ -98,7 +99,8 @@ def execute(connection, as_of: date, policy, state, *, closed, source=None, cach
                                     cached=(cached or {}).get(game),observe=observe,require_refresh=game in corrections)
         except httpx.HTTPError as exc:
             # Hold this game and stop new requests for this cycle; independently cached games can still reconcile.
-            observe=None
+            observe,stopped=None,True
+            checked[tag]=as_of.isoformat()
             item={"state":"pending","reason":type(exc).__name__,"game":list(game)}
         except ValueError as exc:
             message=str(exc)
@@ -106,7 +108,9 @@ def execute(connection, as_of: date, policy, state, *, closed, source=None, cach
                 raise
             item={"state":"pending","reason":message,"game":list(game)}
         results.append(item)
-        checked[tag]=as_of.isoformat()
+        # 來源停擺後沒問到的場次不算查過；算進去的話，下次排第一的又是讓來源報錯的那一場。
+        if not (stopped and item["state"]=="pending"):
+            checked[tag]=as_of.isoformat()
         if item["state"] in ("verified","reused"):
             verified[tag]=item
             pending.discard(game)

@@ -142,10 +142,20 @@ def execute_weekly(run,policy):
             run.detail["www_state"]="held_no_pi_source_authority"
             return 69
         done=next_state.setdefault("www_box",{})
-        pending=[ticket for ticket in tickets
-                 if done.get(f"{ticket['game'][1]}-{ticket['game'][2]}")!=ticket["reference_sha256"]]
+        pending={f"{ticket['game'][1]}-{ticket['game'][2]}":ticket for ticket in tickets}
+        checked={f"{game[1]}-{game[2]}" for game in selected}
+        # 這週查過、已經不缺的場次不必再記；沒查到的留著，下次才知道誰最久沒送。
+        tried=next_state["www_tried"]={name:at for name,at in next_state.get("www_tried",{}).items()
+                                       if name in pending or name not in checked}
+        pending={name:ticket for name,ticket in pending.items() if done.get(name)!=ticket["reference_sha256"]}
+
+        def on_try(name):
+            vps_pi_pipeline.note_try(tried,name)
+            save_ledger(path,next_state)
+
+        picked=[pending[name] for name in vps_pi_pipeline.turn([ticket["game"] for ticket in pending.values()],tried,2)]
         expiry=min(run.now+timedelta(minutes=10),policy["expires_at"])
-        matched=vps_pi_pipeline.hold_on_broker_error(run,"www",lambda:vps_pi_pipeline.run_box(run,pending[:2],expiry))
+        matched=vps_pi_pipeline.hold_on_broker_error(run,"www",lambda:vps_pi_pipeline.run_box(run,picked,expiry,on_try=on_try))
         if matched:
             run.detail["www_results"]=matched
             for row in matched:
