@@ -27,7 +27,7 @@ from tests.test_prod_sync_revision_seq import (
 APPLY_OK = "PA_BATCHES_COMMITTED=1/1"
 
 _UV_STUB = '''\
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 
 argv = sys.argv[1:]
@@ -48,15 +48,13 @@ elif "cpbl.ingest.pa_incremental" in argv and "apply" in argv:
         print(os.environ.get("STUB_PA_APPLY_OUT", "PA_BATCHES_COMMITTED=1/1"))
     raise SystemExit(rc)
 elif any(a.endswith("prod_availability.py") for a in argv):
-    # #353 WP4a 哨兵樁：等到停止檔出現才結束，記下是否被 EXIT trap 正常停下。
-    # 上限＝假鏈「連續 10 秒沒有新的樁呼叫」，不是總時間：機器忙時整條鏈會超過 10 秒，但相鄰呼叫仍遠低於此（#503）。
-    import time
+    # #353 WP4a 哨兵樁：等停止檔；連續 100 次輪詢（≥10s）都沒有新的樁呼叫才放棄。刻意數次數、不看時鐘：機器忙時不誤報（#503）。
     stop = Path(argv[argv.index("--stop-file") + 1])
-    calls, last = 0, time.monotonic()
-    while not stop.exists() and time.monotonic() - last < 10:
-        if (seen := len(list(log.parent.glob("*/*")))) != calls:
-            calls, last = seen, time.monotonic()
+    calls = idle = 0
+    while not stop.exists() and idle < 100:
         time.sleep(0.1)
+        seen = len(list(log.parent.glob("*/*")))
+        calls, idle = seen, idle + 1 if seen == calls else 0
     (Path(os.environ["STUB_LOG_DIR"]) / "sentinel-stopped").write_text(
         "stopped" if stop.exists() else "timeout", encoding="utf-8")
 elif "cpbl.ingest.pa_incremental" in argv and "reconcile" in argv:
