@@ -14,7 +14,7 @@ export function SplitsSection({ id, role, seasonKind, scope, currentSeason }: {
   role: Role;
   seasonKind: "A" | "D";
   scope: PlayerScope;
-  /** API 回報的本季（#490）；undefined＝還在查，null＝取不到。 */
+  /** 這次操作確認到的本季（#490）；undefined＝還在確認，null＝取不到。 */
   currentSeason: number | null | undefined;
 }) {
   const [kinds, setKinds] = useState<string[]>(["A"]);
@@ -29,7 +29,10 @@ export function SplitsSection({ id, role, seasonKind, scope, currentSeason }: {
   }, [splits]);
 
   useEffect(() => {
-    if (year == null) return; // 年份還沒查到或查不到：不猜年份、不送請求
+    if (year == null) { // 年份還沒查到或查不到：不猜年份、不送請求，也不留著上一個範圍的資料
+      setSplits(null);
+      return;
+    }
     // 本季分項依一/二軍鏡頭(seasonKind)；生涯分項用 kind 頁籤(A/C/E)
     const k = scope === "season" ? seasonKind : (kinds.length ? kinds.join(",") : "A");
     let cancelled = false;

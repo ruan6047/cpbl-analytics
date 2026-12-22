@@ -17,18 +17,25 @@ import MatchupExplorer from "@/components/matchups/explorer";
 import type { Role } from "@/components/matchups/api";
 import type { PlayerScope } from "./layers";
 
-export function PlayerMatchupsSection({ id, role, name, scope }: {
+export function PlayerMatchupsSection({ id, role, name, scope, switches, onQuery }: {
   id: string;
   role: Role;
   name: string | null;
   scope: PlayerScope;
+  /** 換季次數（SeasonCheck）；變了就重抓，保留使用者選的條件。 */
+  switches: number;
+  /** 使用者改了查詢條件：本區的請求由 API 決定本季，讓頁面同時重新確認年份。 */
+  onQuery: () => void;
 }) {
   const [controls, setControls] = useState<MatchupControls>({
     ...DEFAULT_CONTROLS,
     scope,
   });
   useEffect(() => setControls((c) => ({ ...c, scope })), [scope]);
-  const patch = (p: ControlsPatch) => setControls((c) => ({ ...c, ...p }));
+  const patch = (p: ControlsPatch) => {
+    setControls((c) => ({ ...c, ...p }));
+    onQuery();
+  };
 
   return (
     <section className="mb-6">
@@ -45,6 +52,7 @@ export function PlayerMatchupsSection({ id, role, name, scope }: {
         </Link>
       </div>
       <MatchupExplorer
+        key={switches}
         pid={id}
         role={role}
         subjectName={name}

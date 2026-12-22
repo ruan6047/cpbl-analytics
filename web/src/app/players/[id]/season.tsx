@@ -1,6 +1,5 @@
 "use client";
 
-import { TraitsContent } from "@/components/traits-content";
 
 // 本季成績卡 + 官方進階 PR（dataTab=season）；生涯成績 + 最佳單季 + 里程碑（dataTab=career）。
 import { useEffect, useMemo, useState } from "react";
@@ -129,18 +128,6 @@ export function SeasonSection({ profile, s, role, seasonKind, advanced }: {
         </div>
       </section>
   );
-}
-
-// 選手特性（livelog 推算）：P/PA 耗球/滾飛比/方向傾向/兩好球後——與聯盟均值對照
-export function TraitsChips({ id, role }: { id: string; role: Role }) {
-  const [t, setT] = useState<{
-    traits: Record<string, number | string | null> | null;
-    league: { p_pa: number | null; go_fo: number | null; two_strike_k_pct: number | null };
-  } | null>(null);
-  useEffect(() => {
-    detail.traits(id, role).then(setT).catch(() => setT(null));
-  }, [id, role]);
-  return <TraitsContent data={t} role={role} />;
 }
 
 // 生涯成績 + 最佳單季 + 里程碑 + 史上排名（依 role 分支；無生涯資料回 null）
