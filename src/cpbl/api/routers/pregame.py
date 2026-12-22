@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON
 from cpbl.api.live_cache import get_public_live_snapshot
+from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.pregame.view import read_pregame
 
@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/api/v1/games/{game_sno}/pregame")
 def game_pregame(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
 ) -> dict:
     """``current``＝這個比賽日的最新一版（沒有就是 null）、``earlier``＝其餘版本、``results``＝賽後實際結果。

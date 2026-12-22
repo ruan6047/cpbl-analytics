@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import test, { afterEach, beforeEach } from "node:test";
 
 import { gameMetadata, gameMetadataPath, gameStatusPath, playerMetadata } from "./entity-metadata.ts";
 import { setSharedCacheForTest } from "./api-cache.ts";
 import { memorySharedCache } from "./api-cache.testkit.ts";
+import { resetCacheSeasonForTest, setCacheSeasonForTest } from "./current-season.ts";
 
 // metadata 的成功資料依原 300 秒共享（#441 規劃 v2）；node:test 以記憶體替身代入 Next 資料快取。
-afterEach(() => setSharedCacheForTest(null));
+beforeEach(() => setCacheSeasonForTest("2026"));
+afterEach(() => { setSharedCacheForTest(null); resetCacheSeasonForTest(); });
 
 const LIVE_0_0 = { game: { away_team_name: "樂天桃猿", home_team_name: "統一7-ELEVEn獅", away_score: 0, home_score: 0 } };
 
@@ -84,7 +86,7 @@ test("球員 metadata：500／斷線／壞 JSON 都退回中性標題，恢復�
     if (mode === "down") throw new TypeError("fetch failed");
     if (mode === "500") return new Response("{}", { status: 500 });
     if (mode === "badjson") return new Response("<html>", { status: 200 });
-    return new Response(JSON.stringify({ player: { name: "恢復姓名" } }));
+    return new Response(JSON.stringify({ player: { name: "恢復姓名" } }), { headers: { "X-Cpbl-Season": "2026" } });
   }) as typeof fetch;
   try {
     for (const m of ["500", "down", "badjson"] as const) {

@@ -268,7 +268,7 @@ export type MatchupQuery = {
 };
 
 function scopeParams(q: MatchupQuery): string {
-  // season 不帶年份：交給 API 的 DEFAULT_SEASON（當季），避免前端寫死年度。
+  // season 不帶年份：交給 API 的本季（src/cpbl/api/season.py），避免前端寫死年度。
   if (q.scope === "season") return "scope=season";
   if (q.scope === "career") return "scope=career";
   return `scope=range&from_year=${q.fromYear}&to_year=${q.toYear}`;

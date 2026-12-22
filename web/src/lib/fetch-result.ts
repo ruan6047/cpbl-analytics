@@ -24,6 +24,11 @@ function isTimeout(error: unknown): boolean {
 /** 取 JSON；任何失敗都轉成帶分類的 ApiError。這一層的 fetch 一律 no-store：不讓 Next 另存原始 HTTP 回應
  *  （包括 HTTP 200 的壞 JSON）。跨請求共用只發生在外層 api-cache.ts，且只存成功解析的資料（#441 規劃 v2）。 */
 export async function fetchApiJson<T>(base: string, path: string, timeoutMs = SSR_FETCH_TIMEOUT_MS): Promise<T> {
+  return (await fetchApi<T>(base, path, timeoutMs)).data;
+}
+
+/** 同上，另帶回應該請求的 API 行程當時的本季（`X-Cpbl-Season`，#490）；舊版 API 沒有這個標頭時為 null，api-cache.ts 不共用。 */
+export async function fetchApi<T>(base: string, path: string, timeoutMs = SSR_FETCH_TIMEOUT_MS): Promise<{ data: T; season: string | null }> {
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
@@ -32,7 +37,7 @@ export async function fetchApiJson<T>(base: string, path: string, timeoutMs = SS
   }
   if (!res.ok) throw new ApiError(path, res.status);
   try {
-    return (await res.json()) as T;
+    return { data: (await res.json()) as T, season: res.headers.get("X-Cpbl-Season") };
   } catch (error) {
     // 讀 body 途中逾時也算逾時；其餘是回應格式壞掉。
     throw new ApiError(path, 0, isTimeout(error) ? "timeout" : "parse");

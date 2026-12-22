@@ -9,7 +9,7 @@ ABILITY-2 驗收準則：對照表人工判讀——90 年代（低 K 灌水應�
 """
 import json
 
-from cpbl.api.helpers import DEFAULT_SEASON
+from cpbl.api import season
 from cpbl.api.routers.ability import _ability_card
 from cpbl.db import conn
 
@@ -29,10 +29,13 @@ def main() -> None:
     out = {}
     with conn() as c:
         cur = c.cursor()
+        # 本腳本不在 API 行程內，記憶體沒有首場日：先讀一次資料庫再取本季（#490）。
+        season.refresh(lambda sql, params=(): cur.execute(sql, params).fetchone()[0])
+        this_season = season.current_season()
         for pid, name in PLAYERS.items():
             for role in ("batting", "pitching"):
                 for scope in ("career", "season"):
-                    card = _ability_card(cur, pid, role, scope, DEFAULT_SEASON)
+                    card = _ability_card(cur, pid, role, scope, this_season)
                     if not card.get("available"):
                         continue
                     out[f"{name}|{role}|{scope}"] = {

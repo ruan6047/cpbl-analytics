@@ -8,6 +8,7 @@ import type { FarmChampionshipsResponse } from "@/components/farm-championships"
 import type { LiveEntryStatus } from "./postseason-journey";
 import type { PostseasonSeriesContextV2 } from "./postseason-series-contract";
 import type { PregameResponse } from "./pregame-card";
+import type { SeasonsPayload } from "./season-scope";
 import type { TeamStyleResponse } from "./team-style";
 
 const API_URL = process.env.API_URL ?? "http://localhost:4001";
@@ -501,7 +502,7 @@ export const api = {
   },
   officialStandings: (seg = 0, year?: number, kind = "A") =>
     get<OfficialStandingsResponse>(`/api/v1/standings?season_code=${seg}&kind_code=${kind}${year ? `&season=${year}` : ""}`, 120),
-  seasons: (kind = "A") => get<{ years: number[] }>(`/api/v1/seasons?kind_code=${kind}`, 600),
+  seasons: (kind = "A") => get<SeasonsPayload>(`/api/v1/seasons?kind_code=${kind}`, 600),
   teamDer: (code: string) =>
     get<{ team: string; franchise: string;
       items: { year: number; team_id: string; der: string; rnk: number; n: number; lg_der: string }[];

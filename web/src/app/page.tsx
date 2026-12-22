@@ -3,6 +3,7 @@ import { Card, SourceUnavailable } from "@/components/ui";
 import { SectionTitle } from "@/components/postmark";
 import { api } from "@/lib/api";
 import { settle } from "@/lib/fetch-result";
+import { seasonScope } from "@/lib/season-scope";
 import { ApiError } from "@/lib/http-error";
 import DailyHub from "@/components/daily-hub";
 import MiniStandings from "@/components/mini-standings";
@@ -43,13 +44,13 @@ export default async function Home({
   // ＋ 即時的正常狀態」＝沒有提示的舊模型機率。dailySummary 已改 no-store 且兩者同在
   // 一份 response 內（ML-OUTCOME-SIMPLE-LEAK2）。
   // 季後摘要（#237）同樣各自 settle：失敗時季後卡退回只用 calendar，不影響首頁其他區塊。
-  // 當季（與賽程、戰績頁同一判準：seasons 第一筆）已有季後公告時，calendar 與季後摘要不走跨請求快取，
+  // 當季（與賽程、戰績頁同一判準：seasonScope）已有季後公告時，calendar 與季後摘要不走跨請求快取，
   // 避免季後卡組到不同時間的快照（api.ts journeyGet）。seasons 取不到就照舊快取，不擋首頁。
   // #441：各來源 settle 後依區塊標示「暫時無法取得」，不再靜默消失或混成「沒有資料」。
   const seasonsR = await settle(api.seasons("A"));
-  const years = seasonsR.ok ? seasonsR.data.years : [];
+  const { currentYear } = seasonScope(seasonsR, undefined);
   // 年度清單取不到時無從判斷當季是否已公告季後：保守走即時讀取，避免恢復 TTL 後季後卡組到不同時間的快照（#441 規劃 v2 §4.2）。
-  const live = { live: seasonsR.ok ? years.length > 0 && announcementFor(years[0]) !== null : true };
+  const live = { live: seasonsR.ok ? currentYear != null && announcementFor(currentYear) !== null : true };
   const [dailyR, standR, calR, postR] = await Promise.all([
     settle(api.dailySummary()),
     settle(api.officialStandings(0)),

@@ -112,6 +112,7 @@ season_of(cur)        # season：最近一個已開打的球季（快取 TTL ≤
 - module-level 求值的「今天」或「本季」——它會凍結整個行程生命週期。
   `DEFAULT_SEASON = date.today().year` 被 18 個 router 當 `Query()` 預設值使用，
   FastAPI 在 import 時把它烘進路由簽名，**站台行為因此取決於容器上次重啟的時間**。
+  （此例已於 #490 移除：本季改由 `src/cpbl/api/season.py` 每次請求取值，見 Runbook §5「本季」。）
 
 **允許**：`datetime.now(UTC)`（等價於 `now()`）、`time.time()` 用於量測經過時間或
 產生版本序號（不得用於任何曆日判定）。
