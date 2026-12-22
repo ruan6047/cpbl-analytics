@@ -85,12 +85,12 @@
 
 ## 計數對帳
 
-- `scripts/**`：**55**
+- `scripts/**`：**56**
 - `docs/research/**/*.py`：**24**
 - `pyproject [project.scripts]`：**52**
-- **三面總和：131**
+- **三面總和：132**
 
-檔案面分類分佈：CI 繫結守衛 10、一次性產物 41、待產品裁定 1、常設工具 27
+檔案面分類分佈：CI 繫結守衛 10、一次性產物 41、待產品裁定 1、常設工具 28
 
 ## 寫入面：兩套獨立判準交叉複算
 
@@ -99,7 +99,7 @@
 
 **不取聯集也不取交集**：聯集會把「只是 import 了一個含寫入函式的模組」誤判成寫入者；交集會漏掉「呼叫 `build_splits()` 但自己一行 SQL 都沒有」的真寫入者。不一致者逐支人工裁定，出現**未裁定的新不一致**即 CI 紅，**裁定條目過期**（兩判準已一致）也會 CI 紅——後者是刻意的，`roadmap_lines.py` 的 `GATE_OVERRIDES` 被 `#137` 判為缺陷的理由正是「沒有到期來源」。
 
-- 兩判準皆適用：**120** 支，其中不一致 **35** 支（全部已裁定）
+- 兩判準皆適用：**121** 支，其中不一致 **35** 支（全部已裁定）
 - **只有一套判準：11** 支（`.sh`／`.plist` 沒有 Python AST，W1 結構性不適用）——**這一格沒有交叉複算**，不假裝有
 - 判定為寫入型：**60** 支（`scripts/**` 12、`docs/research/` 1、CLI 47）
 
@@ -166,15 +166,15 @@
 
 ## 引用完整性（不變式 3）
 
-全庫 `scripts/<name>.<ext>` 字面路徑共 **1056** 處。**只有 `enforced` 那一面強制**——其餘的過期是歷史事實不是缺陷：
+全庫 `scripts/<name>.<ext>` 字面路徑共 **1064** 處。**只有 `enforced` 那一面強制**——其餘的過期是歷史事實不是缺陷：
 
 | 面別 | 處數 | 強制？ | 為什麼 |
 |---|---:|---|---|
 | `scan` | 363 | 回報 | 掃描器產物 JSON 是當時的快照 |
 | `self` | 245 | 不適用 | 掃描器自身的說明範例 |
-| `enforced` | 230 | ✅ 強制 | `scripts/`、`src/`、活契約與設計文件——壞了就是現在的缺陷 |
+| `enforced` | 237 | ✅ 強制 | `scripts/`、`src/`、活契約與設計文件——壞了就是現在的缺陷 |
 | `historical` | 163 | 回報 | `docs/archive/**` 與卡片交付產物＝凍結證據，**本卡射程外** |
-| `fixture` | 55 | 不適用 | `tests/**` 的合成路徑；真實路徑壞掉 pytest 自己會紅（更強的機制） |
+| `fixture` | 56 | 不適用 | `tests/**` 的合成路徑；真實路徑壞掉 pytest 自己會紅（更強的機制） |
 
 **壞路徑——歷史面（僅回報）（52）**：
 
@@ -238,7 +238,7 @@
 
 判定為**高後果**的入口，argv 必須在主流程前被解析。**既有不合格者具名列入 allowlist**。
 
-高後果 **72** 支（其中非寫入型 **12** 支）。
+高後果 **73** 支（其中非寫入型 **13** 支）。
 
 ### 判準的形狀：出口目錄 ＋ 一台可達性引擎
 
@@ -260,7 +260,7 @@
 > **兩次都不是「少寫了一條正則」，是「判準的名字承諾了一致性、實作沒有給」。**所以第二次的修法不是再加一條，是把「出口是什麼」與「碰不碰得到」拆開。
 
 > [!important] **為什麼不掃 import 閉包**（W2 的射程，也是本判準改版前對 `.py` 用的射程）。
-> `httpx` 在 `cpbl.*` 相依圖裡到處都是，掃閉包會把只 import 了一個常數的唯讀腳本判成打網路的。**現算的差額**（每次重生清冊時重新量，不寫死；母體限 `.py` 入口 120 支，`.sh` 沒有 import 圖故不在本對照內）：閉包法命中 **58** 支、呼叫圖法 **44** 支，閉包法多出來的 **14** 支即誤判面。
+> `httpx` 在 `cpbl.*` 相依圖裡到處都是，掃閉包會把只 import 了一個常數的唯讀腳本判成打網路的。**現算的差額**（每次重生清冊時重新量，不寫死；母體限 `.py` 入口 121 支，`.sh` 沒有 import 圖故不在本對照內）：閉包法命中 **59** 支、呼叫圖法 **45** 支，閉包法多出來的 **14** 支即誤判面。
 > 最刺眼的一支是 `check_splits_pa_split1_results.py`——它從 `cpbl.ingest.cpbl_player_detail` **只 import 了 `APART_COMBOS` 這個 list 常數**，閉包法照樣判它打網路。**誤判要靠 allowlist 消化，而每多一條 allowlist 就離 `roadmap_lines.py` 的 `GATE_OVERRIDES` 近一步**——這裡要的是精確，不是寬。
 
 閉包法多判、呼叫圖法不判的 14 支：`cpbl-check-livelog`、`cpbl-classify-pitches-v2`、`cpbl-replay-livelog-extra`、`docs/research/DEV-CLI-HELP-GUARD1/audit_cli_help.py`、`docs/research/ISSUE-201/collect_matchup_pre2018.py`、`scripts/alert_ping.py`、`scripts/check_splits_pa_split1_results.py`、`scripts/data_tie_remedy1.py`、`scripts/g4_gate_report.py`、`scripts/g4_phase_a_metrics.py`、`scripts/ibb_ghost1_probe.py`、`scripts/pi_job_handoff.py`、`scripts/pi_night_source.py`、`scripts/verify_splits_pa_split1.py`
@@ -317,7 +317,7 @@ shell 沒有 argparse，判準原本是一條寬鬆正則（「有 `getopts`／`
 
 四支的 `--help` 零外部呼叫、零檔案產出，由 `tests/test_shell_help_guard.py` 以**副本 ＋ 假樁**逐支證明，並釘住「守衛之前不得有副作用」；該檔的 `test_every_safe_shell_is_covered_here` 使「清冊判 safe 卻沒人證明」直接 CI 紅。
 
-## 清冊：`scripts/**`（55）
+## 清冊：`scripts/**`（56）
 
 | 入口 | 分類 | 位置 | 應在 | 寫入 | runnable | 卡 | purpose_declared | purpose_verified |
 |---|---|---|---|---|---|---|---|---|
@@ -358,6 +358,7 @@ shell 沒有 argparse，判準原本是一條寬鬆正則（「有 `getopts`／`
 | `com.cpbl.scrape-daily.plist` | 常設工具 | `scripts/` | ✅ | 唯讀 | — | — | — | ⚠️ 未查證 |
 | `com.cpbl.weekly-box-revisions.plist` | 常設工具 | `scripts/` | ✅ | 唯讀 | — | — | — | ⚠️ 未查證 |
 | `com.cpbl.weekly-game-pitches.plist` | 常設工具 | `scripts/` | ✅ | 唯讀 | — | — | — | ⚠️ 未查證 |
+| `compare_head_managers.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ✅ --help 安全 | — | 歷任總教練全面比對（#494）：正式站回應存檔，逐列比對兩頁、加總、任期年份與修正前後差異。 | ⚠️ 未查證 |
 | `jobs.py` | 常設工具 | `scripts/` | ✅ | **寫** | ✅ --help 安全 | — | #393 Linux jobs：沿原業務入口直寫同一 DB；排程生命週期由主站承接。 | ⚠️ 未查證 |
 | `pa_transition_taxonomy.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ✅ --help 安全 | GAME-RECAP-PA1-TAXONOMY1 | GAME-RECAP-PA1-TAXONOMY1：canonical PA 狀態機 transition taxonomy 唯讀稽核。 | canonical taxonomy 的產生器（唯讀）；產物勿手改，改了要重跑 |
 | `pi_evening_handoff.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ⚠️ --help 不安全 | — | 由 jobs.py 的 Pi 晚間路徑發送 Box／PA 和評估 metadata，並點讀自己的回執。 | ⚠️ 未查證 |
