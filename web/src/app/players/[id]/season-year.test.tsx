@@ -7,7 +7,6 @@ import type { PlayerProfile, StatRow } from "@/lib/client";
 import { detail } from "@/lib/client";
 import { SplitsSection } from "./detail.tsx";
 import { PlayerHero } from "./hero.tsx";
-import { splitsYear } from "./layers.ts";
 import type { Ability, Role } from "./lib";
 
 const realFetch = globalThis.fetch;
@@ -21,8 +20,8 @@ const ABILITY = { batting: { season: CARD, career: CARD }, pitching: { season: C
 const hero = (currentSeason: number | null | undefined, role: Role = "batting", scope: "season" | "career" = "season") =>
   renderToStaticMarkup(<PlayerHero profile={PROFILE} careerStats={{ batting: ROW, pitching: ROW } as never} ability={ABILITY}
     role={role} s={ROW} scope={scope} currentSeason={currentSeason} />);
-const splits = (currentSeason: number | null | undefined, scope: "season" | "career" = "season") =>
-  renderToStaticMarkup(<SplitsSection id="1" role="batting" seasonKind="A" scope={scope} currentSeason={currentSeason} />);
+const splits = (year: number | null | undefined, scope: "season" | "career" = "season") =>
+  renderToStaticMarkup(<SplitsSection id="1" role="batting" seasonKind="A" scope={scope} answer={year === undefined ? undefined : { year }} />);
 /** 畫面文字＋朗讀文字（去掉標籤，避開 class 與圖形座標裡的數字）。 */
 const words = (html: string) => [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]).join(" ") + html.replace(/<[^>]+>/g, " ");
 const count = (html: string, text: string) => html.split(text).length - 1;
@@ -48,12 +47,6 @@ test("頁首：取不到或還在查年份時只寫「本季」，不補任何�
 
 test("頁首：生涯不帶年份", () => {
   assert.doesNotMatch(words(hero(2027, "batting", "career")), /20\d\d|本季/);
-});
-
-test("分項：本季用 API 的年份，生涯固定 9999，不受年份取不到影響", () => {
-  assert.deepEqual([splitsYear("season", 2026), splitsYear("season", 2027)], [2026, 2027]);
-  assert.deepEqual([splitsYear("season", null), splitsYear("season", undefined)], [null, undefined]);
-  assert.deepEqual([splitsYear("career", 2027), splitsYear("career", null), splitsYear("career", undefined)], [9999, 9999, 9999]);
 });
 
 test("分項：年份取不到顯示載入失敗，還在查則維持骨架；生涯照常載入", () => {

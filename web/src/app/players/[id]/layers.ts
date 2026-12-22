@@ -93,14 +93,6 @@ export function sparsePitchNote(pitches: number | null | undefined): string | nu
   return `本季僅 ${pitches} 顆逐球樣本（部分球場未配置追蹤設備），以下分布與比率僅供參考。`;
 }
 
-/**
- * 分項明細要抓的年份：生涯＝9999；本季＝API 回報的本季（#490）。
- * undefined＝還在查，null＝查不到；兩者都不得改猜年份送請求。
- */
-export function splitsYear(scope: PlayerScope, currentSeason: number | null | undefined): number | null | undefined {
-  return scope === "career" ? 9999 : currentSeason;
-}
-
 export type DataGroup =
   | "season" | "advanced" | "trend" | "traits"
   | "tracking" | "movement"
@@ -128,50 +120,5 @@ export function createLoadTracker(): (group: string, key: string) => boolean {
     if (seen.get(group) === key) return false;
     seen.set(group, key);
     return true;
-  };
-}
-
-/**
- * 球員頁目前確認到的本季（#478）。每次操作（網址的 scope／view／role／level 改變）都向 API 重新確認一次，
- * 同一個分頁跨過開幕日 00:00 後，新送出的本季請求才不會沿用去年。
- */
-export type SeasonCheck = {
-  /** 這份答案屬於哪一次操作；與目前的操作不同＝還在確認。 */
-  visit: string;
-  /** null＝查不到，不沿用上一次的年份（標示只寫「本季」、分項顯示載入失敗）。 */
-  season: number | null;
-  /** 最近一次查到的年份，與它不同就算換季。 */
-  last: number | null;
-  /** 換季次數：給不帶年份的資料（個人資料、投打對決）當重抓訊號。 */
-  switches: number;
-};
-
-export const seasonChecked = (prev: SeasonCheck | null, visit: string, season: number | null): SeasonCheck => ({
-  visit,
-  season,
-  last: season ?? prev?.last ?? null,
-  switches: (prev?.switches ?? 0) + (season != null && prev?.last != null && prev.last !== season ? 1 : 0),
-});
-
-/**
- * 本季資料的載入快取：同組同 key 且球季相同才沿用。回傳
- *   - null：手上的就是要的，不動；
- *   - "clear"：手上的已不適用，但年份還在確認，先清掉、不送請求；
- *   - 函式：現在去抓；回應回來時呼叫它，false 代表已被更新的請求取代，要丟掉。
- */
-export function createSeasonLoader(): (
-  group: string, key: string, checking: boolean, season: number | null | undefined,
-) => null | "clear" | (() => boolean) {
-  const held = new Map<string, { key: string; season: number | null | undefined }>();
-  return (group, key, checking, season) => {
-    const mine = held.get(group);
-    if (mine && mine.key === key && mine.season === season) return null;
-    if (checking) {
-      held.delete(group);
-      return "clear";
-    }
-    const next = { key, season };
-    held.set(group, next);
-    return () => held.get(group) === next;
   };
 }

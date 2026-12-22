@@ -15,16 +15,17 @@ import {
 } from "@/components/matchups/controls";
 import MatchupExplorer from "@/components/matchups/explorer";
 import type { Role } from "@/components/matchups/api";
+import type { SeasonAnswer } from "@/lib/season-answer";
 import type { PlayerScope } from "./layers";
 
-export function PlayerMatchupsSection({ id, role, name, scope, switches, onQuery }: {
+export function PlayerMatchupsSection({ id, role, name, scope, season, onQuery }: {
   id: string;
   role: Role;
   name: string | null;
   scope: PlayerScope;
-  /** 換季次數（SeasonCheck）；變了就重抓，保留使用者選的條件。 */
-  switches: number;
-  /** 使用者改了查詢條件：本區的請求由 API 決定本季，讓頁面同時重新確認年份。 */
+  /** 這次操作確認到的本季；"pending"＝還在確認。生涯範圍不看本季，不傳。 */
+  season: SeasonAnswer | "pending" | undefined;
+  /** 改查詢條件也是一次操作：讓頁面重新確認本季，確認後才送查詢。 */
   onQuery: () => void;
 }) {
   const [controls, setControls] = useState<MatchupControls>({
@@ -52,12 +53,12 @@ export function PlayerMatchupsSection({ id, role, name, scope, switches, onQuery
         </Link>
       </div>
       <MatchupExplorer
-        key={switches}
         pid={id}
         role={role}
         subjectName={name}
         controls={controls}
         onPatch={patch}
+        season={season}
         compactInsight
         hideScopeControl
       />

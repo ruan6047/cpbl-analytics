@@ -169,7 +169,8 @@ export const detail = {
     clientGet<VsTeamData>(`/api/v1/players/${id}/vs-team?role=${role}${year ? `&year=${year}` : ""}`),
   splits: (id: string, role: "batting" | "pitching", year: number, kind = "A") =>
     clientGet<SplitsData>(`/api/v1/players/${id}/splits?role=${role}&year=${year}&kind_code=${kind}`),
-  profile: (id: string) => clientGet<ProfileData>(`/api/v1/players/${id}/profile`),
+  profile: (id: string, season?: number) =>
+    clientGet<ProfileData>(`/api/v1/players/${id}/profile${season ? `?season=${season}` : ""}`),
   playerMatchups: (id: string, role: "batting" | "pitching", kind = "A") =>
     clientGet<PlayerMatchupsData>(`/api/v1/players/${id}/matchups?role=${role}&kind_code=${kind}`),
   season: (id: string, kind: "A" | "D" = "A", season?: number) =>

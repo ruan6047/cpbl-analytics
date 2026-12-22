@@ -7,19 +7,24 @@ import { type StatRow, detail } from "@/lib/client";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui";
 import { type Role, SPLIT_CATS, splitCat } from "./lib";
 import { CareerTable, SplitsTable } from "./parts";
-import { type PlayerScope, splitsYear } from "./layers";
+import type { PlayerScope } from "./layers";
+import { type SeasonAnswer, createSeasonLoader } from "@/lib/season-answer";
 
-export function SplitsSection({ id, role, seasonKind, scope, currentSeason }: {
+/** 生涯分項固定是 9999 那一列，不看本季。 */
+const CAREER: SeasonAnswer = { year: 9999 };
+
+export function SplitsSection({ id, role, seasonKind, scope, answer }: {
   id: string;
   role: Role;
   seasonKind: "A" | "D";
   scope: PlayerScope;
-  /** 這次操作確認到的本季（#490）；undefined＝還在確認，null＝取不到。 */
-  currentSeason: number | null | undefined;
+  /** 這次操作確認到的本季（season-answer.ts）；undefined＝還在確認。 */
+  answer: SeasonAnswer | undefined;
 }) {
   const [kinds, setKinds] = useState<string[]>(["A"]);
   const [splits, setSplits] = useState<StatRow[] | null>(null);
-  const year = splitsYear(scope, currentSeason);
+  const target = scope === "career" ? CAREER : answer;
+  const loader = useRef(createSeasonLoader());
   // 重抓（切 role／scope／鏡頭）時本區會退回骨架，高度大幅縮水會改變文件高度、
   // 讓瀏覽器把捲動位置往回夾（REVIEW-005 P1）。記住上次實際高度，載入中沿用為下限。
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -29,19 +34,16 @@ export function SplitsSection({ id, role, seasonKind, scope, currentSeason }: {
   }, [splits]);
 
   useEffect(() => {
-    if (year == null) { // 年份還沒查到或查不到：不猜年份、不送請求，也不留著上一個範圍的資料
-      setSplits(null);
-      return;
-    }
     // 本季分項依一/二軍鏡頭(seasonKind)；生涯分項用 kind 頁籤(A/C/E)
     const k = scope === "season" ? seasonKind : (kinds.length ? kinds.join(",") : "A");
-    let cancelled = false;
+    const next = loader.current("splits", `${id}-${role}-${scope}-${k}`, target);
+    if (!next) return;
     setSplits(null);
-    detail.splits(id, role, year, k)
-      .then((d) => { if (!cancelled) setSplits(d.items); })
-      .catch(() => { if (!cancelled) setSplits([]); });
-    return () => { cancelled = true; };
-  }, [id, role, scope, year, kinds, seasonKind]);
+    if (next === "clear" || target?.year == null) return; // 還在確認或查不到：不猜年份、不送請求
+    detail.splits(id, role, target.year, k)
+      .then((d) => { if (next.live()) setSplits(d.items); })
+      .catch(() => { if (next.live()) setSplits([]); });
+  }, [id, role, scope, target, kinds, seasonKind]);
 
   return (
     <section className="mb-6">
@@ -62,7 +64,7 @@ export function SplitsSection({ id, role, seasonKind, scope, currentSeason }: {
         )}
       </div>
       <div ref={bodyRef} style={!splits && lastHeight.current ? { minHeight: lastHeight.current } : undefined}>
-      {year === null ? <ErrorState>分項資料載入失敗，請稍後重新整理。</ErrorState>
+      {target?.year === null ? <ErrorState>分項資料載入失敗，請稍後重新整理。</ErrorState>
         : !splits ? <TableSkeleton rows={4} cols={role === "batting" ? 10 : 9} />
         : splits.length === 0 ? (
           <EmptyState>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  SPARSE_PITCHES, createLoadTracker, createSeasonLoader, seasonChecked, levelFromParams, loadGroup, playerNavFromParams,
+  SPARSE_PITCHES, createLoadTracker, levelFromParams, loadGroup, playerNavFromParams,
   primaryRole, roleFromParams, scopeFromParams, sparsePitchNote, viewFromParams, viewsFor,
 } from "./layers.ts";
 
@@ -118,30 +118,4 @@ test("不同 role 的資料各自獨立快取，互不覆蓋", () => {
     assert.equal(should(loadGroup(g, "pitching"), "p1-pitching"), true);
     assert.equal(should(loadGroup(g, "batting"), "p1-batting"), false, `${g} 切回不得重抓`);
   }
-});
-
-test("本季資料快取：同球季沿用，換季重抓；確認年份期間不送請求，過時的回應作廢（#478）", () => {
-  const load = createSeasonLoader();
-  assert.equal(load("season", "1-A", true, undefined), "clear"); // 首次還沒查到年份
-  const old = load("season", "1-A", false, 2026);
-  assert.ok(typeof old === "function" && old());
-  assert.equal(load("season", "1-A", true, 2026), null); // 重新確認期間留著已載入的
-  assert.equal(load("season", "1-A", false, 2026), null);
-  const next = load("season", "1-A", false, 2027);
-  assert.ok(typeof next === "function" && next());
-  assert.equal(old(), false);
-  assert.equal(load("season", "1-D", true, 2027), "clear"); // 換層級但年份還沒確認
-  assert.equal(next(), false);
-  assert.equal(typeof load("season", "1-A", false, 2027), "function");
-  assert.equal(typeof load("season", "1-A", false, null), "function"); // 查不到：重抓、不沿用去年
-});
-
-test("本季確認：查不到不沿用上次年份；中間斷過仍算換季，同一季不算（#478）", () => {
-  const a = seasonChecked(null, "v1", 2026);
-  assert.deepEqual(a, { visit: "v1", season: 2026, last: 2026, switches: 0 });
-  assert.equal(seasonChecked(a, "v2", 2026).switches, 0);
-  const lost = seasonChecked(a, "v2", null);
-  assert.deepEqual(lost, { visit: "v2", season: null, last: 2026, switches: 0 });
-  assert.deepEqual(seasonChecked(lost, "v3", 2027), { visit: "v3", season: 2027, last: 2027, switches: 1 });
-  assert.equal(seasonChecked(seasonChecked(null, "v1", null), "v2", 2027).switches, 0);
 });

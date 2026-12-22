@@ -8,11 +8,12 @@ import { EmptyState } from "@/components/ui";
 import { ContextSwitcher, HierarchicalTabs, TabPanel, type HierarchicalTabGroup } from "@/components/hierarchical-tabs";
 import { StickyNavBar } from "@/components/sticky-nav-bar";
 import { TraitsContent, type TraitsData } from "@/components/traits-content";
+import { createSeasonLoader, useSeasonAnswer } from "@/lib/season-answer";
 import { codeFromName, teamColor } from "@/lib/teams";
 import { type Ability, type CareerStats, type Disc, type Role } from "./lib";
 import {
-  type PlayerLevel, type PlayerScope, type PlayerView, type SeasonCheck, createLoadTracker, createSeasonLoader,
-  loadGroup, playerNavFromParams, roleLabel, seasonChecked, viewsFor,
+  type PlayerLevel, type PlayerScope, type PlayerView, createLoadTracker, loadGroup,
+  playerNavFromParams, roleLabel, viewsFor,
 } from "./layers";
 import { CareerYearlySection, SplitsSection } from "./detail";
 import { type FieldLeague, FieldingSection } from "./fielding";
@@ -67,45 +68,29 @@ export default function PlayerPage() {
   const [careerStats, setCareerStats] = useState<CareerStats | null>(null);
   const [ability, setAbility] = useState<Ability | null>(null);
 
-  // 本季年份（#478）：每次操作都重新確認，頁首標示與所有本季請求共用同一個答案。
-  // currentSeason：undefined＝從未查到，null＝這次查不到；checking 期間仍是上一次的答案，只供顯示、不得拿去送請求。
-  const visit = `${id}?${params.toString()}`;
-  const [check, setCheck] = useState<SeasonCheck | null>(null);
-  const checking = check?.visit !== visit;
-  const currentSeason = check?.season;
-  const switches = check?.switches ?? 0;
-  useEffect(() => {
-    let stale = false;
-    detail.currentSeason().catch(() => null).then((s) => {
-      if (!stale) setCheck((prev) => seasonChecked(prev, visit, s));
-    });
-    return () => { stale = true; };
-  }, [visit]);
-  // 投打對決區改條件不換網址，請求也不帶年份：另外確認一次。查不到就維持現狀，不為一次篩選清掉整頁。
-  const rechecks = useRef(0);
-  const recheck = () => {
-    const mine = ++rechecks.current;
-    detail.currentSeason().then((s) => {
-      if (s != null && mine === rechecks.current) setCheck((prev) => (prev?.visit === visit ? seasonChecked(prev, visit, s) : prev));
-    }).catch(() => {});
-  };
+  // 本季年份（#478）：這一頁唯一的來源，規則見 season-answer.ts。送請求只用 answer，shown 只供頁首標示。
+  const { answer, shown, ask } = useSeasonAnswer(`${id}?${params.toString()}`);
+  // 本季資料一律走這裡：帶同一個確認過的年份（查不到就不帶，由 API 決定），換季就重抓，過時的回應丟掉。
+  const seasonLoader = useRef(createSeasonLoader());
+  const loadSeason = useCallback((group: string, key: string, clear: () => void,
+    run: (year: number | undefined, fresh: <T>(set: (v: T) => void) => (v: T) => void, drop: () => void) => void, eager = false) => {
+    const next = seasonLoader.current(group, key, answer, eager);
+    if (!next) return;
+    clear();
+    if (next !== "clear") run(answer?.year ?? undefined, (set) => (v) => { if (next.live()) set(v); }, next.drop);
+  }, [answer]);
 
+  useEffect(() => { setNotFound(false); setProfile(null); setCareerStats(null); }, [id]);
+  // 首屏先抓、換季重抓；重抓失敗時留著原本的，下一次操作再試。
   useEffect(() => {
-    setNotFound(false);
-    setProfile(null);
-    detail.profile(id).then((d) => d.player ? setProfile(d.player) : setNotFound(true))
-      .catch(() => setNotFound(true));
-    detail.careerStats(id).then(setCareerStats).catch(() => setCareerStats(null));
-  }, [id]);
-
-  // 換季後，個人資料（登錄層級、守位）與生涯累計也要更新；不先清空，失敗就留著原本的。
-  useEffect(() => {
-    if (switches === 0) return;
-    let stale = false;
-    detail.profile(id).then((d) => { if (!stale && d.player) setProfile(d.player); }).catch(() => {});
-    detail.careerStats(id).then((d) => { if (!stale) setCareerStats(d); }).catch(() => {});
-    return () => { stale = true; };
-  }, [id, switches]);
+    loadSeason("profile", id, () => {}, (year, fresh, drop) => {
+      detail.profile(id, year).then(fresh((d) => d.player ? setProfile(d.player) : setNotFound(true)))
+        .catch(fresh(() => { drop(); setNotFound(true); }));
+    }, true);
+    loadSeason("careerStats", id, () => {}, (_year, fresh, drop) => {
+      detail.careerStats(id).then(fresh(setCareerStats)).catch(fresh(drop));
+    }, true);
+  }, [id, loadSeason]);
 
   const roles: Role[] = [];
   if (profile?.is_batter || profile?.was_batter || profile?.farm_batter) roles.push("batting");
@@ -144,15 +129,6 @@ export default function PlayerPage() {
   const once = (group: string, key: string, run: () => void) => {
     if (tracker.current(group, key)) run();
   };
-  // 本季資料一律走這裡：帶同一個確認過的年份（查不到就不帶，由 API 決定），換季就重抓，過時的回應丟掉。
-  const seasonLoader = useRef(createSeasonLoader());
-  const loadSeason = useCallback((group: string, key: string, clear: () => void,
-    run: (year: number | undefined, fresh: <T>(set: (v: T) => void) => (v: T) => void) => void) => {
-    const next = seasonLoader.current(group, key, checking, currentSeason);
-    if (!next) return;
-    clear();
-    if (next !== "clear") run(currentSeason ?? undefined, (set) => (v) => { if (next()) set(v); });
-  }, [checking, currentSeason]);
 
   useEffect(() => {
     loadSeason("ability", id, () => setAbility(null), (year, fresh) => {
@@ -259,7 +235,7 @@ export default function PlayerPage() {
     });
   }, [id, nav.scope, nav.view, nav.role, profile]);
 
-  if (notFound) return <p className="text-sm text-muted">查無此球員。</p>;
+  if (notFound && !profile) return <p className="text-sm text-muted">查無此球員。</p>;
   if (!profile) return <EmptyState>載入中…</EmptyState>;
 
   const seasonRow = nav.role === "batting" ? season?.batting ?? null : season?.pitching ?? null;
@@ -276,7 +252,7 @@ export default function PlayerPage() {
   return (
     <div style={{ "--hover-color": color } as React.CSSProperties}>
       <PlayerHero profile={profile} careerStats={careerStats} ability={ability} role={nav.role}
-        s={seasonRow} scope={nav.scope} currentSeason={currentSeason} />
+        s={seasonRow} scope={nav.scope} currentSeason={shown?.year} />
 
       <PlayerNavigation nav={nav} roles={roles} hasLevelChoice={hasLevelChoice}
         onScope={(scope) => replaceNav({ scope, view: "overview" })}
@@ -317,9 +293,9 @@ export default function PlayerPage() {
               <section className="mb-6"><VsTeamCard vsTeam={vsTeam} role={nav.role} /></section>
             )}
             <SplitsSection key={`splits-${id}-${nav.scope}-${nav.role}`} id={id} role={nav.role}
-              seasonKind={nav.level} scope={nav.scope} currentSeason={checking ? undefined : currentSeason} />
+              seasonKind={nav.level} scope={nav.scope} answer={answer} />
             <PlayerMatchupsSection key={`matchups-${id}-${nav.scope}-${nav.role}`} id={id}
-              role={nav.role} name={profile.name} scope={nav.scope} switches={switches} onQuery={recheck} />
+              role={nav.role} name={profile.name} scope={nav.scope} season={nav.scope === "season" ? answer ?? "pending" : undefined} onQuery={ask} />
           </>
         )}
 
