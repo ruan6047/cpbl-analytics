@@ -1,0 +1,2 @@
+# #491：ruan 免密碼只能讀整張卡、或把「上次映像檔的指紋」作廢。裝到 /etc/sudoers.d/cpbl491-pi（0440）。
+ruan ALL=(root) NOPASSWD: /usr/local/sbin/cpbl491-pi image, /usr/local/sbin/cpbl491-pi invalidate

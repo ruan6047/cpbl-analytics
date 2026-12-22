@@ -168,6 +168,7 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 - VPS 的 `prod_cpbl_live_worker`：常駐容器，休季行為未查。
 - `config/launchd/com.cpbl.lineup-announcements.plist`：未安裝，registry 沒有登記。
 - 樹莓派取源（#393 WP3）：實測中，沒有排程。
+- VPS 與樹莓派各一支 `cpbl491-heartbeat.timer`（#491）：停擺通知與映像檔指紋比對，單元檔在 `ops/backup/`，見 `docs/AI_RUNBOOK.md` §11.4。
 
 ---
 

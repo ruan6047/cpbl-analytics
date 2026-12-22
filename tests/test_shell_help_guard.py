@@ -59,8 +59,11 @@ ROOT = Path(__file__).resolve().parents[1]
 #
 # `weekly-box-revisions.sh` 是 #416 補進來的第七支。它本來就有 `case "${1:-}"` 守衛，
 # 清冊判 unsafe 只因形狀不是 canonical；#416 把形狀對齊，行為除空字串參數外不變。
+#
+# `pi_image.sh` 是 #491 新增的第八支：讀樹莓派整張記憶卡並輪替本機映像檔。
 GUARDED_SHELLS = (
     "scripts/backup-prod-db.sh",
+    "scripts/pi_image.sh",
     "scripts/postseason-evening.sh",
     "scripts/refresh-cpbl-prod.sh",
     "scripts/schedule-watchdog.sh",

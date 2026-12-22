@@ -1,0 +1,10 @@
+[Unit]
+Description=CPBL host alive and image fingerprint ping (#491)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cpbl491-heartbeat
+TimeoutStartSec=600
+Nice=10

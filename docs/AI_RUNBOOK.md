@@ -1534,3 +1534,9 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 - 服務端：需求方在 healthchecks 暫停或刪除 check。
 - 殘餘風險（規劃 1 §8）：第三方服務中斷時沒有告警；服務端排程設定與 `scripts/schedule-registry.json` 的 `alert` 段可能漂移（本機核對不到 SaaS 端）；
   「服務端通知送不出去」不在沉默告警涵蓋內。
+
+### 11.4 VPS／樹莓派停擺與樹莓派映像檔（#491；草稿，待 WP4 演練定稿）
+
+- check：`vps-alive`、`pi-alive`（每小時報平安，約 6 小時沒消息就寄信）、`pi-image`（樹莓派有改動但映像檔沒跟上就變紅）。由兩台主機自己的 `cpbl491-heartbeat.timer` 送，與本節上述 Mac 端模組、`.env` 金鑰無關；不看任何 cpbl 業務服務。
+- 安裝、撤除、指紋範圍：[`ops/backup/README.md`](../ops/backup/README.md)。收到通知後做什麼、樹莓派重建步驟：[`docs/ops/PI_REBUILD.md`](ops/PI_REBUILD.md)。
+- 改完樹莓派的程式、設定、排程或金鑰，在家裡網路跑一次 `bash scripts/pi_image.sh`。
