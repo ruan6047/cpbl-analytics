@@ -86,7 +86,7 @@ test("球員 metadata：500／斷線／壞 JSON 都退回中性標題，恢復�
     if (mode === "down") throw new TypeError("fetch failed");
     if (mode === "500") return new Response("{}", { status: 500 });
     if (mode === "badjson") return new Response("<html>", { status: 200 });
-    return new Response(JSON.stringify({ player: { name: "恢復姓名" } }));
+    return new Response(JSON.stringify({ player: { name: "恢復姓名" } }), { headers: { "X-Cpbl-Season": "2026" } });
   }) as typeof fetch;
   try {
     for (const m of ["500", "down", "badjson"] as const) {

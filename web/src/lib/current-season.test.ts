@@ -104,11 +104,23 @@ test("回應途中切季：與任何鍵都不相符，不存", async () => {
   assert.equal(shared.store.size, 0);
 });
 
-test("舊版 API 沒有標頭：照原本方式共用", async () => {
+test("沒有球季標頭的回應：照常顯示、不存；之後拿到有標頭的新球季才存（審核 r2 F3）", async () => {
+  const shared = memorySharedCache();
+  setSharedCacheForTest(shared.impl);
+  let answered = 2026;
+  splitApi(2027, () => answered, (s) => (s === 2027 ? "2027" : null));
+  assert.equal((await readStandings()).current_season, 2026);
+  assert.equal(shared.store.size, 0);
+  answered = 2027;
+  assert.equal((await readStandings()).current_season, 2027);
+  assert.equal(shared.store.size, 1);
+});
+
+test("沒有球季標頭：內容與鍵同一季也不存，每次都向 API 取", async () => {
   const shared = memorySharedCache();
   setSharedCacheForTest(shared.impl);
   splitApi(2026, () => 2026, () => null);
   await readStandings();
   await readStandings();
-  assert.deepEqual([calls.length, shared.store.size], [1, 1]);
+  assert.deepEqual([calls.length, shared.store.size], [2, 0]);
 });

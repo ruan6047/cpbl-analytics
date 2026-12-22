@@ -20,6 +20,9 @@ let shared = memorySharedCache();
 beforeEach(() => { shared = memorySharedCache(); setSharedCacheForTest(shared.impl); setCacheSeasonForTest("2026"); });
 afterEach(() => { globalThis.fetch = realFetch; setSharedCacheForTest(null); resetCacheSeasonForTest(); });
 
+/** 與快取鍵同一季的標頭：沒有它就不會寫入共享快取（#490）。 */
+const SHARED = { status: 200, headers: { "X-Cpbl-Season": "2026" } };
+
 function respond(make: () => Response | Promise<Response>) {
   const calls: { url: string; init: Init }[] = [];
   globalThis.fetch = (async (url: string, init: Init) => {
@@ -93,7 +96,7 @@ test("內層 fetch 一律 no-store＋逾時訊號、不帶 next.revalidate（不
 });
 
 test("成功共享：可快取端點在 TTL 內第二次呼叫不再發 API，鍵含路徑與原端點 TTL", async () => {
-  const calls = respond(() => new Response(JSON.stringify({ years: [2026] }), { status: 200 }));
+  const calls = respond(() => new Response(JSON.stringify({ years: [2026] }), SHARED));
   assert.deepEqual(await api.seasons("A"), { years: [2026] });
   assert.deepEqual(await api.seasons("A"), { years: [2026] });
   assert.equal(calls.length, 1);
@@ -122,7 +125,7 @@ test("失敗不共享：500／斷線／壞 JSON 都不寫入共享快取，下�
   ] as const) {
     shared = memorySharedCache(); setSharedCacheForTest(shared.impl);
     let up = false;
-    const calls = respond(() => up ? new Response(JSON.stringify({ items: ["ok"] }), { status: 200 }) : bad());
+    const calls = respond(() => up ? new Response(JSON.stringify({ items: ["ok"] }), SHARED) : bad());
     assert.equal(failed(await settle(api.franchises())), true, label);
     assert.equal(shared.store.size, 0, `${label} 不得寫入`);
     up = true;

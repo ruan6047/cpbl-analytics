@@ -27,7 +27,7 @@ export async function fetchApiJson<T>(base: string, path: string, timeoutMs = SS
   return (await fetchApi<T>(base, path, timeoutMs)).data;
 }
 
-/** 同上，另帶回應該請求的 API 行程當時的本季（`X-Cpbl-Season`，#490）；舊版 API 沒有這個標頭時為 null。 */
+/** 同上，另帶回應該請求的 API 行程當時的本季（`X-Cpbl-Season`，#490）；舊版 API 沒有這個標頭時為 null，api-cache.ts 不共用。 */
 export async function fetchApi<T>(base: string, path: string, timeoutMs = SSR_FETCH_TIMEOUT_MS): Promise<{ data: T; season: string | null }> {
   let res: Response;
   try {

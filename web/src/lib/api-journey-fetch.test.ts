@@ -19,7 +19,7 @@ function stubFetch() {
   calls = [];
   globalThis.fetch = (async (url: string, init: Call["init"]) => {
     calls.push({ url: String(url), init });
-    return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response("{}", { status: 200, headers: { "Content-Type": "application/json", "X-Cpbl-Season": "2026" } });
   }) as typeof fetch;
 }
 
