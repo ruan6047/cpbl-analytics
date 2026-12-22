@@ -18,10 +18,12 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 LANE = Path(__file__).resolve().parents[1] / "ops" / "vps" / "season-lane"
 HOST_ROOT = "/var/lib/cpbl393-scoped-publish"
 FAKE_BASE = "ab" * 32  # 假值：生涯基底指紋
+FAKE_IMAGE = "sha256:" + "cd" * 32  # 假值：lane 專用映像
 
 
 def _module(name):
@@ -138,6 +140,7 @@ class Launcher:
     def install(self, rendered, *, gates=True):
         for name in ("approved.json", "daily-approved.json"):
             (self.base / name).write_bytes((rendered / name).read_bytes())
+        (self.base / "image-id").write_text(FAKE_IMAGE + "\n")
         if gates:
             for gate in rendered.glob("*writer-go"):
                 (self.root / "enabled" / gate.name).write_bytes(gate.read_bytes())
@@ -183,6 +186,60 @@ def test_gate_named_for_this_year_but_bound_to_something_else_is_refused(tmp_pat
     assert host.calls == []
 
 
+# ------------------------------------------------------------------ 只給 lane 用的映像
+
+def _files(argv):
+    return [argv[i + 1] for i, item in enumerate(argv) if item == "-f"]
+
+
+def test_lane_image_comes_from_its_own_root_only_record(tmp_path, monkeypatch):
+    _, rendered = _render(tmp_path, 2027)
+    host = Launcher(tmp_path, monkeypatch, 2027)
+    host.install(rendered)
+    host.module.launch("daily")
+    (_, argv, env), = host.calls
+    assert env["VPS_SEASON_IMAGE"] == FAKE_IMAGE
+    assert ("image-id", 0o600, 0) in host.sealed
+    # 共用 compose 先載入、lane 疊加檔在後：image 由後者覆蓋，共用檔本身不動。
+    assert _files(argv) == [str(host.root / "compose.yml"), *(str(host.base / name) for name in (
+        "compose.season.yml", "compose.season-models.yml", "compose.season-pi-source.yml"))]
+    host.calls.clear()
+    host.module.launch("weekly")
+    assert _files(host.calls[0][1]) == [str(host.root / "compose.yml"), *(str(host.base / name) for name in (
+        "compose.season.yml", "compose.season-pi-source.yml"))]
+
+
+@pytest.mark.parametrize("body", ["", "cpbl-analytics-runtime-jobs:latest", "sha256:" + "cd" * 31, FAKE_IMAGE + "\nextra"])
+def test_lane_image_must_be_an_immutable_id(tmp_path, monkeypatch, body):
+    _, rendered = _render(tmp_path, 2027)
+    host = Launcher(tmp_path, monkeypatch, 2027)
+    host.install(rendered)
+    (host.base / "image-id").write_text(body)
+    with pytest.raises(ValueError, match="season_image"):
+        host.module.launch("daily")
+    assert host.calls == []
+
+
+def _compose(name):
+    return yaml.safe_load((LANE / name).read_text(encoding="utf-8"))["services"]
+
+
+def test_overlay_pins_the_lane_image_and_mounts_no_source_over_it():
+    """舊疊加檔把 16 支主機程式 bind 進容器；換映像後若留著，舊程式會蓋掉新映像。"""
+    services = _compose("compose.season.yml")
+    assert list(services) == ["publish"]
+    publish = services["publish"]
+    assert publish["image"].startswith("${VPS_SEASON_IMAGE:?")
+    assert [(mount["source"], mount["target"], mount["read_only"]) for mount in publish["volumes"]] == [
+        ("${VPS_SEASON_POLICY_FILE:?bound policy required}", "/run/cpbl-season-policy.json", True)]
+    assert publish["command"][0].startswith("${VPS_SEASON_JOB:?")
+    for path in LANE.glob("compose*.yml"):
+        for mount in _compose(path.name)["publish"].get("volumes", []):
+            assert not mount["target"].startswith(("/app/.venv", "/app/src", "/app/jobs")), path.name
+    models, = _compose("compose.season-models.yml")["publish"]["volumes"]
+    assert (models["source"], models["target"]) == (f"{HOST_ROOT}/lane-478/model-data", "/app/data/mlb")
+
+
 def test_launcher_source_has_no_fixed_season():
     assert not re.search(r"20[2-9]\d", (LANE / "run.py").read_text(encoding="utf-8"))
 
@@ -207,7 +264,7 @@ def _unit(name):
 def test_lane_units_leave_the_year_to_the_launcher(name, lane, card):
     text = (LANE / name).read_text(encoding="utf-8")
     assert not re.search(r"20[2-9]\d|writer-go", text)
-    base = f"{HOST_ROOT}/weekly-pitches-vps"
+    base = f"{HOST_ROOT}/lane-478"
     assert re.findall(r"^ConditionPathExists=(.*)$", text, re.M) == [f"{base}/{card}"]
     assert _unit(name)["Service"]["ExecStart"] == f"/usr/bin/python3 -I -B {base}/run.py{lane}"
     assert str(_module("run").BASE) == base

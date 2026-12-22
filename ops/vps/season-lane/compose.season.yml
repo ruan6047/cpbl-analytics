@@ -1,5 +1,8 @@
+# lane 專用疊加檔。image 蓋掉共用 compose.yml 的發布端映像（值由 run.py 從 image-id 檔帶入）。
+# 不得再 bind 主機上的程式檔：會蓋掉新映像內的同名檔。程式一律由映像提供。
 services:
   publish:
+    image: "${VPS_SEASON_IMAGE:?lane image id required}"
     command:
       - "${VPS_SEASON_JOB:?trusted lane required}"
       - --policy
@@ -8,87 +11,7 @@ services:
       - "${VPS_SEASON_POLICY_SHA256:?trusted policy digest required}"
     volumes:
       - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/scripts/jobs.py"
-        target: "/app/jobs/jobs.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_season_pipeline.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_season_pipeline.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_season_daily.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_season_daily.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_derived.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_derived.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_weekly_pitches.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_weekly_pitches.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_pitch_reconcile.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_pitch_reconcile.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_pitch_weekly.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_pitch_weekly.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/models/pitch_type.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/models/pitch_type.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/models/pitch_type_v2.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/models/pitch_type_v2.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
         source: "${VPS_SEASON_POLICY_FILE:?bound policy required}"
         target: "/run/cpbl-season-policy.json"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_www_residual.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_www_residual.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: "/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/pi_www_residual.py"
-        target: "/app/.venv/lib/python3.12/site-packages/cpbl/ingest/pi_www_residual.py"
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_stats_canonical.py
-        target: /app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_stats_canonical.py
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_season_splits.py
-        target: /app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_season_splits.py
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/splits_calc.py
-        target: /app/.venv/lib/python3.12/site-packages/cpbl/ingest/splits_calc.py
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/vps_pi_pipeline.py
-        target: /app/.venv/lib/python3.12/site-packages/cpbl/ingest/vps_pi_pipeline.py
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/src/cpbl/ingest/pi_www_scoped_broker.py
-        target: /app/.venv/lib/python3.12/site-packages/cpbl/ingest/pi_www_scoped_broker.py
         read_only: true
         bind: {create_host_path: false}

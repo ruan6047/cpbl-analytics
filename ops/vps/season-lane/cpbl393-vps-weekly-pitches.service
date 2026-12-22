@@ -1,12 +1,12 @@
 [Unit]
 Description=CPBL VPS A/D weekly Stats pitches, approved season scope only
 After=docker.service
-ConditionPathExists=/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/approved.json
+ConditionPathExists=/var/lib/cpbl393-scoped-publish/lane-478/approved.json
 
 [Service]
 Type=oneshot
 WorkingDirectory=/var/lib/cpbl393-scoped-publish
-ExecStart=/usr/bin/python3 -I -B /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/run.py
+ExecStart=/usr/bin/python3 -I -B /var/lib/cpbl393-scoped-publish/lane-478/run.py
 TimeoutStartSec=720
 TimeoutStopSec=60
 PrivateTmp=yes

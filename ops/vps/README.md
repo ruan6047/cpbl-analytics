@@ -9,6 +9,26 @@
 | `cpbl469-champion-autofill.timer` | 每日 12:10（Asia/Taipei），避開 #393 每日 11:10 與週一 13:10；`Persistent=true` |
 
 - 程式隨主站一般部署（bump submodule → Deploy 重建 `prod_cpbl_api`）送到；timer 裝一次後不用跟著換版。
-- 不屬 #393 lane（`/var/lib/cpbl393-*`、`cpbl393-*` timer），也不登記在 `scripts/schedule-registry.json`
+- 冠軍補列不屬 #393 lane（`/var/lib/cpbl393-*`、`cpbl393-*` timer），也不登記在 `scripts/schedule-registry.json`
   （該表只描述 Mac launchd job，由 `scripts/schedule_watch.py` 以 plist 對帳）。
 - 靜態契約測試：`tests/test_champion_autofill_units.py`。
+
+## 賽季寫入 lane（`season-lane/`，#393 建立、#478 納入版控）
+
+每日 11:10 與週一 13:10 由 systemd timer 啟動 `run.py`，以 lane 專用映像跑
+`/app/jobs/jobs.py vps-season-daily|weekly`，寫逐場、逐球、打席、分項、進階與對戰。
+
+| 檔案 | 主機位置 | 作用 |
+|---|---|---|
+| `run.py` | `/var/lib/cpbl393-scoped-publish/lane-478/` | 核對當年啟用檔與授權檔後 `docker compose run`；沒有當年啟用檔就回 `held_no_policy`、不寫 |
+| `compose.season*.yml` | 同上 | 疊加在共用 `compose.yml` 之上：lane 映像、授權檔、模型資料、Pi 來源請求目錄 |
+| `cpbl393-vps-season-daily.*`、`cpbl393-vps-weekly-pitches.*` | `/etc/systemd/system/` | 兩個 lane 的 service 與 timer |
+| `cpbl393-scoped-non-a-results.service.d/20-df-authority.conf` | 同名目錄 | 二軍賽程發布端的當年核准條件 |
+| `render_policy.py` | 不安裝，在暫存目錄執行 | `--year <年>` 產生兩份授權檔與三個啟用檔 |
+
+- **只在主機、不得提交**：授權檔、啟用檔、`image-id`（一行 `sha256:<64 碼>`，root:root 0600）、
+  `model-data/`、環境檔（沿用 `weekly-pitches-vps/weekly-pitches.env`）。
+- **年份**：啟用檔名與內容都帶年份，程式以台北今年比對；授權檔在當年 12-31 到期。去年的檔留在原地不會生效。
+- **映像**：只由 `image-id` 決定；共用 `compose.yml` 釘的映像屬於各發布端，換 lane 映像時不動它。
+  疊加檔不得 bind 主機上的程式檔，否則會蓋掉映像內的新版。
+- 靜態與行為測試：`tests/test_vps_season_lane_478.py`。

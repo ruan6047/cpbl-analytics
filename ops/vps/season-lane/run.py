@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 from datetime import datetime
@@ -10,7 +11,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path("/var/lib/cpbl393-scoped-publish")
-BASE = ROOT / "weekly-pitches-vps"
+BASE = ROOT / "lane-478"
+# 容器環境檔（含連線設定）沿用原目錄那一份：只讀、不複製，機密只留一處。
+ENV_FILE = ROOT / "weekly-pitches-vps" / "weekly-pitches.env"
 TZ = ZoneInfo("Asia/Taipei")
 # 啟用檔名帶年份、內容的 year 也要相符：只有「台北今年」核准的檔能啟動，舊年度的檔留在原地也無效。
 IDENTITY = {"weekly": ("weekly-pitches-vps-{year}-writer-go","approved.json","vps-season-weekly"),
@@ -36,7 +39,7 @@ def launch(lane):
         if json.loads(sealed(gate,0o600,0))!={"version":1,"scope":"vps-season-box","year":year}:
             raise ValueError("season_gate_binding")
         base_cmd=("/usr/bin/docker","compose","--project-name","cpbl393-scoped-publish","--env-file",
-                  str(BASE/"weekly-pitches.env"),"-f",str(ROOT/"compose.yml"),"-f",str(BASE/"compose.season-box.yml"),
+                  str(ENV_FILE),"-f",str(ROOT/"compose.yml"),"-f",str(BASE/"compose.season-box.yml"),
                   "--profile","scoped-publish","run","--rm","--no-deps","-T",
                   "--name","cpbl393-vps-season-box-once","publish")
         os.execve(base_cmd[0],base_cmd,{"PATH":"/usr/bin:/bin","LANG":"C","LC_ALL":"C"})
@@ -49,6 +52,10 @@ def launch(lane):
     binding=json.loads(sealed(gate,0o600,0))
     if binding!={"version":1,"scope":job,"year":year,"policy_sha256":hashvalue}:
         raise ValueError("season_gate_binding")
+    # lane 專用映像：共用 compose.yml 釘的映像屬於發布端，不在這裡改，只由 lane 的疊加檔覆蓋。
+    image=sealed(BASE/"image-id",0o600,0).decode("ascii").removesuffix("\n")
+    if not re.fullmatch("sha256:[0-9a-f]{64}",image):
+        raise ValueError("season_image")
     policy=json.loads(body)
     config=("-f",str(BASE/"compose.season-models.yml")) if lane=="daily" and "labels" in policy.get("daily",[]) else ()
     if policy.get("allow_www") is True and (
@@ -56,9 +63,9 @@ def launch(lane):
     ):
         config+=("-f",str(BASE/"compose.season-pi-source.yml"))
     env={"PATH":"/usr/bin:/bin","LC_ALL":"C","LANG":"C","VPS_SEASON_POLICY_FILE":str(card),
-         "VPS_SEASON_POLICY_SHA256":hashvalue,"VPS_SEASON_JOB":job}
+         "VPS_SEASON_POLICY_SHA256":hashvalue,"VPS_SEASON_JOB":job,"VPS_SEASON_IMAGE":image}
     cmd=("/usr/bin/docker","compose","--project-name","cpbl393-scoped-publish","--env-file",
-         str(BASE/"weekly-pitches.env"),"-f",str(ROOT/"compose.yml"),"-f",str(BASE/"compose.season.yml"),
+         str(ENV_FILE),"-f",str(ROOT/"compose.yml"),"-f",str(BASE/"compose.season.yml"),
          *config,"--profile","scoped-publish","run","--rm","--no-deps","-T",
          "--name",f"cpbl393-vps-season-{lane}-once","publish")
     os.execve(cmd[0],cmd,env)
