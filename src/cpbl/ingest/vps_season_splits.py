@@ -13,6 +13,8 @@ KEYS = {
     "batting_vs_team": ("acnt","fight_team_code"),
     "pitching_vs_team": ("acnt","fight_team_code"),
 }
+CAREER = 9999
+SPLIT_COLUMNS = {"batting": tuple(splits_calc._BSCB_COLS), "pitching": tuple(splits_calc._PSCB_COLS)}
 
 
 def career_base_fingerprint(c):
@@ -26,6 +28,26 @@ def career_base_fingerprint(c):
         _need({row["kind_code"] for row in rows}=={"A","D"},"derived_splits_career_base_absent")
         result[side]=rows
     return _digest(result)
+
+
+def read_counts(c,year,kinds):
+    """各鍵的計數欄；``year=None`` 讀生涯基底。NULL 視為 0，投球局數一律換成總出局數。"""
+    result={}
+    for side,cols in SPLIT_COLUMNS.items():
+        def value(col):
+            field=sql.SQL("COALESCE({},0)").format(sql.Identifier(col))
+            if year is not None and col=="inning_pitched_div3":  # 主表拆成整數局與餘出局；基底已是總出局數
+                return sql.SQL("COALESCE(inning_pitched_cnt,0)*3+{}").format(field)
+            return field
+        query=sql.SQL("""SELECT kind_code,acnt,item_group_code,item_index,item_name,{values} FROM {table}
+                         WHERE kind_code=ANY(%s)""").format(
+            values=sql.SQL(",").join(map(value,cols)),
+            table=sql.Identifier("cpbl",side+("_splits_career_base" if year is None else "_splits")))
+        params=[list(kinds)]
+        if year is not None:
+            query,params=query+sql.SQL(" AND year=%s"),[*params,year]
+        result[side]={tuple(row[:5]):tuple(row[5:]) for row in c.execute(query,params).fetchall()}
+    return result
 
 
 def _coverage(c,year,kind):
