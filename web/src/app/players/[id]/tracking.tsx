@@ -105,15 +105,19 @@ export function TrackingSection({ disc, role, seasonKind }: { disc: Disc | null;
               <h3 className="text-sm font-medium text-muted">
                 {role === "batting" ? "好球帶熱區 · 打擊表現" : "進壘位置 · 壓制表現"}
               </h3>
-              <InfoDot label="好球帶熱區說明" content={["白色是本人平均，「—」是樣本不足。從捕手方向看。", "場內球不含三振。"]} />
+              {/* 投球分佈那一格的白色是 13 區均勻、不是本人平均（perf-heatmap 的 usage 基準），要分開講 */}
+              <InfoDot label="好球帶熱區說明" content={[
+                ...(role === "pitching"
+                  ? ["投球分佈的白色是 13 區均勻，其他圖的白色是本人平均。", "「—」是樣本不足。從捕手方向看。"]
+                  : ["白色是本人平均，「—」是樣本不足。從捕手方向看。"]),
+                "場內球不含三振。",
+              ]} />
             </div>
             <Card className={`grid grid-cols-2 gap-3 ${role === "batting" ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"}`}>
               {grids.map(([m, t]) => <Grid3x3 key={m} points={pointsF} metric={m} title={t} />)}
             </Card>
             <div className="mt-2 flex items-center justify-center gap-2 text-[10px] text-faint">
               低<span className="inline-block h-2 w-20 rounded-full" style={{ background: PR_GRADIENT }} />高
-              {/* 投球分佈那一格的白色不是本人平均，核定的提示沒寫到，短標留在畫面（#498 待裁） */}
-              {role === "pitching" && <span>分佈格＝13 區均勻基準</span>}
             </div>
           </div>
           );

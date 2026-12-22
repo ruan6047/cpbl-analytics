@@ -49,11 +49,15 @@ test("逐球追蹤：少於 50 球才出現驚嘆號，球數留在標題", () =
   assert.ok(!dots(enough).some((d) => d.kind === "limited"));
 });
 
-test("好球帶熱區：投手的投球分佈格以 13 區均勻為基準，短標留在畫面；打者沒有這一格", () => {
-  const view = (role: "batting" | "pitching") =>
-    plain(visibleMarkup(renderToStaticMarkup(<TrackingSection disc={disc(60)} role={role} seasonKind="A" />)));
-  assert.match(view("pitching"), /分佈格＝13 區均勻基準/);
-  assert.doesNotMatch(view("batting"), /均勻基準/);
+test("好球帶熱區：投手的提示分清投球分佈與其他圖的白色，畫面不留小字；打者只有本人平均", () => {
+  const html = (role: "batting" | "pitching") =>
+    renderToStaticMarkup(<TrackingSection disc={disc(60)} role={role} seasonKind="A" />);
+  const zone = (role: "batting" | "pitching") => dots(html(role)).filter((d) => d.label === "好球帶熱區說明");
+  assert.deepEqual(zone("pitching"), [{ kind: "info", label: "好球帶熱區說明",
+    text: "投球分佈的白色是 13 區均勻，其他圖的白色是本人平均。 「—」是樣本不足。從捕手方向看。 場內球不含三振。" }]);
+  assert.doesNotMatch(plain(visibleMarkup(html("pitching"))), /均勻/);
+  assert.deepEqual(zone("batting"), [{ kind: "info", label: "好球帶熱區說明",
+    text: "白色是本人平均，「—」是樣本不足。從捕手方向看。 場內球不含三振。" }]);
 });
 
 test("球種位移：左投才寫聯盟平均已換成左投方向；推定球種留在標題", () => {
