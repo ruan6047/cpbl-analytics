@@ -1053,6 +1053,116 @@ def test_early_2027_uses_only_2027_games(pg):
     assert any(m["items"] for m in p["matchups"])  # 生涯對戰跨季沿用
 
 
+def _publish_entry(monkeypatch, capsys, day):
+    """從 ``cpbl-pregame-publish`` 的 ``main`` 跑一次新行程：只換時鐘與外部端點，⛔ 不替它載入首場日。"""
+    from functools import partial
+
+    import cpbl.ingest.run_pregame_publish as cli
+    from cpbl.api import matchups, season
+
+    season.reset_for_test()
+    matchups._universe_cache.clear()
+    monkeypatch.setattr(season, "_today", lambda: day)
+    monkeypatch.setattr("sys.argv", ["cpbl-pregame-publish"])
+    monkeypatch.setattr(cli, "run_publish", partial(
+        run_publish, rehearsal=Rehearsal(datetime(day.year, day.month, day.day, 12, 5, tzinfo=TPE)), env={},
+        live_started=lambda _t: False, fetch_probabilities=dict))
+    capsys.readouterr()
+    code = 0
+    try:
+        cli.main()
+    except SystemExit as exc:
+        code = exc.code
+    return code, json.loads(capsys.readouterr().out)
+
+
+def _opening(opener, *, target, official=True):
+    """某年首場日 ``opener``；目標場在 ``target``。``official``＝新球季已有官方投手成績。"""
+    with db.conn() as c:
+        if target != opener:
+            _game(c, 1, opener, score=(1, 4))
+            _schedule(c, 1, opener, result="0")
+        _game(c, 2, target)
+        _schedule(c, 2, target, starters=(PIT[AWAY][0], PIT[HOME][0]),
+                  seen=datetime(target.year, target.month, target.day, tzinfo=TPE) - timedelta(days=2))
+    if official:
+        _official_season(opener.year)
+
+
+def _official_season(year, faced=100):
+    with db.conn() as c:
+        for t in (AWAY, HOME):
+            c.execute("INSERT INTO cpbl.pitching_current (player_id, year, team_code, pa, h, hr, bb, ibb, hbp) "
+                      "VALUES (%s,%s,%s,%s,25,0,0,0,0)", (PIT[t][0], year, t, faced))
+
+
+def _coverages(year, sno=2):
+    with db.conn() as c:
+        rows = c.execute("SELECT payload FROM cpbl.pregame_snapshots WHERE year = %s AND game_sno = %s ORDER BY version",
+                         (year, sno)).fetchall()
+    return [{m["pitcher_coverage"] for m in r[0]["matchups"]} for r in rows]
+
+
+#: 配對 660 個機會；官方只到去年是 700，含新球季的 100 是 800。
+LAST_YEAR_ONLY, WITH_NEW_SEASON = {round(660 / 700, 4)}, {round(660 / 800, 4)}
+
+
+@pytest.mark.parametrize(("opener", "target"), [
+    (date(2027, 3, 27), date(2027, 3, 27)),
+    (date(2027, 3, 27), date(2027, 3, 28)),
+    (date(2027, 3, 27), date(2027, 3, 31)),
+    (date(2027, 4, 3), date(2027, 4, 3)),
+    (date(2027, 4, 3), date(2027, 4, 4)),
+    (date(2028, 3, 25), date(2028, 3, 26)),
+], ids=["march-opening-day", "march-next-day", "march-last-day", "april-opening-day", "april-next-day", "another-year"])
+def test_matchups_use_the_new_season_from_opening_day(pg, monkeypatch, capsys, opener, target):
+    """發布是獨立行程：不自己讀首場日的話，1–3 月會把本季當成去年，新球季的官方成績進不了對決母體。"""
+    _opening(opener, target=target)
+    code, out = _publish_entry(monkeypatch, capsys, target)
+    assert code == 0 and [g["action"] for g in out["games"] if g["game_sno"] == 2] == ["published"], out
+    assert _coverages(target.year) == [WITH_NEW_SEASON]
+
+
+@pytest.mark.parametrize("opener", [date(2027, 3, 27), date(2027, 4, 3)])
+def test_opening_game_published_the_day_before_then_updated(pg, monkeypatch, capsys, opener):
+    """開幕前一天本季仍是去年，新球季也還沒有官方成績：以去年或新球季為上界，內容相同。開幕後有成績才補一版。"""
+    from cpbl.api import season
+
+    _opening(opener, target=opener, official=False)
+    assert _publish_entry(monkeypatch, capsys, opener - timedelta(days=1))[1]["published"] == 1
+    assert season.current_season() == opener.year - 1
+    assert _coverages(opener.year) == [LAST_YEAR_ONLY]
+    assert _publish_entry(monkeypatch, capsys, opener)[1]["action"] == "unchanged"
+    assert season.current_season() == opener.year
+    _official_season(opener.year, faced=500)  # 覆蓋率掉到 0.60 以下，畫面上看得到
+    assert _publish_entry(monkeypatch, capsys, opener)[1]["published"] == 1
+    assert _coverages(opener.year) == [LAST_YEAR_ONLY, {round(660 / 1200, 4)}]
+
+
+@pytest.mark.parametrize("broken", ["SELECT 1 / 0", "SELECT NULL::jsonb"])
+def test_unreadable_opening_dates_hold_back_only_what_would_use_the_wrong_season(pg, monkeypatch, capsys, broken):
+    """讀不到首場日：1–3 月會退回去年，不發並以退出碼 1 留下原因；4 月起退回今年，和場次同季，照發。"""
+    from cpbl.api import season
+
+    good = season.OPENINGS_SQL
+    _opening(date(2027, 3, 27), target=date(2027, 3, 28))
+    monkeypatch.setattr(season, "OPENINGS_SQL", broken)
+    code, out = _publish_entry(monkeypatch, capsys, date(2027, 3, 28))
+    assert (code, out["action"], [(g["game_sno"], g["action"], g.get("error")) for g in out["games"]]) == (
+        1, "error", [(2, "error", "season_unknown")])
+    assert _coverages(2027) == []
+    monkeypatch.setattr(season, "OPENINGS_SQL", good)
+    assert _publish_entry(monkeypatch, capsys, date(2027, 3, 28))[0] == 0
+    assert _coverages(2027) == [WITH_NEW_SEASON]
+    with db.conn() as c:
+        _game(c, 3, date(2027, 4, 2))
+        _schedule(c, 3, date(2027, 4, 2), starters=(PIT[AWAY][0], PIT[HOME][0]), seen=datetime(2027, 4, 1, tzinfo=TPE))
+    monkeypatch.setattr(season, "OPENINGS_SQL", broken)
+    code, out = _publish_entry(monkeypatch, capsys, date(2027, 4, 2))
+    assert code == 0 and [(g["game_sno"], g["action"]) for g in out["games"]] == [(3, "published")], out
+    assert _coverages(2027, 3) == [WITH_NEW_SEASON]
+
+
 def test_publishing_and_reading_around_the_season_switch(pg, visible, monkeypatch):
     """開幕前一天「本季」仍是 2026：發布只看場次自己的球季；不帶 season 的讀取與單場頁其他端點一起在 00:00 切換。"""
     from cpbl.api import season

@@ -6,6 +6,8 @@
   一定標 ``rehearsal: true``，而且只接受本機、庫名含 ``rehearsal`` 的連線。API 不顯示這種列。
 - 先做輕量檢查（官方賽程、先發、勝率、輸入指紋），內容沒變就不載入對決母體。
 - 寫入交易內重查選場、先發與 live 開打訊號（含同隊同日的另一場），和算內容時不同就不寫；同一次執行內只重算一次。
+- 對決母體的上界是本季（``cpbl.api.season``，與 ``/matchups`` 相同），不是目標場的球季。本程式是獨立行程，選到場次後要自己
+  讀一次各年首場日。兩者只在開幕戰開打前不同，那時新球季還沒有官方成績，內容一樣。
 - ⛔ 不呼叫 ``migrate()``、不爬官網、不補發已知開打的比賽。
 - 已知限制四項（R3-1 至 R3-4），需求方接受、不改行為：https://github.com/ruan6047/cpbl-analytics/issues/396#issuecomment-7966061863。
   R3-1 在 ``reader._same_day_games``、R3-2 在 ``rules.freeze_instant``、R3-3 在 :func:`_any_live_started`、
@@ -26,12 +28,13 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, LiteralString
 
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
 from cpbl import db
+from cpbl.api import season
 from cpbl.api.live_cache import get_public_live_snapshot
 from cpbl.pregame import reader, rules
 
@@ -108,6 +111,16 @@ def _probability_of(found: Mapping[tuple[int, int], dict], target: dict) -> dict
             target["game_date"].isoformat(), target["home_team_name"], target["away_team_name"]):
         return None
     return {k: v for k, v in output.items() if k not in _MATCH_KEYS}
+
+
+def _read_scalar(statement: LiteralString) -> Any:
+    """``season.refresh`` 用的讀取：自成一個唯讀交易，失敗不影響其他查詢。"""
+    with db.conn() as c, c.transaction():
+        cur = c.cursor()
+        cur.execute(READ_ONLY_TXN)
+        cur.execute(statement)
+        row = cur.fetchone()
+    return row[0] if row else None
 
 
 def _digest(value: Any) -> str:
@@ -225,6 +238,9 @@ def run_publish(*, env: Mapping[str, str] | None = None, rehearsal: Rehearsal | 
     for s in skipped:
         log.info("略過 %s 場號 %s：%s", s["game_date"], s["game_sno"], s["reason"])
 
+    # 讀不到時 current_season() 依日期推定，1–3 月會退回去年。這時分不出新球季開打了沒，和場次不同季的就不發，等下一輪。
+    openings_known = season.refresh(_read_scalar) if targets else True
+
     marks: dict[int, str] = {}
     fetched: list[dict] = []
 
@@ -257,6 +273,12 @@ def run_publish(*, env: Mapping[str, str] | None = None, rehearsal: Rehearsal | 
 
     games, failed = [], False
     for target in targets:
+        if not openings_known and season.current_season() != target["year"]:
+            log.error("場號 %s 不發布：讀不到各年首場日，無法確定本季", target["game_sno"])
+            failed = True
+            games.append({"game_sno": target["game_sno"], "game_date": target["game_date"].isoformat(),
+                          "action": "error", "error": "season_unknown"})
+            continue
         try:
             games.append(publish_with_one_retry(target))
         except Exception as exc:  # noqa: BLE001 — 單場失敗記錄後繼續；整體退出碼為 1
