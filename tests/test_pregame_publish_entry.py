@@ -34,7 +34,10 @@ def _unit(path: Path) -> configparser.ConfigParser:
 
 def test_service_runs_the_declared_entry_inside_the_api_container():
     svc = _unit(SERVICE)["Service"]
-    assert (svc["Type"], svc["ExecStart"]) == ("oneshot", "/usr/bin/docker exec prod_cpbl_api cpbl-pregame-publish")
+    # 容器內的期限先到，主機端的 docker exec 才不會丟下還在跑的寫入者。
+    assert (svc["Type"], svc["ExecStart"]) == (
+        "oneshot", "/usr/bin/docker exec prod_cpbl_api timeout 240 cpbl-pregame-publish")
+    assert int(svc["TimeoutStartSec"]) > 240
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
     assert scripts["cpbl-pregame-publish"] == "cpbl.ingest.run_pregame_publish:main"
 

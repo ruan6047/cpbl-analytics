@@ -5,5 +5,5 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/docker exec prod_cpbl_api cpbl-pregame-publish
+ExecStart=/usr/bin/docker exec prod_cpbl_api timeout 240 cpbl-pregame-publish
 TimeoutStartSec=300

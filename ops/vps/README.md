@@ -7,7 +7,7 @@
 |---|---|
 | `cpbl469-champion-autofill.service` | `docker exec prod_cpbl_api cpbl-champion-autofill`：收官判定 decided 且冠軍表缺該年才補列；⛔ 不 migrate |
 | `cpbl469-champion-autofill.timer` | 每日 12:10（Asia/Taipei），避開 #393 每日 11:10 與週一 13:10；`Persistent=true` |
-| `cpbl396-pregame-publish.service` | `docker exec prod_cpbl_api cpbl-pregame-publish`：一軍例行賽賽前看點，內容改變才新增一版；⛔ 不 migrate、不爬蟲 |
+| `cpbl396-pregame-publish.service` | `docker exec prod_cpbl_api timeout 240 cpbl-pregame-publish`：一軍例行賽賽前看點，內容改變才新增一版；⛔ 不 migrate、不爬蟲 |
 | `cpbl396-pregame-publish.timer` | 每小時 05、35 分（Asia/Taipei）；`Persistent=true` |
 
 - 程式隨主站一般部署（bump submodule → Deploy 重建 `prod_cpbl_api`）送到；timer 裝一次後不用跟著換版。
