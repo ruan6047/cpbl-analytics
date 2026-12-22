@@ -77,6 +77,9 @@ def _official(game, observation):
     events = raw.get("LiveLog")
     _need(type(events) is list and all(type(event) is dict for event in events), "vps_pitch_livelog_shape")
     rows = pitch.parse_pitches(events, game[1])  # pyright: ignore[reportArgumentType]
+    # 官方給了逐球內容、只是缺了必要欄位而讀不出來，不是「0 筆」。
+    if not rows and any(event.get("Trackman") for event in events):  # pyright: ignore[reportOptionalIterable, reportGeneralTypeIssues]
+        return "final_unreadable_pending", None
     if not rows and raw.get("SkipTrackman") is not True:
         return "final_zero_pending", None
     _need(not rows or raw.get("SkipTrackman") is not True, "vps_pitch_equipment_conflict")
@@ -165,7 +168,9 @@ def reconcile_game(connection, game: Game, *, approved_games: Collection[Game],
     observation=cached if cached is not None else observe(identity)  # pyright: ignore[reportOptionalCall]  上面已擋掉兩者皆無
     reason,decoded=_official(game,observation)
     if decoded is None:
-        return {"state":"pending","reason":reason,"game":list(game)}
+        # 留下是哪一次回應說的：呼叫端只能依「這一輪」的觀測判斷有沒有逐球，不能沿用舊的。
+        return {"state":"pending","reason":reason,"game":list(game),
+                "raw_sha256":observation.sha256,"observed_at":observation.observed_at.isoformat()}
     equipment="unsupported" if reason=="official_no_equipment" else "observed"
     desired=_cast(connection,decoded)
     if desired==before:

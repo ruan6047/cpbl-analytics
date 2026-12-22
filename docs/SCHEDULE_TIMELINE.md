@@ -99,7 +99,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 - **服務的事件**：前一晚完賽的逐場、打席、分項、進階、對戰與當季 SABR；二軍總冠軍賽的球員列（決勝場隔天起，到齊或七天為止）；每週補查最近的逐球修正。
 - **選這個時刻的理由**：每日排在 Pi 的賽程與當季總計發布之後，因為完賽判定與 SABR 都要先有那兩份。每週落在固定休兵日，並排在當天的每日 lane 之後。
 - **資源足跡**：寫正式庫，與其他發布端共用同一個寫入鎖；連 stats，不連 www（官網 box 由 Pi 送件）。每次執行的時間上限見兩個 `.service` 的 `TimeoutStartSec`。
-- **誰會看見失敗**：沒有主動告警。結果在該 unit 的 journal：退出碼 69 表示有資料待補、下一輪再試；`held_no_policy` 表示沒有當年授權。
+- **誰會看見失敗**：沒有主動告警。結果在該 unit 的 journal：退出碼 69 表示有資料待補、下一輪再試（比賽沒有逐球時打席與分項照樣更新，但在逐球到達前每天都會是 69）；`held_no_policy` 表示沒有當年授權。
 - **每年**：授權在當年 12 月 31 日到期，開季前的步驟見 Runbook §3〈每年開季〉。
 
 ### 1.8 `season-reminders`（GitHub Actions 日期提醒，#478）

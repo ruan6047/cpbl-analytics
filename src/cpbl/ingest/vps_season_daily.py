@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
 from psycopg.rows import dict_row
@@ -32,7 +32,21 @@ def _recent(year, kinds, day):
     return [key for key in rows if not is_frozen(*key)]
 
 
-def _changed_inputs(recent, ledger, *, label_enabled, pa_enabled, no_equipment):
+def _zero_pitches(updates, now):
+    """這一輪官方確認「已完賽、逐球 0 筆、沒標示略過」的場次。
+
+    抓取失敗或排不進本輪的場次會帶著舊的觀測，所以要核對觀測時間；讀不出來、來源不一致、未完賽都不算。
+    """
+    found = set()
+    for name, item in updates.items():
+        seen = item.get("tracking") or {}
+        if (seen.get("reason") == "final_zero_pending" and "observed_at" in seen
+                and datetime.fromisoformat(seen["observed_at"]) >= now):
+            found.add(name)
+    return frozenset(found)
+
+
+def _changed_inputs(recent, ledger, *, label_enabled, pa_enabled, no_equipment, zero_pitches=frozenset()):
     from cpbl.models import pitch_type
 
     result = {"labels": {}, "pa": {}}
@@ -51,9 +65,12 @@ def _changed_inputs(recent, ledger, *, label_enabled, pa_enabled, no_equipment):
                 checks.append(("labels", derived.label_basis))
             elif label_enabled and key[1] in ("A", "D") and name not in no_equipment:
                 pending[name] = "tracking_coverage_pending"
+            if name in zero_pitches:
+                # 打席先建，但這一場仍列待補：每天再抓、每天回報，直到逐球到了。
+                pending[name] = "derived_tracking_pending"
             if pa_enabled:
                 checks.append(("pa", lambda game_cursor, game: derived.pa_basis(
-                    game_cursor, game, no_equipment=name in no_equipment)))
+                    game_cursor, game, no_equipment=name in no_equipment, zero_pitches=name in zero_pitches)))
             for lane, check in checks:
                 try:
                     sha = check(cur, key)
@@ -236,6 +253,20 @@ def _splits(run, policy, ledger, kinds, work, expiry):
     return 69 if any(item["state"] == "pending" for item in result.values()) else 0
 
 
+def _waiting(ledger, year, kinds):
+    """還缺資料、要一直追的場次。只有球種組等覆蓋率的不算：那種可能整季都補不齊，照一般輪替就好。"""
+    names = {name for name, reason in ledger.get("pending",{}).items() if reason != "tracking_coverage_pending"}
+    names |= {name for name, item in ledger.get("canonical",{}).items() if item.get("state") == "pending"}
+    keys = {derived._key(year,name) for name in names if derived.KEY.fullmatch(name)}
+    return {key for key in keys if key[1] in kinds and not is_frozen(*key)}
+
+
+def _turn(games, cursor):
+    """從上次停的地方往下輪。"""
+    after = tuple(cursor)
+    return [key for key in sorted(games) if key > after] + [key for key in sorted(games) if key <= after]
+
+
 def _regular(run, policy, ledger, save, *, weekly_games=None):
     year = policy["year"]
     closures = season_close.league_closure(now=run.now,env={})
@@ -254,12 +285,14 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         if key[1] in kinds and not is_frozen(*key):
             known.add(key)
     # Recent first, then rotate late games so a persistent pending game cannot consume the queue.
-    old = sorted(known - set(recent))
-    after = tuple(ledger.get("late_cursor", ()))
-    old = [key for key in old if key > after] + [key for key in old if key <= after]
     head = recent[:derived.MAX_GAMES]
-    late = old[:derived.MAX_GAMES - len(head)]
-    work = head + late
+    room = derived.MAX_GAMES - len(head)
+    # 每週查過的場次也在這個隊伍裡，季中會有幾百場；還缺資料的先排，最多用一半名額。
+    waiting = _turn(_waiting(ledger,year,kinds) - set(recent), ledger.get("wait_cursor", ()))[:room // 2]
+    late = _turn(known - set(recent) - set(waiting), ledger.get("late_cursor", ()))[:room - len(waiting)]
+    work = head + waiting + late
+    if waiting:
+        ledger["wait_cursor"] = list(waiting[-1])
     if late:
         ledger["late_cursor"] = list(late[-1])
     expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
@@ -272,6 +305,7 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
             run.detail.update(skipped=True, reason="no_recent_eligible_games")
         return code
     missing_canonical=0
+    zero_pitches=frozenset()
     if "canonical" in policy["daily"]:
         from cpbl.ingest import vps_stats_canonical
 
@@ -279,6 +313,7 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
             previous=ledger.setdefault("canonical",{})
             updates=vps_stats_canonical.execute(run,policy,work,previous)
             previous.update(updates)
+            zero_pitches=_zero_pitches(updates,run.now)
             for name,item in previous.items():
                 observed=item.get("tracking")
                 if observed and observed.get("state") in ("verified","reused"):
@@ -289,9 +324,9 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         else:
             run.detail["canonical_state"]="held_no_stats_authority"
             missing_canonical=1
-    no_equipment = {name for name, value in last_observations.items()
+    no_equipment = frozenset(name for name, value in last_observations.items()
         if value.get("tracking_equipment") == "unsupported" and value.get("raw_sha256")
-        and value.get("game") == list(derived._key(year,name))}
+        and value.get("game") == list(derived._key(year,name)))
     www_pending=False
     if "www" in policy["daily"]:
         from cpbl.ingest import vps_pi_pipeline, vps_www_residual
@@ -322,7 +357,8 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
                 ledger["www_pending"]=sorted(outstanding)
                 save(ledger)
     chosen,pending = _changed_inputs(work,ledger,label_enabled="labels" in policy["daily"],
-                                     pa_enabled="pa" in policy["daily"],no_equipment=no_equipment)
+                                     pa_enabled="pa" in policy["daily"],no_equipment=no_equipment,
+                                     zero_pitches=zero_pitches)
     run.detail["coverage_pending"] = pending
     unresolved = dict(ledger.get("pending",{}))
     for key in work:
@@ -334,7 +370,8 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         chosen[name] = dict(list(chosen[name].items())[:derived.MAX_GAMES])
     code = 0
     for lane, action in (
-        ("pa", lambda: derived._pa(run, year, chosen["pa"], expiry=expiry, no_equipment=no_equipment)),  # pyright: ignore[reportArgumentType]  只做成員判斷
+        ("pa", lambda: derived._pa(run, year, chosen["pa"], expiry=expiry, no_equipment=no_equipment,
+                                       zero_pitches=zero_pitches)),
         ("labels", lambda: derived._labels(run, year, chosen["labels"], policy["models"], expiry=expiry)),
     ):
         if not chosen[lane]:
@@ -385,4 +422,8 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
     if _splits(run,policy,ledger,kinds,work,expiry):
         code=69
     save(ledger)
-    return code or (69 if pending or missing_canonical or www_pending else 0)
+    # 這一輪沒排到的也要報：先建了打席之後，缺逐球不會再讓別的組停下來，不報就沒人知道。
+    left = _waiting(ledger,year,kinds)
+    if left:
+        run.detail["still_waiting"] = [f"{key[1]}-{key[2]}" for key in sorted(left)]
+    return code or (69 if pending or missing_canonical or www_pending or left else 0)

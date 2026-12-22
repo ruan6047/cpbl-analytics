@@ -95,13 +95,17 @@ def label_basis(cur, key):
     return _digest(rows)
 
 
-def pa_basis(cur, key, *, no_equipment=False):
-    """Only the exact complete input pinned to existing published/canonical sources."""
+def pa_basis(cur, key, *, no_equipment=False, zero_pitches=False):
+    """Only the exact complete input pinned to existing published/canonical sources.
+
+    ``zero_pitches``：官方這一輪確認已完賽而逐球是 0 筆（沒說沒設備）。打席照建、標成沒有逐球；
+    之後逐球到了，指紋就會不同而重建一次。
+    """
     score = _assert_complete(cur, key)
     events = pa_build._fetch_events(cur, *key)
     pitches = _raw_pitches(cur, key)
     _need(bool(events), "derived_livelog_missing")
-    _need(bool(pitches) or no_equipment, "derived_tracking_pending")
+    _need(bool(pitches) or no_equipment or zero_pitches, "derived_tracking_pending")
     _need(not pitches or not no_equipment, "derived_equipment_state_conflict")
     live_sha, live_rows, _ = pa_build._livelog_manifest(events)
     cur.execute("""SELECT detail FROM cpbl.game_source_revisions
@@ -180,7 +184,7 @@ def _labels(run, year, jobs, model_digests, *, expiry=None):
             run.detail["label_results"] = result
 
 
-def _pa(run, year, jobs, *, expiry=None, no_equipment=frozenset()):
+def _pa(run, year, jobs, *, expiry=None, no_equipment=frozenset(), zero_pitches=frozenset()):
     output = {}
     for name, expected in jobs.items():
         key = _key(year, name)
@@ -189,8 +193,8 @@ def _pa(run, year, jobs, *, expiry=None, no_equipment=frozenset()):
             _transaction(c)
             cur = c.cursor(row_factory=dict_row)
             pa_build.lock_game_for_build(cur, *key)
-            check = {"no_equipment": True} if name in no_equipment else {}
-            _need(pa_basis(cur, key, **check) == expected, "derived_pa_input_changed")
+            current = pa_basis(cur, key, no_equipment=name in no_equipment, zero_pitches=name in zero_pitches)
+            _need(current == expected, "derived_pa_input_changed")
             build = pa_build.build_game(cur, *key)
             _need(build.action != "skip_no_events", "derived_pa_no_events")
             _still_current(expiry)
