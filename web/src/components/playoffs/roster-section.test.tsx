@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { dots, plain, visibleMarkup } from "../../../test/markup.ts";
 import { RosterBlocks, RosterSection } from "./roster-section.tsx";
 import {
   battingComposite,
@@ -11,7 +12,7 @@ import {
   fielderBlocks,
   pitcherBlocks,
   pitchingComposite,
-  rosterNotes,
+  rosterLimits,
   rosterPath,
   drawerSubtitle,
   initialScope,
@@ -25,7 +26,7 @@ import {
   type RosterTeam,
 } from "@/lib/playoffs-roster.ts";
 
-// #286 S05 WP2：第 3 區名單呈現與頁尾說明；#350 方案 D：兩隊並列、依位置分區、每區先列綜合成績再列人名。
+// #286 S05 WP2：第 3 區名單呈現；#350 方案 D：兩隊並列、依位置分區、每區先列綜合成績再列人名。
 // 資料範圍 state 在 `RosterBody`（useState）；這裡以 `RosterBlocks` 直接注入各範圍驗呈現。
 
 function text(node: ReactNode): string {
@@ -112,13 +113,18 @@ test("摘要路徑", () => {
   assert.equal(rosterPath(2026, "C"), "/api/v1/playoffs/roster?season=2026&series=C");
 });
 
-test("頁尾說明：固定說明收進 InfoDot（notes(null) 空陣列）；依資料動態加缺名單與待送達場次", () => {
-  assert.deepEqual(rosterNotes(null), []);
-  const dyn = rosterNotes(payload([A, B], "partial")).map((n) => n.key);
-  assert.deepEqual(dyn, ["roster.roster_missing.ACN011"]);
-  const none = rosterNotes(payload([team("AAA011", "味全", [member("0000000001", "投手")])])).map((n) => n.key);
-  assert.deepEqual(none, []);
-  assert.ok(rosterNotes(payload([A, B], "partial")).every((n) => n.text.length <= 80 && !n.text.includes("本站角色")));
+test("標題旁圖標：平常是方法說明；有隊伍還沒提交名單時換成驚嘆號、原因排第一行（#498）", () => {
+  assert.deepEqual(rosterLimits(null), []);
+  const dotOf = (d: PlayoffsRoster) => dots(renderToStaticMarkup(<RosterSection data={d} />));
+  const ok = dotOf(payload([team("AAA011", "味全", [member("0000000001", "投手")])]));
+  assert.equal(ok.length, 1);
+  assert.equal(ok[0].kind, "info");
+  assert.match(ok[0].text, /灰底是該位置所有成員的合計。/);
+  const missing = dotOf(payload([A, B], "partial"));
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].kind, "limited");
+  assert.match(missing[0].text, /^兄弟的名單還沒提交，先不列。/);
+  assert.doesNotMatch(plain(visibleMarkup(renderToStaticMarkup(<RosterSection data={payload([A, B], "partial")} />))), /先不列|灰底|點名字/);
 });
 
 test("抽屜標頭副標——角色有值只放值、無值整段省略，不帶「本站角色」；多角色平列", () => {
@@ -267,8 +273,8 @@ test("切換資料範圍：DH 區成員與門檻說明跟著改；本系列依�
     .columns.map((c) => c.members.map((x) => x.m.player_id));
   assert.deepEqual(dhIds("background"), [["8000000001"], ["8000000003"]]);
   assert.deepEqual(dhIds("series"), [["8000000001", "8000000002"], []]);
-  assert.match(text(<RosterBlocks data={d} scope="background" />), /指定打擊（DH） 例行賽 DH 先發 ≥4 場/);
-  assert.match(text(<RosterBlocks data={d} scope="series" />), /指定打擊（DH） 本系列 DH 先發 ≥1 場/);
+  assert.match(text(<RosterBlocks data={d} scope="background" />), /指定打擊（DH） DH 先發 4 場以上/);
+  assert.match(text(<RosterBlocks data={d} scope="series" />), /指定打擊（DH） DH 先發 1 場以上/);
   // 列入 DH 區的人仍在主守位區
   assert.ok(fielderBlocks(d.teams, "series").find((b) => b.label === "游擊手")!.columns[0].members.some((x) => x.m.player_id === "8000000001"));
 });
@@ -315,9 +321,8 @@ test("本系列：來源未齊 ⇒ 該欄綜合成績「待更新」、隊名旁
   assert.equal(dh.columns[0].composite.kind, "pending");
   const none = seriesPayload([team("AAA011", "味全", [pitcher("9000000004", ["先發"], 20, undefined, null)]), team("ACN011", "兄弟", [])]);
   assert.equal(pitcherBlocks(none.teams, "series")[0].columns[0].composite.kind, "empty");
-  // 本系列 box 未送達：頁尾照列場次
-  assert.equal(rosterNotes(d).find((x) => x.key === "roster.series_box_pending")?.text,
-    "本系列第 2 場的逐場紀錄尚未送達，本系列實戰數據暫不含這幾場。");
+  // 本系列 box 未送達：標題旁圖標照列場次
+  assert.deepEqual(rosterLimits(d), ["第 2 場紀錄還沒到，本系列數字先不算。"]);
 });
 
 test("舊回應（無 positions／dh 欄）：野手退回官方守位大類分區、無 DH 區，⛔ 拋錯", () => {
@@ -341,7 +346,7 @@ test("主視圖只列人名：不出現個人成績、PR、近 15 場箭頭、�
   assert.ok(buttons.length > 0 && buttons.every((b) => /aria-haspopup="dialog"/.test(b[0])));
 });
 
-test("G05：區內不出現 28 人、登錄、可出賽、資格名單說明（只在頁尾／ⓘ）", () => {
+test("G05：區內不出現 28 人、登錄、可出賽、資格名單說明（只在標題旁圖標）", () => {
   const t = text(<RosterBlocks data={payload([A, B], "partial")} />);
   for (const w of ["28", "登錄", "可出賽", "資格名單不", "百分位"]) assert.ok(!t.includes(w), w);
   assert.match(t, /兄弟 待更新/);                                       // 名單未提交：隊列只留簡短狀態

@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 
-import { ENTITY_LINK, InfoDot, TeamLogo } from "@/components/ui";
+import { dotNotes, ENTITY_LINK, InfoDot, TeamLogo } from "@/components/ui";
 import { RosterDrawer } from "./roster-drawer";
 import {
   DRAWER_COPY,
@@ -14,6 +14,7 @@ import {
   hasSeriesScope,
   initialScope,
   pitcherBlocks,
+  rosterLimits,
   teamComposition,
   teamLabel,
   type BlockColumn,
@@ -32,14 +33,7 @@ export function RosterSection({ data }: { data: PlayoffsRoster | null }) {
     <section aria-labelledby="roster-heading" className="min-w-0 space-y-3">
       <div className="flex items-center gap-2">
         <h2 id="roster-heading" className="text-sm font-bold text-ink">{ROSTER_COPY.heading}</h2>
-        <InfoDot
-          label="系列賽名單說明"
-          content={
-            <div className="space-y-1">
-              {ROSTER_METHOD_HELP.map((line) => <p key={line}>{line}</p>)}
-            </div>
-          }
-        />
+        <InfoDot label="系列賽名單說明" {...dotNotes(ROSTER_METHOD_HELP, rosterLimits(data))} />
       </div>
       {data == null ? (
         <p role="status" className="card p-3 text-sm text-muted">
@@ -125,7 +119,6 @@ export function RosterBlocks({ data, scope: scopeIn = "background", onScope, onO
         teams={teams} onOpen={onOpen} />
       <BlockGroup id="roster-fielders" title={ROSTER_COPY.fielders} blocks={fielderBlocks(teams, scope)}
         teams={teams} onOpen={onOpen} />
-      <p className="text-xs text-muted">{ROSTER_COPY.legend[scope]}</p>
     </div>
   );
 }

@@ -79,8 +79,5 @@ export function highlightsRows(data: HighlightsPayload): HighlightsRow[] {
   }));
 }
 
-/** 頁尾固定一條（契約 §9；依資料的缺資料原因無法在頁尾純函式取得，併入同一條說明，見 WP-K3 報告）。 */
-export const HIGHLIGHTS_NOTE = {
-  key: "series.highlights_method",
-  text: "逐場焦點沿用單場賽況頁的「本場焦點」標籤（含球迷用語）；沒有符合條件的場次顯示「—」，資料未到或暫時無法讀取顯示「待更新」。",
-} as const;
+/** 逐場焦點的說明，併入累計榜標題旁圖標。 */
+export const HIGHLIGHTS_NOTE = "逐場焦點沿用單場賽況頁的「本場焦點」標籤（含球迷用語）；沒有符合條件的場次顯示「—」，資料未到或暫時無法讀取顯示「待更新」。";

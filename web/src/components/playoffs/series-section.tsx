@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Notice, TeamLogo } from "@/components/ui";
+import { dotNotes, InfoDot, Notice, TeamLogo } from "@/components/ui";
 import type { OverviewGameCard, OverviewSeriesBlock, PlayoffsOverview } from "@/lib/playoffs-types";
 import {
   SERIES_COPY,
@@ -10,6 +10,7 @@ import {
   gameHref,
   gameTitle,
   nextGameMissingText,
+  seriesLimits,
   seriesNotices,
   seriesStatusLine,
   startText,
@@ -63,13 +64,16 @@ function ChipGrid({ block }: { block: OverviewSeriesBlock }) {
 }
 
 /** 當前系列：大比分＋一行狀態＋精簡場次卡。 */
-function CurrentSeries({ block }: { block: OverviewSeriesBlock }) {
+function CurrentSeries({ block, limits }: { block: OverviewSeriesBlock; limits: string[] }) {
   const [a, b] = bigScore(block);
   return (
     <div className="min-w-0 space-y-2.5" data-series={block.kind_code}>
       <div className="card px-4 py-3" data-big-score>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-ink">{SERIES_NAME[block.kind_code]}</h3>
+          <span className="flex items-center gap-1">
+            <h3 className="text-sm font-bold text-ink">{SERIES_NAME[block.kind_code]}</h3>
+            {limits.length > 0 && <InfoDot label="系列比分說明" {...dotNotes([], limits)} />}
+          </span>
           <span className="text-xs text-muted" data-series-sentence>{seriesStatusLine(block)}</span>
         </div>
         {a && b ? (
@@ -132,7 +136,7 @@ export function SeriesSection({ overview, hidden }: { overview: PlayoffsOverview
         <p className="text-sm text-muted">{SERIES_COPY.empty}</p>
       ) : (
         <>
-          <CurrentSeries block={ss.current} />
+          <CurrentSeries block={ss.current} limits={seriesLimits(overview.coverage)} />
           <NextGame overview={overview} />
           <SeriesSummaryBlock summary={overview.series_summary} />
         </>

@@ -40,7 +40,7 @@ export function SplitBar({ leftPct, leftColor, rightColor, left, center, right, 
 
 /**
  * 隊伍比較條（共享尺度＋方向）：兩隊值同一軸域、同時呈現數值、單位、樣本數與方向箭頭。
- * 缺值格只寫「—」、**不畫 0 長度**（改成不畫比例條）；具體原因與方向圖例在頁尾（#285 契約 r3 §2）。
+ * 缺值格只寫「—」、**不畫 0 長度**（改成不畫比例條）；具體原因與方向圖例在區塊標題旁圖標（#498）。
  */
 export function ComparisonBar({ vm, leftColor, rightColor }: {
   vm: ComparisonBarVM; leftColor: string; rightColor: string;

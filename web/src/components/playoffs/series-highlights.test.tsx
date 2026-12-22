@@ -7,7 +7,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 
 import { HighlightsList } from "./series-highlights.tsx";
 import { SeriesSummaryBlock } from "./series-summary.tsx";
-import { mergeNotes, PAGE_NOTES } from "@/lib/playoffs-notes";
+import { dots } from "../../../test/markup.ts";
 import {
   HIGHLIGHTS_NOTE,
   acceptHighlights,
@@ -17,7 +17,7 @@ import {
   type HighlightsPayload,
   type HighlightsState,
 } from "@/lib/playoffs-series-highlights";
-import { seriesSummaryNotes, type SeriesSummary } from "@/lib/playoffs-series-summary";
+import type { SeriesSummary } from "@/lib/playoffs-series-summary";
 
 // 真實樣本：E1 的焦點規則欄位投影與黃金標籤（game-highlights.test.ts 同一份）；E2 合成「資料未到」、E3 合成「0 個標籤」。
 const GOLD = JSON.parse(readFileSync(new URL("../../lib/__fixtures__/game-highlights_2026E.json", import.meta.url), "utf8"));
@@ -95,9 +95,8 @@ test("掛載：新版 summary（帶 year／context_version）才出逐場焦點�
   assert.doesNotMatch(html(<SeriesSummaryBlock summary={SUMMARY} />), /data-highlights-block/);
 });
 
-test("方法說明：≤80 字、與既有條目合併無衝突", () => {
+test("方法說明在累計榜標題旁圖標；沒有逐場焦點時不寫（#498）", () => {
   const withK3 = { ...structuredClone(SUMMARY), year: 2026, context_version: "cv1" };
-  const { conflicts } = mergeNotes([{ area: "series", notes: [...PAGE_NOTES.series, ...seriesSummaryNotes({ series_summary: withK3 })] }]);
-  assert.deepEqual(conflicts, []);
-  assert.ok([...HIGHLIGHTS_NOTE.text].length <= 80);
+  assert.ok(dots(html(<SeriesSummaryBlock summary={withK3} />))[0].text.endsWith(HIGHLIGHTS_NOTE));
+  assert.doesNotMatch(dots(html(<SeriesSummaryBlock summary={SUMMARY} />))[0].text, /逐場焦點/);
 });
