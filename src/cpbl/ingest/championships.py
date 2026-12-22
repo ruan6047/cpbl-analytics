@@ -5,14 +5,16 @@
   - 球員：該年一軍有成績者。pre-2018 用 season 表(team_id=隊碼前三碼)；
     2018+（含 season 表缺漏的 2025）改用 gamelog，以 visiting_home_type 判隊
     （'2'=主、'1'=客）。投打 season/gamelog 全 UNION 去重。
-  - 總教練：managers 表（姓名→players.id，任期涵蓋冠軍年）。
+  - 總教練：2025 以前 managers 表（姓名→players.id，任期涵蓋冠軍年）；2026 起 championship_managers
+    （姓名只對到一位球員才寫，#476）。
 
 冪等：每次 TRUNCATE 後重建。總冠軍總教練僅限 managers 姓名能對到 players.id 者。
 
 **新球季自動補列（#469）**：``ensure_season_champion`` 只讀 #391 收官判定（``season_close``，⛔ 不改判定），
 一軍 ``status == "decided"`` 且 ``championships`` 缺該年 ⇒ 由官方賽果補一列（冠軍＝收官判定、亞軍＝決勝場另一隊、
-來源＝官方封王戰 box，與 1990–2025 同型態），直接 ``verified``（需求方裁定 R1）。奪冠總教練取官網球隊頁現任
-一軍總教練（``cpbl.coaches``），該隊該年恰 1 位才寫、否則標缺（裁定 R2）。寫入一律
+來源＝官方封王戰 box，與 1990–2025 同型態），直接 ``verified``（需求方裁定 R1）。奪冠總教練＝站方名單
+（``head_managers.json``，#476）中**封王那場比賽日期**的在任者；查無 ⇒ 標缺、隔天重試，名單讀不到 ⇒ 報錯、
+整筆不寫。⛔ 不退回讀 ``cpbl.coaches``（可能過期的快照）。寫入一律
 ``ON CONFLICT (year) DO NOTHING``：⛔ 不覆蓋、不刪任何既有列。看 ``status`` 不看 ``closed``：#392 切回與
 ``CPBL_SEASON_CLOSE=open`` 只恢復爬蟲，冠軍事實不變。殺開關 ``CPBL_CHAMPION_AUTOFILL=off``＝不讀不寫。
 寫入者：``run_champion_autofill``（``cpbl-champion-autofill``，正式站 VPS timer 在 ``prod_cpbl_api`` 內每日執行，
@@ -29,6 +31,7 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from typing import TypeGuard
 
+from cpbl import head_managers
 from cpbl.db import conn
 from cpbl.franchises import franchise_of
 
@@ -40,10 +43,14 @@ CANONICAL_THROUGH_YEAR = 2025
 
 AUTOFILL_ENV = "CPBL_CHAMPION_AUTOFILL"
 AUTOFILL_OFF = "off"
-HEAD_COACH_POS = "一軍總教練"
 BOX_URL = "https://www.cpbl.com.tw/box?year={year}&KindCode={kind}&gameSno={sno}"
 TEAM_PAGE_URL = "https://www.cpbl.com.tw/team/index?teamNo={code}"
+#: #469 首次執行寫入 2026 那列時用的來源與備註。程式不再寫這兩個值，但 ⛔ 不得刪改：Runbook 的 #469 回復程序
+#: 與 ``tests/test_champion_autofill_runbook_sql.py`` 靠它辨識那一列。
 MANAGER_NOTE = "自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）"
+HEAD_MANAGERS_URL = ("https://github.com/ruan6047/cpbl-analytics/blob/main/"
+                     "src/cpbl/resources/head_managers.json")
+HEAD_MANAGERS_NOTE = "自動補上（#476）：站方總教練名單（head_managers.json）中封王日的在任者"
 #: 可用隊碼的第一條件＝CPBL 官網營運碼形狀（三個大寫英文字母＋三位數字，如 ``AAA011``；``team_dim`` 主鍵同型）；
 #: 第二條件＝同年一軍例行賽有出賽（``_played_regular_season``，要查 DB）。
 _TEAM_CODE_RE = re.compile(r"[A-Z]{3}[0-9]{3}")
@@ -123,8 +130,7 @@ INSERT INTO cpbl.championships (
 ON CONFLICT (year) DO NOTHING
 """
 _MANAGER_PRESENT_SQL = "SELECT 1 FROM cpbl.championship_managers WHERE year = %s"
-_HEAD_COACH_SQL = ("SELECT DISTINCT name FROM cpbl.coaches "
-                   "WHERE year = %s AND team_code = %s AND pos = %s ORDER BY name")
+_CLINCH_DATE_SQL = "SELECT game_date FROM cpbl.games WHERE year = %s AND kind_code = %s AND game_sno = %s"
 _INSERT_MANAGER_SQL = """
 INSERT INTO cpbl.championship_managers (
     year, manager_name, franchise_code, source_url, verification_status, verified_at, note
@@ -145,17 +151,21 @@ def _played_regular_season(cur, year: int, codes: Iterable[str]) -> bool:
     return {row[0] for row in cur.fetchall()} == wanted
 
 
-def _ensure_manager(cur, year: int, team_code: str, franchise: str, now: datetime) -> str:
+def _ensure_manager(cur, year: int, franchise: str, decided_by: tuple, now: datetime) -> str:
+    """缺該年奪冠總教練 ⇒ 寫入封王日的在任者。名單讀不到 ⇒ 拋 ``HeadManagersError``（呼叫端整筆回滾）。"""
     cur.execute(_MANAGER_PRESENT_SQL, (year,))
     if cur.fetchone():
         return "present"
-    cur.execute(_HEAD_COACH_SQL, (year, team_code, HEAD_COACH_POS))
-    names = [row[0] for row in cur.fetchall()]
-    if len(names) != 1:
-        return "missing" if not names else "ambiguous"
+    terms = head_managers.load_terms()
+    cur.execute(_CLINCH_DATE_SQL, decided_by)
+    row = cur.fetchone()
+    name = head_managers.manager_on(terms, franchise, row[0]) if row and row[0] else None
+    if name is None:
+        log.warning("%s 年奪冠總教練查無在任者（球團 %s、決勝場 %s）：不寫", year, franchise, decided_by)
+        return "missing"
     cur.execute(_INSERT_MANAGER_SQL, {
-        "year": year, "manager_name": names[0], "franchise": franchise,
-        "source_url": TEAM_PAGE_URL.format(code=team_code), "verified_at": now, "note": MANAGER_NOTE,
+        "year": year, "manager_name": name, "franchise": franchise,
+        "source_url": HEAD_MANAGERS_URL, "verified_at": now, "note": HEAD_MANAGERS_NOTE,
     })
     return "inserted" if cur.rowcount else "present"
 
@@ -165,7 +175,7 @@ def ensure_season_champion(cur, closure, *, now: datetime | None = None,
     """收官判定 decided 且冠軍表缺該年 ⇒ 補一列（只新增）。回傳動作摘要；⛔ 不 commit（交呼叫端交易）。
 
     ``action``：``disabled``／``not_decided``／``no_decisive_game``／``present``／``present_conflict``／``inserted``；
-    ``manager``：``inserted``／``present``／``missing``／``ambiguous``／``None``（未處理）。"""
+    ``manager``：``inserted``／``present``／``missing``／``None``（未處理）。"""
     if autofill_disabled(env):
         return {"action": "disabled", "year": None, "manager": None}
     from cpbl.season_close import MAJOR
@@ -187,7 +197,7 @@ def ensure_season_champion(cur, closure, *, now: datetime | None = None,
         if existing[0] != champion:
             log.warning("championships %s 既有冠軍 %s ≠ 收官判定 %s：不覆蓋", year, existing[0], champion)
             return {"action": "present_conflict", "year": year, "manager": None}
-        manager = _ensure_manager(cur, year, champion, existing[1], now)
+        manager = _ensure_manager(cur, year, existing[1], decided_by, now)
         out = {"action": "present", "year": year, "manager": manager}
         if manager == "inserted":
             out["verified_at"] = now.isoformat()
@@ -212,7 +222,7 @@ def ensure_season_champion(cur, closure, *, now: datetime | None = None,
     })
     if not cur.rowcount:  # 並行寫入者先補了：視同已存在，⛔ 不覆蓋
         return {"action": "present", "year": year, "manager": None}
-    manager = _ensure_manager(cur, year, champion, franchise, now)
+    manager = _ensure_manager(cur, year, franchise, decided_by, now)
     log.info("championships 補上 %s：冠軍 %s、亞軍 %s、總教練 %s", year, champion, runner_up, manager)
     # ``verified_at``＝本次寫入兩列的時刻：WP3 回復以它（＋總教練 ``note``）辨識「本次寫入」，⛔ 不以年份當刪除條件。
     return {"action": "inserted", "year": year, "manager": manager,
@@ -224,7 +234,7 @@ def run_champion_autofill(*, now: datetime | None = None, env: Mapping[str, str]
                           read_closure: Callable | None = None) -> tuple[int, dict]:
     """``cpbl-champion-autofill`` 的主體（VPS 每日 timer 在 ``prod_cpbl_api`` 內執行；#469 規劃修訂 r2）。
 
-    補列 → 只有 ``action == "inserted"`` 才重建 ``championship_members``，**兩者在同一筆交易**（plan-r2 §7
+    補列 → 這次有寫入（補了冠軍列，或冠軍列已在、只補上總教練，#476）才重建 ``championship_members``，**兩者在同一筆交易**（plan-r2 §7
     「單交易」）：成員重建失敗 ⇒ 冠軍／總教練列一起回滾，隔日重試仍會 ``inserted``＋重建。⛔ 不要拆成兩筆
     提交——拆開後冠軍列已提交、成員失敗，重試只看到 ``present`` 而永不重建（審核第 1 輪 finding 1）。
     回傳 ``(退出碼, 摘要)``：任何例外 ⇒ 1，``action="error"``＋``stage``（``closure``／``autofill``／``members``），
@@ -242,7 +252,7 @@ def run_champion_autofill(*, now: datetime | None = None, env: Mapping[str, str]
         with conn() as c:
             cur = c.cursor()
             result = ensure_season_champion(cur, closure, now=now, env=env)
-            if result.get("action") != "inserted":
+            if "inserted" not in (result.get("action"), result.get("manager")):
                 return 0, result
             stage = "members"
             built = _rebuild_members(cur, closure)
@@ -285,12 +295,22 @@ WHERE pid IS NOT NULL
 ON CONFLICT (player_id, year) DO NOTHING
 """
 
-# 總教練：managers 姓名對 players.id，任期涵蓋冠軍年（球員已先插入，衝突則保留 player）。
+# 總教練（2025 以前）：managers 姓名對 players.id，任期涵蓋冠軍年（球員已先插入，衝突則保留 player）。
 _MANAGER_SQL = """
 INSERT INTO cpbl.championship_members (player_id, year, team_code, role)
 SELECT DISTINCT p.id, %(year)s, %(code)s, 'manager'
 FROM cpbl.managers m JOIN cpbl.players p ON p.name = m.name
 WHERE m.team_code = %(fcode)s AND %(year)s BETWEEN m.from_year AND m.to_year
+ON CONFLICT (player_id, year) DO NOTHING
+"""
+
+# 總教練（2026 起，#476）：managers 只到 2025，改取該年已驗證的奪冠總教練；同名多位球員 ⇒ 不歸戶。
+_LISTED_MANAGER_SQL = """
+INSERT INTO cpbl.championship_members (player_id, year, team_code, role)
+SELECT min(p.id), %(year)s, %(code)s, 'manager'
+FROM cpbl.championship_managers cm JOIN cpbl.players p ON p.name = cm.manager_name
+WHERE cm.year = %(year)s AND cm.franchise_code = %(fcode)s AND cm.verification_status = 'verified'
+HAVING count(*) = 1
 ON CONFLICT (player_id, year) DO NOTHING
 """
 
@@ -306,8 +326,9 @@ def build_championships(*, now: datetime | None = None, env: Mapping[str, str] |
     else:
         try:
             closure, autofill = (read_closure or read_major_closure)(), None
+            head_managers.load_terms()  # 先驗名單：壞掉就在這裡轉成 autofill error，不讓它中斷下面的成員重建
         except Exception as exc:  # noqa: BLE001 — 判不出就不補，失敗如實回報
-            log.exception("讀取收官判定失敗：本次不補冠軍列")
+            log.exception("讀取收官判定或總教練名單失敗：本次不補冠軍列")
             closure, autofill = None, {"action": "error", "error": type(exc).__name__, "manager": None}
     with conn() as c:
         cur = c.cursor()
@@ -328,7 +349,7 @@ def _rebuild_members(cur, closure) -> dict:
         args = {"year": year, "code": code, "fcode": franchise_code, "tid": code[:3]}
         cur.execute(_PLAYERS_SQL, args)
         n_player += cur.rowcount
-        cur.execute(_MANAGER_SQL, args)
+        cur.execute(_MANAGER_SQL if year <= head_managers.WIKI_THROUGH_YEAR else _LISTED_MANAGER_SQL, args)
         n_mgr += cur.rowcount
     verified_at = max((row[3] for row in champs), default=None)
     coverage = championship_coverage([row[0] for row in champs], as_of=verified_at,
