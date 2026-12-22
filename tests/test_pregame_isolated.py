@@ -1,0 +1,544 @@
+"""#396 賽前看點的保存、發布與讀取：只在**自行擁有的隔離 Postgres** 執行。
+
+以 ``CPBL_ISOLATED_TEST_DSN`` 的伺服器另建一個庫名含 ``rehearsal`` 的拋棄式資料庫（演練注入時鐘只接受這種庫），
+以真實 ``migrations/`` 建表，結束時整庫刪除；⛔ 不連共用本機庫或正式庫。未設 ⇒ skip（skip 不算通過）。
+
+球員、比賽與成績都是**合成資料**，只驗截止條件、版本規則、不可變、讀取形狀與 ``/matchups`` 不受影響；
+歷史場次的名單對照在 WP3 演練，⛔ 不以本檔代替。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import conninfo, sql
+from psycopg_pool import ConnectionPool
+
+from cpbl import db
+from cpbl.models.matchup_insights import CREDIBILITY_GATE
+from cpbl.pregame import publisher, rules
+from cpbl.pregame.publisher import Rehearsal, run_publish
+
+TPE = ZoneInfo("Asia/Taipei")
+MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "081_pregame_snapshots.sql"
+AWAY, HOME, OTHER = "AAA011", "ACN011", "ADD011"
+DAY = date(2026, 8, 10)
+START = datetime(2026, 8, 10, 18, 35, tzinfo=TPE)
+NOON = datetime(2026, 8, 10, 12, 5, tzinfo=TPE)
+SNO = 100
+HIT = {t: [f"{n}{i:09d}" for i in range(12)] for t, n in ((AWAY, 1), (HOME, 2))}
+PIT = {AWAY: ["3000000000", "3000000001"], HOME: ["4000000000", "4000000001"]}
+RELIEF = {AWAY: "3000000009", HOME: "4000000009"}
+
+
+@pytest.fixture(scope="module")
+def dsn():
+    base = os.environ.get("CPBL_ISOLATED_TEST_DSN")
+    if not base:
+        pytest.skip("未設 CPBL_ISOLATED_TEST_DSN（自行擁有的隔離 Postgres）")
+    name = f"cpbl396_rehearsal_test_{os.getpid()}"
+    maintenance = conninfo.make_conninfo(base, dbname="postgres")
+    with psycopg.connect(maintenance, autocommit=True) as c:
+        c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    try:
+        yield conninfo.make_conninfo(base, dbname=name)
+    finally:
+        with psycopg.connect(maintenance, autocommit=True) as c:
+            c.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture(scope="module")
+def migrated(dsn):
+    with ConnectionPool(dsn, min_size=0, max_size=4, timeout=5, configure=db._configure) as p:
+        old, db._pool = db._pool, p
+        try:
+            db.migrate()
+        finally:
+            db._pool = old
+    return dsn
+
+
+@pytest.fixture
+def pg(migrated, monkeypatch):
+    from cpbl.api import matchups
+
+    with ConnectionPool(migrated, min_size=0, max_size=4, timeout=5, configure=db._configure) as p:
+        monkeypatch.setattr(db, "_pool", p)
+        monkeypatch.setattr(db.settings, "database_url", migrated)
+        monkeypatch.setattr(matchups, "_universe_cache", {})
+        with db.conn() as c:
+            c.execute("SET session_replication_role = replica")
+            c.execute("""TRUNCATE cpbl.games, cpbl.batting_gamelog, cpbl.pitching_gamelog, cpbl.pitching_game_flags,
+                         cpbl.game_schedule_status_revisions, cpbl.batter_pitcher_matchups, cpbl.batting_seasons,
+                         cpbl.pitching_seasons, cpbl.batting_current, cpbl.pitching_current, cpbl.game_livelog,
+                         cpbl.game_plate_appearances, cpbl.game_recap_builds, cpbl.players,
+                         cpbl.pregame_snapshots CASCADE""")
+            c.execute("SET session_replication_role = origin")
+            _seed(c)
+        yield p
+
+
+# —— 合成資料 ————————————————————————————————————————————————
+
+
+def _schedule(c, sno, day, *, away=AWAY, home=HOME, at="18:35:00", result="", starters=("", ""), seen=NOON, tag="",
+              present=1, play_ball="N"):
+    payload = {"PreExeDate": f"{day}T{at}", "IsPlayBall": play_ball, "VisitingTeamCode": away, "HomeTeamCode": home,
+               "VisitingPitcherAcnt": starters[0], "HomePitcherAcnt": starters[1]}
+    c.execute("INSERT INTO cpbl.game_schedule_status_revisions (year, kind_code, game_sno, raw_present_status, "
+              "raw_game_result, raw_game_date, payload_hash, raw_payload, fetched_at, last_seen_at) "
+              "VALUES (2026,'A',%s,%s,%s,%s,%s,%s,%s,%s)",
+              (sno, present, result, day, f"h{sno}{day}{at}{result}{starters}{play_ball}{home}{tag}", json.dumps(payload), seen, seen))
+
+
+def _game(c, sno, day, *, away=AWAY, home=HOME, score=(0, 0), delay=None, orig=None, kind="A"):
+    c.execute("INSERT INTO cpbl.games (year, kind_code, game_season_code, game_sno, game_date, away_team_code, "
+              "away_team_name, home_team_code, home_team_name, away_score, home_score, delay_kind, orig_date) "
+              "VALUES (2026,%s,'2',%s,%s,%s,'客隊',%s,'主隊',%s,%s,%s,%s)",
+              (kind, sno, day, away, home, *score, delay, orig))
+
+
+def _box(c, sno, *, hits=1, relief_pitches=12, roles=None):
+    for vht, team in (("1", AWAY), ("2", HOME)):
+        for i, pid in enumerate(HIT[team]):
+            role = (roles or {}).get(pid, "先發" if i < 9 else "代打")
+            c.execute("INSERT INTO cpbl.batting_gamelog (year, kind_code, game_sno, hitter_acnt, hitter_name, "
+                      "visiting_home_type, role_type, plate_appearances, at_bats, hits, singles, total_bases, home_runs, "
+                      "bb, hbp, sac_fly) VALUES (2026,'A',%s,%s,%s,%s,%s,4,4,%s,%s,%s,0,0,0,0)",
+                      (sno, pid, f"打者{pid[0]}-{i}", vht, role, hits, hits, hits))
+        for pid, role, n in ((PIT[team][0], "先發", 90), (RELIEF[team], "最後一任", relief_pitches)):
+            c.execute("INSERT INTO cpbl.pitching_gamelog (year, kind_code, game_sno, pitcher_acnt, pitcher_name, "
+                      "visiting_home_type, role_type, pitch_cnt, inning_pitched_cnt, inning_pitched_div3, earned_runs, "
+                      "relief_point) VALUES (2026,'A',%s,%s,%s,%s,%s,%s,1,1,0,%s)",
+                      (sno, pid, f"投手{pid[0]}{pid[-1]}", vht, role, n, int(role != "先發")))
+
+
+def _seed(c):
+    """8 場完賽（8/1–8/8）＋目標場 100（8/10，先發未公布）＋足以估計先驗的對戰母體。"""
+    for d in range(1, 9):
+        _game(c, d, date(2026, 8, d), score=(3, 2) if d % 2 else (1, 4))
+        _schedule(c, d, date(2026, 8, d), result="0")
+        _box(c, d, hits=4 if d <= 4 else 0)
+    c.execute("INSERT INTO cpbl.pitching_game_flags (year, kind_code, game_sno, pitcher_acnt, is_save_ok) "
+              "VALUES (2026,'A',2,%s,TRUE)", (RELIEF[HOME],))
+    _game(c, SNO, DAY)
+    _schedule(c, SNO, DAY, seen=NOON - timedelta(days=1))
+    for team, foe in ((AWAY, HOME), (HOME, AWAY)):
+        for i, h in enumerate(HIT[team]):
+            c.execute("INSERT INTO cpbl.players (id, name) VALUES (%s,%s)", (h, f"球員{h[0]}-{i}"))
+            c.execute("INSERT INTO cpbl.batting_seasons (player_id, year, team_id, ab, h, b2, b3, hr, bb, ibb, hbp, sf) "
+                      "VALUES (%s,2025,%s,130,36,0,0,0,0,0,0,0)", (h, team[:3]))
+            for j, p in enumerate(PIT[foe]):
+                hits = 15 + ((i * 7 + j * 5) % 11 - 5) * (1 + j)  # 第一位投手差距小，會落在 0.60–0.75
+                c.execute("INSERT INTO cpbl.batter_pitcher_matchups (year, kind_code, hitter_acnt, pitcher_acnt, "
+                          "hitter_name, pitcher_name, plate_appearances, at_bats, hits, singles, doubles, triples, "
+                          "home_runs, total_bases, bb, ibb, hbp, sac_fly, sac_hit) "
+                          "VALUES (9999,'A',%s,%s,'x','y',56,55,%s,%s,0,0,0,%s,0,0,0,0,1)", (h, p, hits, hits, hits))
+        for p in PIT[team]:
+            c.execute("INSERT INTO cpbl.players (id, name) VALUES (%s,%s)", (p, f"先發{p[0]}{p[-1]}"))
+            c.execute("INSERT INTO cpbl.pitching_seasons (player_id, year, team_id, bf, h, hr, bb, ibb, hbp) "
+                      "VALUES (%s,2025,%s,700,180,0,0,0,0)", (p, team[:3]))
+
+
+def _run(now=NOON, probabilities=None):
+    from cpbl.api import matchups
+
+    matchups._universe_cache.clear()  # 正式每次是新行程；測試同行程要自己清
+    code, out = run_publish(rehearsal=Rehearsal(now), env={}, live_started=lambda _t: False,
+                            fetch_probabilities=lambda: probabilities or {})
+    assert code == 0, out
+    return next((g for g in out["games"] if g["game_sno"] == SNO), None) or next(
+        (s for s in out["skipped"] if s["game_sno"] == SNO), None)
+
+
+def _versions():
+    with db.conn() as c:
+        return c.execute("SELECT version, target_game_date, content_hash, payload, published_at "
+                         "FROM cpbl.pregame_snapshots WHERE game_sno = %s ORDER BY version", (SNO,)).fetchall()
+
+
+def _exec(statement, params=()):
+    with db.conn() as c:
+        c.execute(statement, params)
+
+
+def _announce(starters, *, minutes=0, tag=""):
+    with db.conn() as c:
+        _schedule(c, SNO, DAY, starters=starters, seen=NOON + timedelta(minutes=minutes), tag=tag)
+
+
+def _get(monkeypatch=None, sno=SNO, **params):
+    from cpbl.api.main import app
+
+    r = TestClient(app).get(f"/api/v1/games/{sno}/pregame", params={"season": 2026, "kind_code": "A", **params})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture
+def visible(monkeypatch):
+    """測試用時鐘寫入的列都是演練列；要驗讀取形狀時才打開。"""
+    from cpbl.pregame import view
+
+    monkeypatch.setattr(view, "rehearsal_visible", lambda: True)
+
+
+# —— 表 ——————————————————————————————————————————————————————
+
+
+def test_migration_is_idempotent(pg):
+    with db.conn() as c:
+        for _ in range(2):
+            c.execute(MIGRATION.read_text(encoding="utf-8"))
+    _run()
+    with db.conn() as c:
+        c.execute(MIGRATION.read_text(encoding="utf-8"))
+    assert len(_versions()) == 1
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE cpbl.pregame_snapshots SET payload = '{}'",
+    "DELETE FROM cpbl.pregame_snapshots",
+    "TRUNCATE cpbl.pregame_snapshots",
+    """INSERT INTO cpbl.pregame_snapshots SELECT * FROM cpbl.pregame_snapshots
+       ON CONFLICT (year, kind_code, game_sno, version) DO UPDATE SET payload = '{}'""",
+])
+def test_published_rows_cannot_change(pg, statement):
+    _run()
+    before = _versions()
+    with pytest.raises(psycopg.errors.RestrictViolation):
+        _exec(statement)
+    assert _versions() == before
+
+
+@pytest.mark.parametrize(("kind", "published"), [("C", NOON), ("A", START), ("A", START + timedelta(hours=1))])
+def test_table_rejects_other_kinds_and_rows_at_or_after_start(pg, kind, published):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        _exec("INSERT INTO cpbl.pregame_snapshots (year, kind_code, game_sno, version, target_game_date, "
+              "scheduled_start_at, published_at, content_hash, payload) VALUES (2026,%s,1,1,%s,%s,%s,%s,'{}')",
+              (kind, DAY, START, published, "a" * 64))
+
+
+def test_database_clock_blocks_a_started_game_without_a_rehearsal_clock(pg):
+    """正式寫入不帶時鐘：2026-08 的場次以資料庫現在時刻看早已開打，一列都寫不進去。"""
+    target = {"year": 2026, "game_sno": SNO, "game_date": DAY, "start": START}
+    assert publisher._insert(target, version=1, digest="a" * 64, payload={}, clock=None) is False
+    assert _versions() == []
+
+
+# —— 內容與截止條件 ————————————————————————————————————————————
+
+
+def test_first_version_content_before_starters(pg):
+    out = _run(probabilities={(2026, SNO): {"home_win_probability": 0.51}})
+    assert (out["action"], out["version"]) == ("published", 1)
+    p = _versions()[0][3]
+    away, home = p["teams"]
+    assert (away["record"], home["record"]) == ({"w": 4, "l": 4, "form": "4-4"}, {"w": 4, "l": 4, "form": "4-4"})
+    assert p["data_through"] == "2026-08-08" and p["gaps"] == []
+    assert len(away["candidates"]) == 12 and away["candidates"][0]["name"].startswith("球員")
+    assert away["form"] == {"items": [], "early_season": True}  # 8 場 × 4 打席，還不到 100
+    assert [(b["player_id"], b["saves"], b["holds"]) for b in home["bullpen"]] == [(RELIEF[HOME], 1, 8)]
+    assert [d["offset"] for d in home["bullpen"][0]["load"]["days"]] == [3, 2, 1]
+    assert [m["reason"] for m in p["matchups"]] == ["starter_pending", "starter_pending"]
+    assert p["win_probability"] == {"home_win_probability": 0.51}
+    assert p["rules"]["matchup"]["credibility_gate"] == 0.60 and p["rehearsal"] is True
+
+
+def test_results_on_or_after_game_day_do_not_change_the_content(pg):
+    """驗收 1：加進比賽日當天與之後的比賽，看點逐字相同（真實會發生：同日雙重賽、晚到的舊排程）。"""
+    _announce((PIT[AWAY][0], PIT[HOME][0]))
+    _run()
+    before = _versions()[0]
+    with db.conn() as c:
+        for sno, d in ((8001, DAY), (8002, DAY + timedelta(days=1)), (8003, DAY + timedelta(days=30))):
+            _game(c, sno, d, score=(20, 0))
+            _box(c, sno, hits=4, relief_pitches=70)
+    assert _run()["action"] == "unchanged"
+    assert _versions() == [before]
+
+
+def test_bullpen_window_is_seven_days_before_the_game(pg):
+    late = "3000000077"
+    for sno, expected in ((3, True), (2, False)):  # 8/3＝7 天前；8/2＝8 天前
+        with db.conn() as c:
+            c.execute("UPDATE cpbl.pitching_gamelog SET pitcher_acnt = %s WHERE game_sno = %s AND pitcher_acnt = %s",
+                      (late, sno, RELIEF[AWAY]))
+        _run()
+        ids = [b["player_id"] for b in _versions()[-1][3]["teams"][0]["bullpen"]]
+        assert (late in ids) is expected
+        _exec("UPDATE cpbl.pitching_gamelog SET pitcher_acnt = %s WHERE pitcher_acnt = %s", (RELIEF[AWAY], late))
+
+
+@pytest.mark.parametrize(("result", "level"), [("1", "low"), ("", "unknown")])
+def test_a_rained_out_day_counts_as_rest_but_an_unexplained_one_does_not(pg, result, level):
+    """延賽宣告後、補賽日公布前，比賽日期仍停在原定日。"""
+    with db.conn() as c:
+        _game(c, 9, date(2026, 8, 9))
+        _schedule(c, 9, date(2026, 8, 9), result=result)
+    _run(START - timedelta(minutes=110))
+    assert {b["load"]["level"] for b in _versions()[0][3]["teams"][0]["bullpen"]} == {level}
+
+
+def test_official_name_marks_are_not_shown(pg):
+    _exec("INSERT INTO cpbl.batting_current (year, player_id, name) VALUES (2026,%s,'#球員甲')", (HIT[AWAY][0],))
+    _run()
+    assert _versions()[0][3]["teams"][0]["candidates"][0]["name"] == "球員甲"
+
+
+# —— 對決與 /matchups ————————————————————————————————————————————
+
+
+def test_weak_pairs_appear_only_in_the_pregame_notes(pg):
+    """同一組 0.60–0.75 的對位：賽前看點有列，``/matchups`` 端點沒列，端點門檻仍是 0.75。"""
+    from cpbl.api.main import app
+
+    _announce((PIT[AWAY][0], PIT[HOME][0]))
+    _run()
+    side = _versions()[-1][3]["matchups"][0]
+    weak = [i for i in side["items"] if i["tier"] == "weak"]
+    assert weak and all(0.60 <= i["credibility"] < CREDIBILITY_GATE for i in weak)
+    assert all(i["plate_appearances"] == 56 and i["opportunities"] == 55 for i in side["items"])
+    creds = [i["credibility"] for i in side["items"]]
+    assert creds == sorted(creds, reverse=True) and min(creds) >= rules.PREGAME_CREDIBILITY_GATE
+
+    r = TestClient(app).get(f"/api/v1/players/{side['pitcher']['player_id']}/matchups/insights",
+                            params={"role": "pitching", "limit": 5})
+    body = r.json()
+    listed = {c["opp_id"] for c in body["advantages"] + body["disadvantages"]}
+    assert body["method"]["credibility_gate"] == 0.75
+    assert listed.isdisjoint(i["player_id"] for i in weak)
+
+
+# —— 版本規則 ————————————————————————————————————————————————
+
+
+def test_starters_announced_changed_and_retracted_make_new_versions(pg):
+    """驗收 2：未公布 → 客隊先公布 → 兩隊 → 更換 → 撤回；每次一版，舊版逐字相同。"""
+    a0, a1, h0 = PIT[AWAY][0], PIT[AWAY][1], PIT[HOME][0]
+    stages = [None, (a0, ""), (a0, h0), (a1, h0), ("", h0)]
+    kept: list = []
+    for i, starters in enumerate(stages):
+        if starters:
+            _announce(starters, minutes=i)
+        assert _run(NOON + timedelta(minutes=30 * i))["action"] == "published"
+        rows = _versions()
+        assert rows[:-1] == kept
+        kept = rows
+    pitchers = [[(m["pitcher"]["player_id"], m["pitcher"]["classification"], m["reason"]) for m in r[3]["matchups"]]
+                for r in kept]
+    assert pitchers[1] == [(a0, "announced", None), (None, "pending", "starter_pending")]
+    assert pitchers[3][0] == (a1, "changed", None)
+    assert pitchers[4][0] == (None, "retracted", "starter_pending")
+    assert kept[4][3]["matchups"][0]["items"] == []
+    assert _run(NOON + timedelta(hours=3))["action"] == "unchanged"
+
+
+def test_a_b_a_makes_three_versions(pg):
+    _run()
+    _exec("UPDATE cpbl.pitching_gamelog SET pitch_cnt = 60 WHERE game_sno = 8 AND pitcher_acnt = %s", (RELIEF[AWAY],))
+    _run()
+    _exec("UPDATE cpbl.pitching_gamelog SET pitch_cnt = 12 WHERE game_sno = 8 AND pitcher_acnt = %s", (RELIEF[AWAY],))
+    _run()
+    rows = _versions()
+    assert [r[0] for r in rows] == [1, 2, 3]
+    assert rows[0][2] == rows[2][2] != rows[1][2]
+
+
+def test_rerun_without_changes_skips_the_heavy_path(pg, monkeypatch):
+    _run()
+
+    def boom(*_a, **_k):
+        raise AssertionError("內容沒變時不該重算")
+
+    monkeypatch.setattr(publisher.reader, "read_content", boom)
+    assert _run(NOON + timedelta(minutes=30)) == {"game_sno": SNO, "game_date": "2026-08-10", "action": "unchanged",
+                                                  "version": 1}
+
+
+def test_timestamps_alone_do_not_make_a_new_version(pg):
+    _run()
+    _exec("UPDATE cpbl.batter_pitcher_matchups SET updated_at = now() + interval '1 hour'")
+    assert _run()["action"] == "unchanged"
+    # 內容真的動了但看不到：重算後雜湊相同，也不出新版。
+    _exec("UPDATE cpbl.batting_gamelog SET rbi = 9 WHERE game_sno = 1")
+    assert _run()["action"] == "unchanged"
+    assert len(_versions()) == 1
+
+
+def test_missing_box_waits_until_two_hours_before_start(pg, visible):
+    _exec("DELETE FROM cpbl.pitching_gamelog WHERE game_sno = 8 AND visiting_home_type = '2'")
+    assert _run(START - timedelta(minutes=121))["action"] == "waiting"
+    assert _versions() == []
+    assert _run(START - timedelta(minutes=120))["action"] == "published"
+    p = _versions()[0][3]
+    assert [(g["team_code"], g["game_sno"], g["reason"]) for g in p["gaps"]] == [
+        (AWAY, 8, "box_missing"), (HOME, 8, "box_missing")]
+    assert p["data_through"] == "2026-08-07"
+    assert {b["load"]["level"] for b in p["teams"][1]["bullpen"]} == {"unknown"}
+
+
+def test_postponed_game_keeps_the_old_version_and_publishes_again_on_the_new_date(pg, visible):
+    _run()
+    first = _versions()
+    new_day = DAY + timedelta(days=10)
+    with db.conn() as c:
+        _schedule(c, SNO, DAY, result="1", present=0, seen=NOON + timedelta(hours=8))
+        _schedule(c, SNO, new_day, seen=NOON + timedelta(hours=9))
+        c.execute("UPDATE cpbl.games SET game_date = %s, orig_date = %s, delay_kind = '延賽' WHERE game_sno = %s",
+                  (new_day, DAY, SNO))
+    body = _get()
+    assert body["current"] is None and [v["target_game_date"] for v in body["earlier"]] == ["2026-08-10"]
+    assert _run(NOON + timedelta(days=10))["action"] == "published"
+    rows = _versions()
+    assert rows[0] == first[0] and [r[1] for r in rows] == [DAY, new_day]
+    body = _get()
+    assert body["current"]["version"] == 2 and [v["version"] for v in body["earlier"]] == [1]
+
+
+def test_suspended_game_freezes_and_reads_back_the_version_before_it_started(pg, visible):
+    _run()
+    resume = DAY + timedelta(days=15)
+    with db.conn() as c:
+        _schedule(c, SNO, resume, result="2", seen=NOON + timedelta(hours=9))
+        c.execute("UPDATE cpbl.games SET game_date = %s, orig_date = %s, delay_kind = '保留', away_score = 1 "
+                  "WHERE game_sno = %s", (resume, DAY, SNO))
+    assert _run(NOON + timedelta(days=15))["reason"] == "already_played"
+    _exec("UPDATE cpbl.games SET away_score = 0 WHERE game_sno = %s", (SNO,))
+    assert _run(NOON + timedelta(days=15))["reason"] == "suspended_game"
+    assert len(_versions()) == 1 and _get()["current"]["version"] == 1
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"at": "00:00:00"}, "start_time_unknown"),
+    ({"result": "1"}, "official_postponed"),
+    ({"result": "0"}, "official_final"),
+    ({"play_ball": "Y"}, "already_started"),
+    ({"home": OTHER}, "schedule_mismatch"),
+])
+def test_games_that_must_not_be_published(pg, change, reason):
+    with db.conn() as c:
+        _schedule(c, SNO, DAY, seen=NOON, **change)
+    assert _run()["reason"] == reason
+    assert _versions() == []
+
+
+def test_nothing_is_published_after_the_game_starts(pg):
+    assert _run(START)["action"] == "started"
+    assert _run(START + timedelta(hours=1))["action"] == "started"
+    code, out = run_publish(rehearsal=Rehearsal(NOON), env={}, live_started=lambda _t: True)
+    assert (code, out["games"][0]["action"]) == (0, "started")
+    _exec("INSERT INTO cpbl.game_livelog (year, kind_code, game_sno, main_event_no) VALUES (2026,'A',%s,'1')", (SNO,))
+    assert _run()["reason"] == "already_played"
+    assert _versions() == []
+
+
+def test_kill_switch_reads_and_writes_nothing(pg, monkeypatch):
+    def boom(*_a, **_k):
+        raise AssertionError("停用時不得連庫")
+
+    monkeypatch.setattr(db, "conn", boom)
+    assert run_publish(env={publisher.PUBLISH_ENV: "off"}) == (0, {"action": "disabled", "published": 0, "games": []})
+
+
+def test_one_failed_game_exits_nonzero_but_does_not_stop_the_others(pg, monkeypatch):
+    with db.conn() as c:
+        _game(c, SNO + 1, DAY)
+        _schedule(c, SNO + 1, DAY)
+    real = publisher.reader.read_content
+
+    def flaky(cur, target, *a):
+        if target["game_sno"] == SNO:
+            raise ValueError("壞資料")
+        return real(cur, target, *a)
+
+    monkeypatch.setattr(publisher.reader, "read_content", flaky)
+    code, out = run_publish(rehearsal=Rehearsal(NOON), env={}, live_started=lambda _t: False,
+                            fetch_probabilities=dict)
+    assert code == 1 and [g["action"] for g in out["games"]] == ["error", "published"]
+
+
+@pytest.mark.parametrize("dsn_", ["postgresql://u:p@127.0.0.1:5433/cpbl", "postgresql://u:p@db.example.test/x_rehearsal"])
+def test_rehearsal_clock_refuses_other_databases(dsn_):
+    with pytest.raises(RuntimeError):
+        publisher.assert_rehearsal_database(dsn_)
+
+
+# —— 讀取 ————————————————————————————————————————————————————
+
+
+def test_missing_table_reads_as_nothing_saved(pg):
+    _exec("ALTER TABLE cpbl.pregame_snapshots RENAME TO pregame_snapshots_away")
+    try:
+        body = _get()
+    finally:
+        _exec("ALTER TABLE cpbl.pregame_snapshots_away RENAME TO pregame_snapshots")
+    assert (body["applicable"], body["current"], body["earlier"]) == (True, None, [])
+
+
+def test_rehearsal_rows_never_reach_the_public_api(pg):
+    _run()
+    assert len(_versions()) == 1
+    body = _get()
+    assert (body["current"], body["earlier"]) == (None, [])
+
+
+def test_other_kinds_are_not_applicable(pg, visible):
+    _run()
+    for kind in ("C", "E", "D"):
+        body = _get(kind_code=kind)
+        assert (body["applicable"], body["current"]) == (False, None)
+
+
+def test_results_are_listed_next_to_the_original_notes(pg, visible):
+    """驗收 4：賽後並列實際結果；看點原文不變，box 沒進庫前是 null。"""
+    _announce((PIT[AWAY][0], PIT[HOME][0]))
+    _run()
+    before = _get()
+    assert before["results"] is None and before["lineup"]["status"] == "not_announced"
+    assert "input_fingerprint" not in before["current"]["payload"]
+    items = before["current"]["payload"]["matchups"][0]["items"]
+    faced, benched = items[0]["player_id"], items[1]["player_id"]
+    with db.conn() as c:
+        c.execute("UPDATE cpbl.games SET away_score = 5, home_score = 1 WHERE game_sno = %s", (SNO,))
+        _box(c, SNO, hits=2, roles={benched: "代打"})
+        c.execute("DELETE FROM cpbl.pitching_gamelog WHERE game_sno = %s AND pitcher_acnt = %s", (SNO, RELIEF[HOME]))
+    mid = _get()
+    assert mid["results"]["matchups_available"] is False
+    with db.conn() as c:
+        bid = "00000000-0000-0000-0000-000000000001"
+        c.execute("SET session_replication_role = replica")
+        _build(c, bid)
+        for i, (hitter, action) in enumerate(((faced, "一壘安打"), (faced, "三振"))):
+            c.execute("INSERT INTO cpbl.game_plate_appearances (pa_id, build_id, year, kind_code, game_sno, pa_index, "
+                      "start_event_no, end_event_no, event_order_version, hitter_acnt, start_pitcher_acnt, "
+                      "end_pitcher_acnt, pre_state, post_state, result_action, outcome_family, state) "
+                      "VALUES (gen_random_uuid(),%s,2026,'A',%s,%s,'1','1','v',%s,%s,%s,'{}','{}',%s,'x','ready')", (bid, SNO, i, hitter, PIT[AWAY][0], PIT[AWAY][0], action))
+        c.execute("SET session_replication_role = origin")
+    after = _get()
+    assert after["current"] == before["current"]
+    r = after["results"]
+    assert r["matchups_available"] is True
+    assert r["matchups"] == [{"pitcher_id": PIT[AWAY][0], "hitter_id": faced, "outcomes": ["一壘安打", "三振"]}]
+    assert r["pitchers"] == {RELIEF[AWAY]: {"pitches": 12, "outs": 4, "er": 0, "started": False}}
+    assert after["lineup"]["source"] == "box"
+    assert faced in after["lineup"]["player_ids"] and benched not in after["lineup"]["player_ids"]
+
+
+def _build(c, bid):
+    cols = {r[0]: r[1] for r in c.execute(
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema='cpbl' "
+        "AND table_name='game_recap_builds' AND is_nullable='NO' AND column_default IS NULL AND is_identity='NO'")}
+    fixed = {"build_id": bid, "year": 2026, "kind_code": "A", "game_sno": SNO, "state": "published"}
+    values = {k: fixed.get(k, "{}" if t == "jsonb" else NOON if t.startswith("timestamp") else 1 if "int" in t else "x")
+              for k, t in cols.items()} | {"state": "published"}
+    c.execute(sql.SQL("INSERT INTO cpbl.game_recap_builds ({}) VALUES ({})").format(
+        sql.SQL(",").join(map(sql.Identifier, values)), sql.SQL(",").join(sql.Placeholder() * len(values))),
+        list(values.values()))

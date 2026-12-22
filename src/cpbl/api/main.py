@@ -31,6 +31,7 @@ from cpbl.api.routers import (
     playoffs_highlights,
     playoffs_roster,
     playoffs_watch,
+    pregame,
     projections,
     recap,
     report,
@@ -86,5 +87,5 @@ configure_access_log()
 for _mod in (info, projections, leaders, outcome, standings, players, games, daily,
              ability, tracking, trend, teams, umpires, people, venues, recap, facts, report,
              playoffs, playoffs_watch, playoffs_comparison, playoffs_roster, playoffs_highlights,
-             farm_championships):
+             farm_championships, pregame):
     app.include_router(_mod.router)

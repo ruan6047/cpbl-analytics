@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import cpbl.ingest.run_pregame_publish as cli
-from cpbl.pregame import publisher, reader, rules
+from cpbl.pregame import publisher, reader, rules, view
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = ROOT / "ops" / "vps" / "cpbl396-pregame-publish.service"
@@ -46,7 +46,7 @@ def test_timer_runs_twice_an_hour_in_taipei_time():
     assert unit["Install"]["WantedBy"] == "timers.target"
 
 
-@pytest.mark.parametrize("module", [cli, publisher, reader, rules])
+@pytest.mark.parametrize("module", [cli, publisher, reader, rules, view])
 def test_nothing_on_the_publish_path_migrates(module):
     names = {n.attr if isinstance(n, ast.Attribute) else n.id if isinstance(n, ast.Name) else n.name
              for n in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8")))
