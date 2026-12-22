@@ -933,8 +933,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "scripts/pi_night_results.py", "scripts/pi_night_source.py",
     }
     assert {entry.ident for entry in scripts if entry.ident in pi_handoff} == pi_handoff
-    assert len(scripts) == 51 + len(pi_handoff), (
-        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；舊腳本預算仍為 51。"
+    assert len(scripts) == 52 + len(pi_handoff), (
+        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；其餘腳本預算 52。"
 
         "49（基準 33c7c3f）＋ 1（DEV-SCRIPT-INVENTORY1 的 script_inventory.py）"
         "＋ 3（OPS-SCHEDULE-FAILURE-BLIND1／#132：schedule_watch.py、"
@@ -953,7 +953,9 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "− 1（#405 需求方指示：roadmap_lines.py——讀已關閉的 Project #4 看板，ROADMAP §3 的對帳指令已標已移除）"
         "＋ 1（#393 WP4：jobs.py，六個既有工作的 Linux 適配入口；不負責排程或新取源工具）"
         "− 2（#416 需求方核准：rehearsal_backfill.py、verify_deep_tm_backfill.py；"
-        "見 APPROVED_SCRIPT_DELETIONS）")
+        "見 APPROVED_SCRIPT_DELETIONS）"
+        "＋ 1（#478：season_reminders.py，GitHub 排程工作流程每天呼叫的球季日期提醒；"
+        "runner 以 python3 直接執行，故只用標準庫、放 scripts/）")
     assert len(research) == 24, (
         "19（基準）＋ 1（OPS-SCHEDULE-FAILURE-BLIND1／#132："
         "docs/research/OPS-SCHEDULE-FAILURE-BLIND1/measure_notification_delivery.py，"
@@ -982,7 +984,7 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "回補工具；同樣放在 cpbl.ingest 底下受 --help 探針涵蓋）"
         "＋ 1（#469 規劃修訂 r2：cpbl-champion-autofill，VPS timer 在 prod_cpbl_api 內執行的新球季冠軍補列；"
         "刻意不 migrate，入口放在 cpbl.ingest 底下受 --help 零副作用探針涵蓋）")
-    assert len(scripts) + len(research) + len(cli) == 127 + len(pi_handoff), (
+    assert len(scripts) + len(research) + len(cli) == 128 + len(pi_handoff), (
         "#393 P1A：新增四個具名 Pi 常設模組；原三面合計 126 的核對基準＋1（#469 的 cpbl-champion-autofill CLI）。"
         "119＋1（#132 的量測工具）＋1（#100 的重測工具）＋1（#201 的收集工具）"
         "＋1（#268 的 postseason-evening.sh）＋1（#284 的 cpbl-roster CLI）"
@@ -991,7 +993,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋1（#383 的 replace_derived_tables.py）＋1（#400 的 r1_measure.py）"
         "−5（#405 移除的舊制工具鏈四支＋roadmap_lines.py，見 APPROVED_SCRIPT_DELETIONS）"
         "＋1（#393 WP4 的既有六工作 Linux jobs.py 適配入口）"
-        "−3（#416 需求方核准刪除的三支）＋1（#457 的 rebas_id_map.py）")
+        "−3（#416 需求方核准刪除的三支）＋1（#457 的 rebas_id_map.py）"
+        "＋1（#478 的 season_reminders.py）")
 
 
 def test_invariant_proof_enumerates_every_entry(capsys: pytest.CaptureFixture) -> None:
