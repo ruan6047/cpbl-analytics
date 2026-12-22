@@ -38,6 +38,9 @@ def _conn(rows=()):
         def execute(self, *_a, **_k):
             return _Rows(list(rows))
 
+        def fetchall(self):
+            return list(rows)
+
         def cursor(self):
             return self
 
