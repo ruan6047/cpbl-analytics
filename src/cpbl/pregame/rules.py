@@ -178,11 +178,21 @@ def _shown(value: Any) -> Any:
     return value
 
 
+def _probability_text(value: float) -> str:
+    """與前端 ``pregame-card.ts::formatProbability`` 同一規則；兩邊用同一份案例檔測試，⛔ 改一邊要一起改。"""
+    percent = value * 100
+    if percent > 99.5:
+        return ">99%"
+    if percent < 0.5:
+        return "<1%"
+    return f"{math.floor(percent + 0.5)}%"
+
+
 def shown_probability(output: Mapping[str, Any] | None) -> dict | None:
-    """勝率卡上會看到的部分：整數百分比（與前端同樣半進位）、模型版本、降級狀態。其他小數變動看不到。"""
+    """勝率卡上會看到的部分：百分比文字、模型版本、降級狀態。其他小數變動看不到。"""
     if not output:
         return None
-    return {"percent": math.floor(output["home_win_probability"] * 100 + 0.5),
+    return {"text": _probability_text(output["home_win_probability"]),
             "model_version": output.get("model_version"), "degradation": output.get("degradation")}
 
 

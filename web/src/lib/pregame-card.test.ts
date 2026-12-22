@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { PREGAME_FIXTURES } from "./pregame-card-fixtures.ts";
@@ -110,6 +111,12 @@ test("點機率顯示為整數百分比，極端值退為 >99% / <1%", () => {
   assert.equal(formatProbability(0.5), "50%");
   assert.equal(formatProbability(0.999), ">99%");
   assert.equal(formatProbability(0.001), "<1%");
+});
+
+test("顯示百分比與發布端的版本判定用同一份邊界案例", () => {
+  const cases: [number, string][] = JSON.parse(readFileSync(new URL("./__fixtures__/win_probability_text.json", import.meta.url), "utf8"));
+  assert.ok(cases.length > 10);
+  for (const [value, text] of cases) assert.equal(formatProbability(value), text, String(value));
 });
 
 // —— 文案紅線（驗收條件 1／3）——

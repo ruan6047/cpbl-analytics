@@ -480,6 +480,14 @@ def test_only_the_shown_probability_makes_a_new_version(pg):
     assert _run(probabilities=_probability(0.551, model_version="m2", degradation="stale"))["version"] == 4
 
 
+@pytest.mark.parametrize(("before", "after", "action"), [
+    (0.995, 0.9951, "published"), (0.9951, 0.999, "unchanged"), (0.0049, 0.005, "published"), (0.001, 0.0049, "unchanged"),
+])
+def test_probability_versions_follow_the_text_on_the_card(pg, before, after, action):
+    _run(probabilities=_probability(before))
+    assert _run(probabilities=_probability(after))["action"] == action
+
+
 # —— 凍結時刻與寫入前重查 ————————————————————————————————————————
 
 

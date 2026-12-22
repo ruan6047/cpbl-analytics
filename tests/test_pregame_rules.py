@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -217,6 +219,16 @@ def test_hash_ignores_timestamps_but_not_content_or_the_shown_probability():
     assert rules.content_hash(_payload(teams=[{"team_code": "ACN011"}])) != base
     assert rules.content_hash(_payload(gaps=[{"game_sno": 1}])) != base
     assert rules.content_hash(_payload(rules={"version": "next"})) != base
+
+
+PROBABILITY_TEXT = json.loads((Path(__file__).resolve().parents[1] / "web/src/lib/__fixtures__/win_probability_text.json")
+                              .read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("value", "text"), PROBABILITY_TEXT)
+def test_shown_probability_is_the_text_on_the_card(value, text):
+    """案例檔與前端 ``formatProbability`` 的測試共用；⛔ 不在這裡另寫預期。"""
+    assert rules.shown_probability({"home_win_probability": value})["text"] == text
 
 
 def test_hash_ignores_internal_statistics_but_not_the_shown_tier():
