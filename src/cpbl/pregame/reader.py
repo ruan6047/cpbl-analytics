@@ -168,7 +168,7 @@ def read_targets(cur, now: datetime) -> tuple[list[dict], list[dict]]:
             reason = "schedule_mismatch"
         elif start is None or start.date() != g["game_date"]:
             reason = "start_time_unknown"
-        if reason:
+        if reason or row is None:
             skipped.append({"game_sno": g["game_sno"], "game_date": g["game_date"].isoformat(), "reason": reason})
             continue
         targets.append({**g, "start": start, "schedule_hash": row["payload_hash"],
@@ -318,7 +318,9 @@ def read_matchups(cur, target: dict, starters: Sequence[dict], hitters: dict[str
     """客隊先發對主隊候選打者、主隊先發對客隊候選打者。先發未公布的一側只留狀態；沒有任何先發就不載入母體。"""
     away, home = teams_of(target)
     out = []
-    universe = by_pitcher = hitter_seen = None
+    universe = None
+    by_pitcher: dict[str, list] = defaultdict(list)
+    hitter_seen: Counter[str] = Counter()
     for starter, opponent in zip(starters, (home, away), strict=True):
         side = {"pitcher_team_code": starter["team_code"], "opponent_team_code": opponent,
                 "pitcher": {k: starter[k] for k in ("player_id", "name", "text", "status", "classification")},
@@ -330,7 +332,6 @@ def read_matchups(cur, target: dict, starters: Sequence[dict], hitters: dict[str
             continue
         if universe is None:
             universe = load_insight_universe(cur, KIND, _CAREER, _CAREER)
-            by_pitcher, hitter_seen = defaultdict(list), Counter()
             for pair in universe.pairs:
                 by_pitcher[pair.pitcher_id].append(pair)
                 hitter_seen[pair.hitter_id] += pair.line.opportunities
