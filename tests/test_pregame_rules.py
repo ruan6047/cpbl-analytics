@@ -309,11 +309,25 @@ _MIDNIGHT = datetime(2026, 8, 5, tzinfo=TPE)
     # 賽日之前就改好的舊時刻不算。
     ([_revision("18:35:00", _MIDNIGHT - timedelta(seconds=1)), _revision("17:05:00", _MIDNIGHT - timedelta(days=3))], "18:35"),
     ([_revision("18:35:00", _MIDNIGHT), _revision("17:05:00", _MIDNIGHT - timedelta(days=3))], "17:05"),
-    # 別的比賽日、時刻不明的列都不算；一個都沒有就是 None。
-    ([_revision("18:35:00", _MIDNIGHT), _revision("17:05:00", _MIDNIGHT + timedelta(hours=1), day=date(2026, 8, 4)),
-      _revision("00:00:00", _MIDNIGHT + timedelta(hours=1))], "18:35"),
+    # 別的比賽日不算；一個都沒有就是 None。
+    ([_revision("18:35:00", _MIDNIGHT), _revision("17:05:00", _MIDNIGHT + timedelta(hours=1), day=date(2026, 8, 4))], "18:35"),
     ([_revision("00:00:00", _MIDNIGHT)], None),
     ([], None),
+    # 修訂表只記首次與最後看到。賽日前 18:35→19:05→18:35，賽日 19:05 重現：18:35 仍跨進了賽日。
+    ([_revision("19:05:00", _MIDNIGHT - timedelta(days=3), seen=_MIDNIGHT + timedelta(hours=18)),
+      _revision("18:35:00", _MIDNIGHT - timedelta(days=4), seen=_MIDNIGHT - timedelta(hours=2))], "18:35"),
+    # 同樣的重現，方向相反：賽日變回較早的時刻。
+    ([_revision("18:35:00", _MIDNIGHT - timedelta(days=4), seen=_MIDNIGHT + timedelta(hours=9)),
+      _revision("19:05:00", _MIDNIGHT - timedelta(days=3), seen=_MIDNIGHT - timedelta(hours=2))], "18:35"),
+    # 賽日前就換好，之後一直看到新的：證明得了，用新的。
+    ([_revision("19:05:00", _MIDNIGHT - timedelta(days=2), seen=_MIDNIGHT + timedelta(hours=9)),
+      _revision("18:35:00", _MIDNIGHT - timedelta(days=4), seen=_MIDNIGHT - timedelta(days=3))], "19:05"),
+    # 只看得到兩列在同一次抓取都還在：分不出來，取較早。
+    ([_revision("19:05:00", _MIDNIGHT - timedelta(days=3)), _revision("18:35:00", _MIDNIGHT - timedelta(days=3))], "18:35"),
+    # 時刻不明的舊列：賽日前已被取代就不管，證明不了就是不明。
+    ([_revision("18:35:00", _MIDNIGHT - timedelta(days=2), seen=_MIDNIGHT + timedelta(hours=9)),
+      _revision("00:00:00", _MIDNIGHT - timedelta(days=4), seen=_MIDNIGHT - timedelta(days=3))], "18:35"),
+    ([_revision("18:35:00", _MIDNIGHT + timedelta(hours=9)), _revision("00:00:00", _MIDNIGHT - timedelta(days=4))], None),
 ])
 def test_freeze_instant_is_the_earliest_start_still_in_force_on_game_day(rows, expected):
     got = rules.freeze_instant(rows, date(2026, 8, 5))

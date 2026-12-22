@@ -2,8 +2,11 @@
 
 截止條件：本模組所有比賽資料都以 ``game_date < target_date`` 為界（同日雙重賽的第二場也不含第一場），
 ⛔ 不依賴「現在庫裡剛好還沒有」。唯一沒有日期欄的來源是生涯對戰、球季總表與勝率——正式發布讀的是當下現況，
-而同隊同日較早一場開打時第二場就凍結，所以讀到的一定是第一場之前的資料；歷史演練必須先把這幾張表截到該日
-（``scripts/pregame_rehearsal.py``）。
+而同隊同日另一場一有開打的證據、或到了它的開賽時刻，這一場就不再發布，所以讀到的一定是賽日之前的資料；歷史演練
+必須先把這幾張表截到該日（``scripts/pregame_rehearsal.py``）。
+
+完賽條件：戰績、近況、缺口、救援中繼與牛棚覆蓋都用 :data:`_DONE` 的口徑（官方目前標保留的不算）。只有兩處刻意
+不同：列出後援投手與讀登板球數只問「有沒有投過」，完整與否由覆蓋判定標示。
 """
 
 from __future__ import annotations
@@ -35,20 +38,20 @@ _SUSPENDED = f"""COALESCE((SELECT r.raw_game_result FROM cpbl.game_schedule_stat
              ORDER BY {OFFICIAL_SCHEDULE_ORDER_BY} LIMIT 1), '') = '2'"""
 #: 共用完成判定會把保留賽的部分比分當成結果（續賽日公布前比賽日仍是原日期），這裡另外排除。
 _DONE = f"""({completed_games_sql_with_evidence("g", "%(as_of)s")} AND NOT {_SUSPENDED})"""
-#: 選場用同一套完成判定，日期界線刻意放到選場上限：保留賽帶著部分比分改排到明天，也算已開打。
-_PLAYED = completed_games_sql_with_evidence("g", "%(hi)s")
-
-# 選場：還沒有比分、box、逐打席的一軍例行賽。官方狀態與開賽時刻另由 :func:`read_targets` 判。
-_TARGET_SQL = f"""
-    SELECT g.year, g.kind_code, g.game_sno, g.game_date, g.venue, g.delay_kind,
-           g.away_team_code, g.away_team_name, g.home_team_code, g.home_team_name,
-           COALESCE({_PLAYED}, FALSE)
+#: 有比分、box 或逐打席。用同一套完成判定，日期界線刻意放到選場上限：保留賽帶著部分比分改排到明天，也算已開打。
+_PLAYED = f"""(COALESCE({completed_games_sql_with_evidence("g", "%(hi)s")}, FALSE)
              OR EXISTS (SELECT 1 FROM cpbl.batting_gamelog b
                          WHERE b.year = g.year AND b.kind_code = g.kind_code AND b.game_sno = g.game_sno)
              OR EXISTS (SELECT 1 FROM cpbl.pitching_gamelog p
                          WHERE p.year = g.year AND p.kind_code = g.kind_code AND p.game_sno = g.game_sno)
              OR EXISTS (SELECT 1 FROM cpbl.game_livelog l
-                         WHERE l.year = g.year AND l.kind_code = g.kind_code AND l.game_sno = g.game_sno) AS played
+                         WHERE l.year = g.year AND l.kind_code = g.kind_code AND l.game_sno = g.game_sno))"""
+
+# 選場：還沒有比分、box、逐打席的一軍例行賽。官方狀態與開賽時刻另由 :func:`read_targets` 判。
+_TARGET_SQL = f"""
+    SELECT g.year, g.kind_code, g.game_sno, g.game_date, g.venue, g.delay_kind,
+           g.away_team_code, g.away_team_name, g.home_team_code, g.home_team_name,
+           {_PLAYED} AS played
       FROM cpbl.games g
      WHERE g.kind_code = 'A' AND g.game_date BETWEEN %(lo)s AND %(hi)s
      ORDER BY g.game_date, g.game_sno
@@ -64,12 +67,16 @@ _SCHEDULE_SQL = f"""
      ORDER BY {OFFICIAL_SCHEDULE_ORDER_BY}
 """
 
-# 同隊同日的其他場；續賽日已公布的保留賽在原日期也打過，一樣算。
-_SAME_DAY_SQL = """
-    SELECT g.game_sno FROM cpbl.games g
+# 同隊同日的其他場：比賽日是當天、保留賽在當天開打過，或官方已改到當天而 games 還沒更新。
+_SAME_DAY_SQL = f"""
+    SELECT g.game_sno, g.game_date, g.orig_date, g.delay_kind, {_PLAYED} AS played FROM cpbl.games g
      WHERE g.year = %(year)s AND g.kind_code = 'A' AND g.game_sno <> %(sno)s
-       AND (g.game_date = %(target)s OR (g.delay_kind = '保留' AND g.orig_date = %(target)s))
        AND (g.away_team_code = ANY(%(teams)s) OR g.home_team_code = ANY(%(teams)s))
+       AND (g.game_date = %(target)s OR (g.delay_kind = '保留' AND g.orig_date = %(target)s)
+            OR (SELECT r.raw_game_date FROM cpbl.game_schedule_status_revisions r
+                 WHERE r.year = g.year AND r.kind_code = g.kind_code AND r.game_sno = g.game_sno
+                 ORDER BY {OFFICIAL_SCHEDULE_ORDER_BY} LIMIT 1) = %(target)s)
+     ORDER BY g.game_sno
 """
 
 _PRIOR_SQL = f"""
@@ -165,31 +172,50 @@ def _official_rows(cur, year: int, kind: str, sno: int) -> list[dict]:
     return _dicts(cur)
 
 
-def _earlier_game_freezes(cur, game: dict) -> list[datetime | None]:
-    """同隊同日其他場的凍結時刻（時刻不明＝None）；官方標延賽的那天沒打，不計。"""
-    cur.execute(_SAME_DAY_SQL, _params(game, sno=game["game_sno"]))
+def _same_day_games(cur, game: dict, hi: date) -> list[dict]:
+    """同隊同日其他場 → ``{game_sno, started, freeze}``；官方標延賽的那天沒打，不列。
+
+    ⛔ 不猜哪一場先打：任一場已有開打的證據，這一場的資料就可能含當天結果。
+    今天是續賽日時，先前的部分比分與「保留」是上次留下的，不是今天開打的證據。
+    """
+    day = game["game_date"]
+    cur.execute(_SAME_DAY_SQL, _params(game, sno=game["game_sno"], hi=hi))
     out = []
-    for (sno,) in cur.fetchall():
-        rows = _official_rows(cur, game["year"], game["kind_code"], sno)
-        if official_status(rows)[0] != "postponed":
-            out.append(rules.freeze_instant(rows, game["game_date"]))
+    for g in _dicts(cur):
+        rows = [r for r in _official_rows(cur, game["year"], game["kind_code"], g["game_sno"]) if r["raw_game_date"] == day]
+        newest = max((r["last_seen_at"] for r in rows), default=None)
+        results = {str(r["raw_game_result"] or "") for r in rows if r["last_seen_at"] == newest}
+        if results == {"1"}:
+            continue
+        resuming = g["delay_kind"] == "保留" and g["game_date"] == day and (g["orig_date"] or day) < day
+        played = g["played"] or g["delay_kind"] == "保留" or "2" in results
+        started = _play_ball(rows) or "0" in results or (played and not resuming)
+        out.append({"game_sno": g["game_sno"], "started": started, "freeze": rules.freeze_instant(rows, day)})
     return out
+
+
+def _play_ball(rows: Iterable[dict]) -> bool:
+    """官方曾標開打；之後又看到「未開打」的列也算（分不清先後時當成已開打）。"""
+    return any(r["is_play_ball"] == "Y" for r in rows)
 
 
 def read_targets(cur, now: datetime) -> tuple[list[dict], list[dict]]:
     """→ (可發布的候選場, 略過的場與原因)。只做輕量查詢；時間窗與開賽與否由 ``rules.publish_gate`` 判。
 
     ``start``＝官方目前的開賽時刻（只保存）；``freeze``＝凍結時刻，發布與寫入都以它為界：這一場當天有效過的
-    最早開賽時刻，與同隊同日其他場的凍結時刻，取最早的一個。
+    最早開賽時刻，與同隊同日其他場的凍結時刻，取最早的一個。``same_day``＝同隊同日其他場的場號（呼叫端連同這一場
+    一起查 live 開打訊號）。
     """
     today = taipei_date(now)
-    cur.execute(_TARGET_SQL, {"lo": today, "hi": today + timedelta(days=2)})
+    hi = today + timedelta(days=2)
+    cur.execute(_TARGET_SQL, {"lo": today, "hi": hi})
     targets, skipped = [], []
     for g in _dicts(cur):
         rows = _official_rows(cur, g["year"], g["kind_code"], g["game_sno"])
         status, row = official_status(rows)
         start = rules.start_instant((row or {}).get("pre_exe_date"))
         freezes: list[datetime | None] = []
+        others: list[dict] = []
         reason = None
         if g["played"]:
             reason = "already_played"
@@ -197,7 +223,7 @@ def read_targets(cur, now: datetime) -> tuple[list[dict], list[dict]]:
             reason = "suspended_game"
         elif status != "scheduled" or row is None:
             reason = f"official_{status}"
-        elif row["is_play_ball"] == "Y":
+        elif _play_ball(r for r in rows if r["raw_game_date"] == g["game_date"]):
             reason = "already_started"
         elif row["raw_game_date"] != g["game_date"] or [row["visiting_team_code"], row["home_team_code"]] != [
                 g["away_team_code"], g["home_team_code"]]:
@@ -205,13 +231,20 @@ def read_targets(cur, now: datetime) -> tuple[list[dict], list[dict]]:
         elif start is None or start.date() != g["game_date"]:
             reason = "start_time_unknown"
         else:
-            freezes = [rules.freeze_instant(rows, g["game_date"]), *_earlier_game_freezes(cur, g)]
-            if None in freezes:
-                reason = "earlier_game_time_unknown"
+            own = rules.freeze_instant(rows, g["game_date"])
+            others = _same_day_games(cur, g, hi)
+            freezes = [own, *(o["freeze"] for o in others)]
+            if own is None:
+                reason = "start_time_unknown"
+            elif any(o["started"] for o in others):
+                reason = "same_day_game_started"
+            elif None in freezes:
+                reason = "same_day_game_time_unknown"
         if reason or row is None:
             skipped.append({"game_sno": g["game_sno"], "game_date": g["game_date"].isoformat(), "reason": reason})
             continue
-        targets.append({**g, "start": start, "freeze": min(f for f in freezes if f), "schedule_hash": row["payload_hash"],
+        targets.append({**g, "start": start, "freeze": min(f for f in freezes if f),
+                        "same_day": [o["game_sno"] for o in others], "schedule_hash": row["payload_hash"],
                         "schedule_seen_at": row["last_seen_at"]})
     return targets, skipped
 

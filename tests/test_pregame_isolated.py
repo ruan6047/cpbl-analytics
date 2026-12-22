@@ -91,13 +91,13 @@ def pg(migrated, monkeypatch):
 
 
 def _schedule(c, sno, day, *, away=AWAY, home=HOME, at="18:35:00", result="", starters=("", ""), seen=NOON, tag="",
-              present=1, play_ball="N"):
+              present=1, play_ball="N", last=None, kind="A"):
     payload = {"PreExeDate": f"{day}T{at}", "IsPlayBall": play_ball, "VisitingTeamCode": away, "HomeTeamCode": home,
                "VisitingPitcherAcnt": starters[0], "HomePitcherAcnt": starters[1]}
     c.execute("INSERT INTO cpbl.game_schedule_status_revisions (year, kind_code, game_sno, raw_present_status, "
               "raw_game_result, raw_game_date, payload_hash, raw_payload, fetched_at, last_seen_at) "
-              "VALUES (%s,'A',%s,%s,%s,%s,%s,%s,%s,%s)",
-              (day.year, sno, present, result, day, f"h{sno}{day}{at}{result}{starters}{play_ball}{home}{tag}", json.dumps(payload), seen, seen))
+              "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+              (day.year, kind, sno, present, result, day, f"h{sno}{day}{at}{result}{starters}{play_ball}{home}{tag}", json.dumps(payload), seen, last or seen))
 
 
 def _game(c, sno, day, *, away=AWAY, home=HOME, score=(0, 0), delay=None, orig=None, kind="A"):
@@ -163,6 +163,17 @@ def _run(now=NOON, probabilities=None, live_started=lambda _t: False):
     assert code == 0, out
     return next((g for g in out["games"] if g["game_sno"] == SNO), None) or next(
         (s for s in out["skipped"] if s["game_sno"] == SNO), None)
+
+
+def _content(target, wrap=lambda cur: cur):
+    """不經過選場，直接算這一場的內容。"""
+    from cpbl.api import matchups
+
+    matchups._universe_cache.clear()
+    with db.conn() as c:
+        cur = wrap(c.cursor())
+        prior = publisher.reader.read_prior_games(cur, target)
+        return publisher.reader.read_content(cur, target, prior, publisher.reader.read_starters(c.cursor(), target))
 
 
 def _versions():
@@ -271,15 +282,16 @@ def test_first_version_content_before_starters(pg):
 def test_results_on_or_after_game_day_do_not_change_the_content(pg):
     """驗收 1：加進比賽日當天與之後的比賽，看點逐字相同（真實會發生：同日雙重賽、晚到的舊排程）。"""
     _announce((PIT[AWAY][0], PIT[HOME][0]))
-    _run()
-    before = _versions()[0]
     with db.conn() as c:
-        _schedule(c, 8001, DAY, at="20:05:00")  # 同日較晚一場，不影響本場的凍結時刻
+        target = publisher.reader.read_targets(c.cursor(), NOON)[0][0]
+    before = _content(target)
+    with db.conn() as c:
         for sno, d in ((8001, DAY), (8002, DAY + timedelta(days=1)), (8003, DAY + timedelta(days=30))):
+            _schedule(c, sno, d, result="0")
             _game(c, sno, d, score=(20, 0))
             _box(c, sno, hits=4, relief_pitches=70)
-    assert _run()["action"] == "unchanged"
-    assert _versions() == [before]
+    assert _content(target) == before
+    assert _run()["reason"] == "same_day_game_started"  # 而且同日另一場已有結果，這一場根本不發
 
 
 def test_bullpen_window_is_seven_days_before_the_game(pg):
@@ -519,10 +531,107 @@ def test_second_game_is_held_when_the_first_has_no_start_time_but_not_when_postp
     with db.conn() as c:
         _game(c, 99, DAY, away=OTHER)
         _schedule(c, 99, DAY, away=OTHER, at="00:00:00")
-    assert _run()["reason"] == "earlier_game_time_unknown"
+    assert _run()["reason"] == "same_day_game_time_unknown"
     with db.conn() as c:
         _schedule(c, 99, DAY, away=OTHER, at="14:05:00", result="1", seen=NOON + timedelta(minutes=1))
     assert _run(START - timedelta(hours=1))["action"] == "published"
+
+
+def test_a_start_time_that_comes_back_still_freezes_at_the_earlier_one(pg):
+    """合成資料：賽日前 18:35→19:05→18:35，賽日又改回 19:05；同內容重現時入庫只更新最後看到時間。"""
+    with db.conn() as c:
+        c.execute("UPDATE cpbl.game_schedule_status_revisions SET fetched_at = %s, last_seen_at = %s WHERE game_sno = %s",
+                  (START - timedelta(days=4), START - timedelta(days=1), SNO))
+        _schedule(c, SNO, DAY, at="19:05:00", seen=START - timedelta(days=3), last=START - timedelta(minutes=15))
+    assert _run(START + timedelta(minutes=5))["action"] == "started"
+    assert _versions() == []
+    assert _run(START - timedelta(minutes=1))["action"] == "published"
+
+
+def _other_game(*, score=(0, 0), day=DAY, delay=None, orig=None, **schedule):
+    """同日同隊另一場（客隊不同、主隊相同），官方排 14:05。"""
+    with db.conn() as c:
+        _game(c, 99, day, away=OTHER, score=score, delay=delay, orig=orig)
+        if schedule.pop("listed", True):
+            _schedule(c, 99, DAY, away=OTHER, **({"at": "14:05:00"} | schedule))
+
+
+def _other_row(table):
+    column = {"game_livelog": "main_event_no", "batting_gamelog": "hitter_acnt", "pitching_gamelog": "pitcher_acnt"}[table]
+    _exec(f"INSERT INTO cpbl.{table} (year, kind_code, game_sno, {column}) VALUES (2026,'A',99,'1')")
+
+
+#: 同日另一場的每一種狀態 → 12:05 時這一場該怎麼辦（另一場排 14:05，這一場 18:35）。
+SAME_DAY = {
+    "scheduled": (lambda: _other_game(), "published"),
+    "later_game": (lambda: _other_game(at="20:05:00"), "published"),
+    "play_ball": (lambda: _other_game(play_ball="Y"), "same_day_game_started"),
+    "play_ball_then_back": (lambda: (_other_game(play_ball="Y", seen=NOON - timedelta(hours=1)), _reseen()), "same_day_game_started"),
+    "score": (lambda: _other_game(score=(1, 0)), "same_day_game_started"),
+    "livelog": (lambda: (_other_game(), _other_row("game_livelog")), "same_day_game_started"),
+    "batting_box": (lambda: (_other_game(), _other_row("batting_gamelog")), "same_day_game_started"),
+    "pitching_box": (lambda: (_other_game(), _other_row("pitching_gamelog")), "same_day_game_started"),
+    "final": (lambda: _other_game(result="0"), "same_day_game_started"),
+    "suspended_today": (lambda: _other_game(result="2"), "same_day_game_started"),
+    "suspended_and_moved": (lambda: _other_game(result="2", at="00:00:00", present=0, day=DAY + timedelta(days=9),
+                                                delay="保留", orig=DAY), "same_day_game_started"),
+    "suspended_today_and_marked": (lambda: _other_game(result="2", score=(1, 0), delay="保留", orig=DAY), "same_day_game_started"),
+    "suspended_without_original_date": (lambda: _other_game(result="2", score=(1, 0), delay="保留"), "same_day_game_started"),
+    "resumes_today": (lambda: _other_game(result="2", score=(1, 0), delay="保留", orig=DAY - timedelta(days=9)), "published"),
+    "resumes_today_and_started": (lambda: _other_game(result="2", play_ball="Y", score=(1, 0), delay="保留",
+                                                      orig=DAY - timedelta(days=9)), "same_day_game_started"),
+    "postponed": (lambda: _other_game(result="1", at="00:00:00"), "published"),
+    "postponed_later_row": (lambda: (_other_game(seen=NOON - timedelta(hours=1)), _reseen(result="1", present=0)), "published"),
+    "time_unknown": (lambda: _other_game(at="00:00:00"), "same_day_game_time_unknown"),
+    "no_official_row": (lambda: _other_game(listed=False), "same_day_game_time_unknown"),
+    "games_not_moved_yet": (lambda: _other_game(day=DAY + timedelta(days=9), play_ball="Y"), "same_day_game_started"),
+    "past_start": (lambda: _other_game(at="12:05:00"), "started"),
+    "delayed_past_start": (lambda: (_other_game(at="12:05:00", seen=NOON - timedelta(hours=3)), _reseen(at="16:05:00")), "started"),
+}
+
+
+def _reseen(**change):
+    with db.conn() as c:
+        _schedule(c, 99, DAY, away=OTHER, seen=NOON - timedelta(minutes=1), **({"at": "14:05:00"} | change))
+
+
+@pytest.mark.parametrize("state", SAME_DAY)
+def test_every_state_of_another_game_on_the_same_day(pg, state):
+    arrange, expected = SAME_DAY[state]
+    arrange()
+    out = _run()
+    assert out.get("action") or out["reason"]
+    assert (out.get("reason") or out["action"]) == expected
+    assert len(_versions()) == (expected == "published")
+
+
+def test_live_signal_of_another_game_on_the_same_day_counts(pg, monkeypatch):
+    """選場時沒有、寫入前才出現的開打訊號，同日另一場也要看。"""
+    _other_game()
+    assert _run(live_started=lambda g: g["game_sno"] == 99)["action"] == "started"
+    started = set()
+    real = publisher.reader.read_content
+
+    def content(cur, target, *a):
+        if target["game_sno"] == SNO:
+            started.add(99)
+        return real(cur, target, *a)
+
+    monkeypatch.setattr(publisher.reader, "read_content", content)
+    out = _run(live_started=lambda g: g["game_sno"] in started)
+    assert out.get("changed_before_write") is True and _versions() == []
+
+
+def test_postponed_game_on_the_same_day_is_not_asked_for_live_signals(pg):
+    _other_game(result="1")
+    assert _run(live_started=lambda g: g["game_sno"] == 99)["action"] == "published"
+
+
+def test_another_game_starting_while_computing_blocks_the_write(pg, monkeypatch):
+    _other_game()
+    _while_computing(monkeypatch, lambda: _reseen(play_ball="Y"))
+    assert _run()["action"] == "changed_before_write"
+    assert _versions() == []
 
 
 def _while_computing(monkeypatch, change):
@@ -646,11 +755,14 @@ def test_suspended_game_freezes_and_reads_back_the_version_before_it_started(pg,
     ({"result": "1"}, "official_postponed"),
     ({"result": "0"}, "already_played"),  # 官方標完賽的 0:0：共用完成判定先擋下
     ({"play_ball": "Y"}, "already_started"),
+    ({"play_ball": "Y", "seen": NOON - timedelta(hours=2)}, "already_started"),  # 之後看到的又是 N
     ({"home": OTHER}, "schedule_mismatch"),
 ])
 def test_games_that_must_not_be_published(pg, change, reason):
     with db.conn() as c:
-        _schedule(c, SNO, DAY, seen=NOON, **change)
+        if "seen" in change:
+            _schedule(c, SNO, DAY, seen=NOON, tag="後來")
+        _schedule(c, SNO, DAY, **({"seen": NOON} | change))
     assert _run()["reason"] == reason
     assert _versions() == []
 

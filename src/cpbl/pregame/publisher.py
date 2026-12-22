@@ -4,7 +4,7 @@
 - :class:`Rehearsal` 是演練專用的注入點，只有 ``scripts/pregame_rehearsal.py`` 與測試使用；帶它寫入的列
   一定標 ``rehearsal: true``，而且只接受本機、庫名含 ``rehearsal`` 的連線。API 不顯示這種列。
 - 先做輕量檢查（官方賽程、先發、勝率、輸入指紋），內容沒變就不載入對決母體。
-- 寫入交易內重查選場、先發與 live 開打訊號，和算內容時不同就不寫；同一次執行內只重算一次。
+- 寫入交易內重查選場、先發與 live 開打訊號（含同隊同日的另一場），和算內容時不同就不寫；同一次執行內只重算一次。
 - ⛔ 不呼叫 ``migrate()``、不爬官網、不補發已開打的比賽。
 
 payload（``pregame-watch/v1``）：``game``、``data_through``、``teams``（戰績、近況、牛棚、引用的候選打者）、
@@ -110,9 +110,14 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def _live_started(target: dict) -> bool:
-    snapshot = get_public_live_snapshot(target["year"], reader.KIND, target["game_sno"])
+def _live_started(game: dict) -> bool:
+    snapshot = get_public_live_snapshot(game["year"], reader.KIND, game["game_sno"])
     return snapshot is not None and snapshot.get("phase") not in _PREGAME_PHASES
+
+
+def _any_live_started(target: dict, live_started: Callable[[dict], bool]) -> bool:
+    """這一場，或同隊同日的另一場，已有 live 開打訊號。"""
+    return any(live_started({"year": target["year"], "game_sno": sno}) for sno in (target["game_sno"], *target["same_day"]))
 
 
 def _insert(cur: Any, target: dict, *, version: int, digest: str, payload: dict, clock: datetime | None) -> bool:
@@ -129,7 +134,7 @@ def _unchanged_since(cur: Any, target: dict, starters: list[dict], *, now: datet
     fresh = next((t for t in reader.read_targets(cur, now)[0]
                   if (t["year"], t["game_sno"]) == (target["year"], target["game_sno"])), None)
     return (fresh is not None and all(fresh[k] == target[k] for k in _TARGET_KEYS)
-            and reader.read_starters(cur, fresh) == starters and not live_started(fresh))
+            and reader.read_starters(cur, fresh) == starters and not _any_live_started(fresh, live_started))
 
 
 def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fingerprint: Callable[[Any, int], str],
@@ -138,7 +143,7 @@ def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fi
     gate = rules.publish_gate(now=now, start=target["freeze"], has_gaps=False)
     if gate != "publish":
         return {**out, "action": gate}
-    if live_started(target):
+    if _any_live_started(target, live_started):
         return {**out, "action": "started"}
     probability = _probability_of(probabilities(), target)
     with db.conn() as c, c.transaction():

@@ -223,22 +223,24 @@ def start_instant(value: Any) -> datetime | None:
 
 
 def freeze_instant(rows: Iterable[Mapping[str, Any]], game_date: date) -> datetime | None:
-    """這場自己的凍結時刻：``game_date`` 當天仍有效過的官方開賽時刻中最早的一個；沒有 ⇒ None。
+    """這場自己的凍結時刻：``game_date`` 當天仍有效過的官方開賽時刻中最早的一個；沒有或分不清楚 ⇒ None。
 
-    ``rows``＝官方賽程列，依官方選列規則排序（第一列＝官方目前）。當天延後開打，仍凍結在原定時刻。
-    舊列在「取代它的那一列」於賽日 00:00 之前就抓到時才不算；沒有更晚抓到的列、或賽日當天還看得到它，
-    都當成仍有效（分不出來就取較早的時刻）。
+    ``rows``＝官方賽程列，依官方選列規則排序。當天延後開打，仍凍結在原定時刻。
+
+    修訂表每種內容只有一列，只記首次與最後看到的時間；同一內容再出現不會留下新的列，⛔ 不能當成逐次歷程。
+    所以一個時刻只有在**證明得了**賽日前已被取代時才排除：它最後一次看到之後、賽日 00:00 之前，同一比賽日的
+    另一列有被看到。證明不了就算仍有效，取最早；其中有時刻不明的 ⇒ None。
     """
-    rows = list(rows)
+    rows = [r for r in rows if r["raw_game_date"] == game_date]
     midnight = datetime.combine(game_date, time(0), _TAIPEI)
     starts = []
     for i, row in enumerate(rows):
-        start = start_instant(row["pre_exe_date"])
-        if row["raw_game_date"] != game_date or start is None or start.date() != game_date:
+        if i and any(row["last_seen_at"] < seen < midnight for r in rows for seen in (r["fetched_at"], r["last_seen_at"])):
             continue
-        replaced = min((r["fetched_at"] for r in rows if r["fetched_at"] > row["fetched_at"]), default=None)
-        if i == 0 or replaced is None or replaced >= midnight or row["last_seen_at"] >= midnight:
-            starts.append(start)
+        start = start_instant(row["pre_exe_date"])
+        if start is None or start.date() != game_date:
+            return None
+        starts.append(start)
     return min(starts, default=None)
 
 
