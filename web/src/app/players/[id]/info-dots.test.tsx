@@ -30,6 +30,12 @@ test("守備指標：內野手達標沒有說明要放就不出現圖標；一�
   assert.match(plain(field({ pos: "投手", outs: 100 })), /投手守備樣本少，不評價，只列原始數據。/);
 });
 
+test("守備指標：沒有守備局數時用一句文字，不出現圖標", () => {
+  const none = field({ pos: "左外野手", outs: null });
+  assert.match(plain(visibleMarkup(none)), /2018 年前沒有守備局數，只列累計數據。/);
+  assert.deepEqual(dots(none), []);
+});
+
 const disc = (n: number) => ({
   points: Array.from({ length: n }, () => ({ x: 0, y: 0.7, pt: "速球", sw: false, wh: false, result: "ball" })),
   spray: [], batted: [], summary: { swing_pct: null }, quality: {}, quality_by_pt: {},

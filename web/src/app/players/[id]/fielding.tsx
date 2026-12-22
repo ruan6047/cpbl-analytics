@@ -95,7 +95,7 @@ function FieldingValueCard({ row, league, qualifyOuts }: {
       </div>
       {ip == null ? (
         <p className="text-xs text-muted">
-          此範圍無守備局數資料（局數自 2018 年起重建），無法計算每 9 局率，僅呈現上方累計數據。
+          2018 年前沒有守備局數，只列累計數據。
         </p>
       ) : (
         metrics.map((m) => (
