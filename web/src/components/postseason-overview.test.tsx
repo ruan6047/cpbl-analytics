@@ -6,6 +6,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 const router={back(){},forward(){},push(){},replace(){},refresh(){},hmrRefresh(){},prefetch(){},bfcacheId:"test"};
 const renderToStaticMarkup=(node:ReactElement)=>render(<AppRouterContext.Provider value={router}>{node}</AppRouterContext.Provider>);
 
+import { dots } from "../../test/markup.ts";
 import { PostseasonOverview } from "./postseason-overview.tsx";
 import { POSTSEASON_2026, type TeamSlot } from "@/lib/postseason-announcement.ts";
 import { buildPostseasonJourney, type JourneyRow, type SeriesGame, type SummarySeries } from "@/lib/postseason-journey.ts";
@@ -82,10 +83,10 @@ test("台灣大賽分頁：G5–G7 為挑戰賽勝隊（客）對味全龍（主
   for (const [g, day] of [["G5", "10/23（五） 18:35"], ["G6", "10/24（六） 17:05"], ["G7", "10/25（日） 17:05"]]) {
     assert.match(t, new RegExp(`${g} ${day} 如有必要 挑戰賽勝隊（客） 對 味全龍（主） ・大巨蛋`));
   }
-  assert.match(t, /G3 10\/20（二） 18:35 味全龍（客） 對 挑戰賽勝隊（主） ・球場依挑戰賽勝隊而定/);
+  assert.match(t, /G3 10\/20（二） 18:35 味全龍（客） 對 挑戰賽勝隊（主） ・球場待定/);
   assert.equal(count(t, "兄弟晉級→大巨蛋／統一晉級→亞太主"), 1, "G3／G4 球場分支只在清單下方說一次");
   assert.match(t, /G3、G4 球場 ：依挑戰賽勝隊而定：兄弟晉級→大巨蛋／統一晉級→亞太主/);
-  assert.match(t, /G2 10\/18（日） 17:05 .*10\/19（一） 移動補賽日（遇延賽才使用，不是比賽） G3 10\/20/);
+  assert.match(t, /G2 10\/18（日） 17:05 .*10\/19（一） 移動補賽日（遇延賽才用） G3 10\/20/);
   assert.doesNotMatch(t, /本站未取得|統一獅（客）/, "不出現挑戰賽場次列");
   assert.doesNotMatch(html, /href="\/games\/\d/, "沒有官方台灣大賽場號，不建單場連結");
 });
@@ -95,9 +96,9 @@ test("去重：每個分頁只有一處資訊截至、一處「如有必要」�
   const e = text(view(j, "E"));
   const c = text(view(j, "C"));
   for (const t of [e, c]) {
-    assert.equal(count(t, "本站賽果紀錄至"), 1);
+    assert.equal(count(t, "賽果紀錄至"), 1);
     assert.equal(count(t, "＝系列尚未分出勝負才進行"), 1);
-    assert.equal(count(t, "公告安排"), 1, "只有清單下方一句，場次列不逐列掛徽章");
+    assert.equal(count(t, "官方公告的安排"), 1, "只在標題旁的圖標說一次，場次列不逐列掛徽章");
   }
   assert.equal(count(e, "下一場"), 1);
   assert.equal(count(c, "下一場"), 0, "下一場在挑戰賽，台灣大賽分頁不重複");
@@ -125,7 +126,7 @@ test("挑戰賽分出勝負：預設改到台灣大賽分頁、對手與 G3／G4
   assert.match(c, /中信兄弟 季後挑戰賽勝隊 0 還差 4 勝/);
   assert.match(c, /味全直接晉級，對手為兄弟；先拿 4 勝奪得總冠軍。/);
   assert.match(c, /G3 10\/20（二） 18:35 味全龍（客） 對 中信兄弟（主） ・大巨蛋/);
-  assert.doesNotMatch(c, /球場依挑戰賽勝隊而定|G3、G4 球場/);
+  assert.doesNotMatch(c, /球場待定|G3、G4 球場/);
   assert.match(c, /G1 10\/17（六） 17:05 下一場/);
   const e = text(view(j, "E"));
   // R1 F1 回歸：兄弟實際贏 2 場，要直接讀到「實際勝 2」，不必由合計 3 減規則勝 1。
@@ -144,7 +145,7 @@ test("已過開賽時間仍無賽果：該列標賽果待更新與截至；有�
   const html = renderToStaticMarkup(view(j));
   const t = text(view(j));
   assert.match(html, /href="\/games\/1\?kind=E&amp;year=2026"/);
-  assert.match(t, /G1 10\/09（五） 17:05 賽果待更新 .*已過預定開賽時間・本站尚無賽果紀錄（本站賽果紀錄至 10\/04）/);
+  assert.match(t, /G1 10\/09（五） 17:05 賽果待更新 .*已過預定時間・尚無賽果/);
   assert.match(t, /G2 10\/10（六） 17:05 下一場/);
 });
 
@@ -164,11 +165,14 @@ test("登錄名單來源版本：挑戰賽一筆 UDN 二手報導（10/08）、�
   assert.deepEqual(POSTSEASON_2026.series.C.rosterLeads, []);
 });
 
-test("挑戰賽分頁：登錄名單一行＝二手報導・UDN・日期，新分頁且 noopener noreferrer、點擊區 44px；說明不是打線或可出賽", () => {
+test("挑戰賽分頁：登錄名單一行＝二手報導・UDN・日期，新分頁且 noopener noreferrer、點擊區 44px；不是先發名單的提醒在標題旁圖標", () => {
   const j = build([], "2026-10-09T12:00:00+08:00");
   const html = renderToStaticMarkup(view(j, "E"));
   const line = rosterLine(html);
-  assert.equal(line.text, "登錄名單 ： 二手報導・UDN 10/08 （另開新分頁） 。 登錄名單不是先發打線，也不代表球員可出賽。");
+  assert.equal(line.text, "登錄名單 ： 二手報導・UDN 10/08 （另開新分頁） 。");
+  assert.deepEqual(dots(html).map((d) => d.text),
+    ["還沒有比分的場次是官方公告的安排，本站還沒有正式紀錄。 登錄名單不是先發名單，球員不一定出賽。"]);
+  assert.deepEqual(dots(renderToStaticMarkup(view(j, "C"))).map((d) => d.text), ["還沒有比分的場次是官方公告的安排，本站還沒有正式紀錄。"], "台灣大賽還沒有名單來源，不提登錄名單");
   assert.equal(count(html, `href="${UDN}"`), 1, "整個總覽只有這一個名單連結");
   assert.match(line.html, new RegExp(`<a href="${UDN}" target="_blank" rel="noopener noreferrer" class="[^"]*min-h-11`));
   assert.doesNotMatch(line.text, /官方|\d+\s*人|投手|捕手|內野|外野/, "不宣稱官方、不呈現人數或守位");

@@ -219,9 +219,10 @@ export const POSTSEASON_COPY = {
   conditionalNote: "系列尚未分出勝負才進行",
   notNeededNote: "系列已分勝負，依公告條件不需進行",
   changed: "公告原定，已異動，以官方賽程為準",
-  reserveDay: "移動補賽日（遇延賽才使用，不是比賽）",
+  reserveDay: "移動補賽日（遇延賽才用）",
   noLink: "本站尚無官方台灣大賽場次編號，暫不提供單場連結",
-  liveEntryPending: "整體賽果待更新，可查看單場賽況",
+  liveEntryPending: "整體賽果待更新",
+  pastNoResult: "已過預定時間・尚無賽果",
   liveEntryLink: "單場賽況 →",
 } as const;
 
@@ -673,11 +674,8 @@ export function seriesProgressText(s: JourneySeries): string {
 }
 
 /** 本站季後資料狀態一句話：讀者據以分辨公告安排與已更新賽果。 */
-export function journeyAsOfText(j: Pick<PostseasonJourney, "recordedGames" | "dataAsOf">): string {
-  const asOf = j.dataAsOf ? `，本站賽果紀錄至 ${md(j.dataAsOf)}` : "";
-  return j.recordedGames > 0
-    ? `本站季後賽果紀錄 ${j.recordedGames} 場${asOf}`
-    : `本站尚無季後賽果紀錄${asOf}`;
+export function journeyAsOfText(j: Pick<PostseasonJourney, "dataAsOf">): string {
+  return j.dataAsOf ? `賽果紀錄至 ${md(j.dataAsOf)}` : "尚無賽果紀錄";
 }
 
 /** 公告來源一句話（含取得與核對）。 */

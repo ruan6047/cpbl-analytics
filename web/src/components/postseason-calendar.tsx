@@ -9,7 +9,8 @@ import {
 // 日曆上的季後公告格（#237）：資料庫還沒有正式場次的公告安排。虛線框，與正式場次分開。
 // 原則上不給連結；唯一例外是 E 場次經單場狀態身分比對的單場賽況入口（slot.liveEntry），
 // 整格連到既有單場頁，狀態徽章仍是資料庫判準（不轉述單場的即時狀態）。
-// 「公告安排」由月曆上方的說明一次交代，格內只標例外狀態（賽果待更新、依條件不需進行）與「如有必要」。
+// 每格標自己的狀態（公告安排、賽果待更新、依條件不需進行）與「如有必要」；虛線框、點線框的意思
+// 在月份標題旁的圖標（`calendarNotes`，#498 裁定取代原本月曆上方的長句）。
 
 const SERIES_LABEL: Record<JourneySlot["kind"], string> = { E: "季後挑戰賽", C: "台灣大賽" };
 const SLOT_TONE: Record<JourneySlot["status"], StatusTone> = {
@@ -38,20 +39,21 @@ function EntryLink({ s, children }: { s: JourneySlot; children: ReactNode }) {
   ) : children;
 }
 
-/** 月曆上方的季後說明（#237 驗收 3、5）。`announced`＝本月實際畫出的虛線公告格（呼叫端已套月份與隊伍篩選）。
- *  #268 N13：「虛線框…本站尚無正式場次，不提供單場連結」只在本月真的有虛線格時才說。正式場次是實線格、
- *  連到真 (year, kind, sno) 單場頁；舊版不論有沒有虛線格都印這句，台灣大賽 G1–G7 入庫後就與畫面矛盾。 */
-export function PostseasonCalendarLegend({ journey, announced }: { journey: PostseasonJourney; announced: JourneySlot[] }) {
+/** 月份標題旁的說明。#268 N13：虛線框（本站還沒有正式場次）只在本月真的有公告格時才說——正式場次是
+ *  實線格、連到真的單場頁，台灣大賽 G1–G7 入庫後還印這句就與畫面矛盾；點線框（補賽日）同理。 */
+export function calendarNotes({ announced, reserve }: { announced: boolean; reserve: boolean }): string[] {
+  const boxes = [
+    announced && "虛線框是官方公告的安排，本站還沒有正式場次",
+    reserve && "點線框是移動補賽日，不是比賽",
+  ].filter(Boolean).join("；");
+  return ["粗體是勝方。「補賽」「續賽」是改期後打完的比賽。", ...(boxes ? [`${boxes}。`] : [])];
+}
+
+/** 月曆上方的季後一行（#237 驗收 3、5）：「如有必要」、資訊截至、系列進度入口。 */
+export function PostseasonCalendarLegend({ journey }: { journey: PostseasonJourney }) {
   return (
     <p className="mb-3 text-xs leading-relaxed text-muted">
-      <b className="font-bold text-ink">季後賽</b>：
-      {announced.length > 0 && (
-        <>
-          虛線框為官方公告安排（本站尚無正式場次，
-          {announced.some((s) => s.liveEntry) ? "標「單場賽況」者可點入查看單場賽況，整體賽果待更新" : "不提供單場連結"}）・
-        </>
-      )}
-      點線框為{POSTSEASON_COPY.reserveDay}・「{POSTSEASON_COPY.conditional}」＝{POSTSEASON_COPY.conditionalNote}・{journeyAsOfText(journey)}。
+      <b className="font-bold text-ink">季後賽</b>：「{POSTSEASON_COPY.conditional}」＝{POSTSEASON_COPY.conditionalNote}・{journeyAsOfText(journey)}。
       <Link href="/standings?seg=3" className="ml-1 inline-flex min-h-11 items-center text-accent hover:underline">系列進度與晉級條件 →</Link>
     </p>
   );
@@ -68,7 +70,7 @@ export function AnnouncedCompact({ s }: { s: JourneySlot }) {
       <div className="flex items-center justify-between gap-1 leading-none">
         <SlotTeam code={s.awayCode} label={s.awayLabel} size={20} />
         <span className="text-center text-xs leading-tight">
-          {s.status !== "announced" && <StatusBadge tone={SLOT_TONE[s.status]} variant="bare">{POSTSEASON_COPY.status[s.status]}</StatusBadge>}
+          <StatusBadge tone={SLOT_TONE[s.status]} variant="bare">{POSTSEASON_COPY.status[s.status]}</StatusBadge>
           {s.conditional && open(s) && <span className="block font-bold text-ink">{POSTSEASON_COPY.conditional}</span>}
           {entry && <span className="block text-accent">{POSTSEASON_COPY.liveEntryLink}</span>}
         </span>
@@ -83,7 +85,7 @@ export function AnnouncedCompact({ s }: { s: JourneySlot }) {
 }
 
 /** 手機直列：一場一張精簡卡（系列＋場序、開打時刻、主客一行、球場一行）。 */
-export function AnnouncedMobile({ s, asOf }: { s: JourneySlot; asOf: string | null }) {
+export function AnnouncedMobile({ s }: { s: JourneySlot }) {
   const unknown = slotAllUnknown(s);
   const entry = s.liveEntry && s.href;
   return (
@@ -92,7 +94,7 @@ export function AnnouncedMobile({ s, asOf }: { s: JourneySlot; asOf: string | nu
       <div className="flex items-baseline justify-between gap-2">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="text-sm font-bold text-ink">{SERIES_LABEL[s.kind]} {slotGameLabel(s)}</span>
-          {s.status !== "announced" && <StatusBadge tone={SLOT_TONE[s.status]}>{POSTSEASON_COPY.status[s.status]}</StatusBadge>}
+          <StatusBadge tone={SLOT_TONE[s.status]}>{POSTSEASON_COPY.status[s.status]}</StatusBadge>
           {s.conditional && open(s) && <span className="pm-tag !text-ink">{POSTSEASON_COPY.conditional}</span>}
         </span>
         {s.start && <span className="shrink-0 text-sm tabular-nums text-ink">{s.start} 開打</span>}
@@ -112,7 +114,7 @@ export function AnnouncedMobile({ s, asOf }: { s: JourneySlot; asOf: string | nu
         </>
       )}
       {s.status === "result_pending" && !entry && (
-        <p className="mt-1 text-xs text-down">已過預定開賽時間・本站尚無賽果紀錄{asOf ? `（本站賽果紀錄至 ${asOf.slice(5).replace("-", "/")}）` : ""}</p>
+        <p className="mt-1 text-xs text-down">{POSTSEASON_COPY.pastNoResult}</p>
       )}
       {s.status === "result_pending" && entry && <p className="mt-1 text-xs text-down">{POSTSEASON_COPY.liveEntryPending}</p>}
       {s.status === "not_needed" && <p className="mt-1 text-xs text-muted">{POSTSEASON_COPY.notNeededNote}</p>}
