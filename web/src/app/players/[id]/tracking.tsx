@@ -5,7 +5,8 @@
 import { useState } from "react";
 import { type HeatMetric, Grid3x3, PlateDisciplineBars } from "@/components/perf-heatmap";
 import { SprayChart } from "@/components/spray-chart";
-import { Card, EmptyState, PR_GRADIENT, Skeleton, StatTile } from "@/components/ui";
+import { Tooltip } from "@/components/tooltip";
+import { Card, EmptyState, InfoDot, PR_GRADIENT, Skeleton, StatTile } from "@/components/ui";
 import { type StatRow } from "@/lib/client";
 import { ZoneScatter } from "@/components/zone-scatter";
 import {
@@ -31,21 +32,21 @@ export function TrackingSection({ disc, role, seasonKind }: { disc: Disc | null;
   const pointsF = disc ? (pitchType === "all" ? disc.points : disc.points.filter((p) => p.pt === pitchType)) : [];
   const ptTypes = disc ? ptTypesFrom(disc.points.map((p) => p.pt)) : [];
 
+  // 稀疏警示（IA 狀態契約）：有樣本但過少時照常顯示數字，標題旁留球數並換成驚嘆號。
+  // 成因多為球場未配置設備或出賽場次少，與「無資料」是不同狀態。
+  const sparse = sparsePitchNote(disc?.points.length);
+
   return (
       <section className="mb-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold tracking-[0.04em] text-ink">逐球追蹤
-            {seasonKind === "D" && <span className="pm-tag ml-2 align-middle">二軍</span>}
-            <span className="ml-2 align-middle text-xs font-normal text-faint">本季 · TrackMan 2026 起</span></h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold tracking-[0.04em] text-ink">逐球追蹤
+              {seasonKind === "D" && <span className="pm-tag ml-2 align-middle">二軍</span>}
+              <span className="ml-2 align-middle text-xs font-normal text-faint">本季{sparse && ` · ${disc?.points.length} 球`}</span></h2>
+            {sparse && <InfoDot kind="limited" label="逐球追蹤說明" content={sparse} />}
+          </div>
           {ptTypes.length > 1 && <PitchTypeToggle value={pitchType} onChange={setPitchType} types={ptTypes} />}
         </div>
-        {/* 稀疏警示（IA 狀態契約）：有樣本但過少時照常顯示數字，但明確標示僅供參考。
-            成因多為球場未配置設備或出賽場次少，與「無資料」是不同狀態。 */}
-        {sparsePitchNote(disc?.points.length) && (
-          <p className="mb-3 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
-            {sparsePitchNote(disc?.points.length)}
-          </p>
-        )}
         <div className="grid items-stretch gap-6 lg:grid-cols-3">
           <Card className="flex flex-col lg:col-span-2">
             <div className="grid gap-x-4 sm:grid-cols-2">
@@ -75,7 +76,7 @@ export function TrackingSection({ disc, role, seasonKind }: { disc: Disc | null;
                 if (tiles.every(([, v]) => v == null)) return null;
                 return (
                   <div className="mt-auto border-t border-line pt-3">
-                    <div className="mb-2 text-xs text-muted">球質<span className="text-faint">（逐球追蹤樣本）</span></div>
+                    <div className="mb-2 text-xs text-muted">球質</div>
                     <div className="grid grid-cols-3 gap-2">
                       {tiles.map(([l, v, u]) => (
                         <div key={l} className="card px-3 py-2 text-center">
@@ -100,15 +101,19 @@ export function TrackingSection({ disc, role, seasonKind }: { disc: Disc | null;
             : [["usage", "投球分佈%"], ["whiff", "揮空率"], ["ba", "場內被安打率"], ["hard", "被強擊球%"]];
           return (
           <div className="mt-6">
-            <h3 className="mb-2 text-sm font-medium text-muted">
-              {role === "batting" ? "好球帶熱區 · 打擊表現" : "進壘位置 · 壓制表現"}
-            </h3>
+            <div className="mb-2 flex items-center gap-2">
+              <h3 className="text-sm font-medium text-muted">
+                {role === "batting" ? "好球帶熱區 · 打擊表現" : "進壘位置 · 壓制表現"}
+              </h3>
+              <InfoDot label="好球帶熱區說明" content={["白色是本人平均，「—」是樣本不足。從捕手方向看。", "場內球不含三振。"]} />
+            </div>
             <Card className={`grid grid-cols-2 gap-3 ${role === "batting" ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"}`}>
               {grids.map(([m, t]) => <Grid3x3 key={m} points={pointsF} metric={m} title={t} />)}
             </Card>
             <div className="mt-2 flex items-center justify-center gap-2 text-[10px] text-faint">
               低<span className="inline-block h-2 w-20 rounded-full" style={{ background: PR_GRADIENT }} />高
-              <span>白＝本人均值{role === "pitching" ? "（分佈格＝13 區均勻基準）" : ""} · 場內＝不含三振 · 樣本不足顯「—」· 捕手視角</span>
+              {/* 投球分佈那一格的白色不是本人平均，核定的提示沒寫到，短標留在畫面（#498 待裁） */}
+              {role === "pitching" && <span>分佈格＝13 區均勻基準</span>}
             </div>
           </div>
           );
@@ -127,7 +132,7 @@ export function QualitySection({ advanced, role }: {
   if (!m || m.gbp == null) return null;
   return (
     <section className="mb-6">
-      <h2 className="mb-3 text-lg font-bold tracking-[0.04em] text-ink">擊球品質與彈道<span className="ml-2 align-middle text-xs font-normal text-faint">本季 · 官方進階 2026 起</span></h2>
+      <h2 className="mb-3 text-lg font-bold tracking-[0.04em] text-ink">擊球品質與彈道<span className="ml-2 align-middle text-xs font-normal text-faint">本季</span></h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {QUALITY_GROUPS.map((g) => (
           <Card key={g.title} className="p-4">
@@ -216,7 +221,10 @@ export function BattedMixSection({ pitchMix, arsenal, role }: {
   if ((pitchMix?.length ?? 0) === 0 && (arsenal?.length ?? 0) === 0) return null;
   return (
     <section className="mb-6">
-      <h2 className="mb-3 text-lg font-bold tracking-[0.04em] text-ink">配球傾向<span className="ml-2 align-middle text-xs font-normal text-faint">TrackMan 逐球樣本 · 球種為軌跡推算，「A/B」＝介於兩球種的臨界球路（樣本累積後再細分）</span></h2>
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-lg font-bold tracking-[0.04em] text-ink">配球傾向<span className="ml-2 align-middle text-xs font-normal text-faint">推定球種</span></h2>
+        <InfoDot label="配球傾向說明" content="球種由球路軌跡推算。「A/B」表示介於兩種之間。" />
+      </div>
       <Card>
         <ArsenalUsageBar items={arsenal ?? []} />
         {/* 明細表 × 依球數情境 左右並排（窄幅堆疊）：一屏看完配球全貌 */}
@@ -332,11 +340,12 @@ export function MovementSection({ mov }: { mov: Movement | null }) {
   return (
     <section className="mb-8">
       <Card>
-        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-medium text-muted">球種位移（軌跡推算・{mov.points.length} 球）</h3>
-          <span className="text-[10px] text-faint">
-            ◆＝聯盟同球種平均{mov.throws === "左投" ? "（已鏡像至左投視角）" : ""}・IVB=垂直誘導位移、HB=橫向位移
-          </span>
+        <div className="mb-2 flex items-center gap-2">
+          <h3 className="text-sm font-medium text-muted">球種位移（推定球種・{mov.points.length} 球）</h3>
+          <InfoDot label="球種位移說明" content={[
+            "◆ 是聯盟同球種平均。IVB 是垂直誘導位移，HB 是橫向位移。",
+            mov.throws === "左投" && "左投時，聯盟平均已換成左投方向。",
+          ]} />
         </div>
         <div className="grid gap-4 lg:grid-cols-[minmax(280px,400px)_1fr]">
           <ResponsiveContainer width="100%" height={300}>
@@ -404,11 +413,9 @@ function ReleaseCard({ mov }: { mov: Movement }) {
   ];
   return (
     <Card className="mt-4">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <div className="mb-2 flex items-center gap-2">
         <h3 className="text-sm font-medium text-muted">出手點（{rel.points.length} 球）</h3>
-        <span className="text-[10px] text-faint">
-          ◆＝球種質心・橫軸＋＝持球臂側{mov.throws === "左投" ? "（左投已翻向對齊）" : ""}・離散＝該球種逐球對質心的 RMS 距離
-        </span>
+        <InfoDot label="出手點說明" content={["◆ 是該球種的平均出手點，越右越靠持球手那一側。", "離散越小，出手點越固定。"]} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <ResponsiveContainer width="100%" height={300}>
@@ -435,13 +442,14 @@ function ReleaseCard({ mov }: { mov: Movement }) {
           </ScatterChart>
         </ResponsiveContainer>
         <div className="flex min-w-0 flex-col gap-3 self-start">
-          <div className="flex items-baseline gap-2 rounded-lg bg-surface-2 px-3 py-2"
-            title="各球種出手質心對加權總質心的 RMS 距離。愈小＝各球種出手愈一致、打者愈難從出手點預判球種；穩定球種（n≥10）不足兩種時顯「—」。">
-            <span className="text-xs text-muted">跨球種出手一致性</span>
+          <div className="flex items-baseline gap-2 rounded-lg bg-surface-2 px-3 py-2">
+            <Tooltip content="各球種出手質心對加權總質心的 RMS 距離。愈小＝各球種出手愈一致、打者愈難從出手點預判球種；穩定球種（n≥10）不足兩種時顯「—」。">
+              <span className="text-xs text-muted">跨球種出手一致性</span>
+            </Tooltip>
             <span className="font-mono text-lg font-semibold tabular-nums text-ink">
               {rel.consistency_cm == null ? "—" : rel.consistency_cm.toFixed(1)}
             </span>
-            <span className="text-[10px] text-faint">cm（愈小愈難識破）</span>
+            <span className="text-[10px] text-faint">cm</span>
           </div>
           <DataTable columns={relCols} rows={rel.summary} rowKey={(r) => r.pt} dense bare />
         </div>

@@ -12,6 +12,7 @@ import { contrastText } from "@/lib/teams";
 import { gradeColor, useChartTheme } from "@/lib/chart-theme";
 import { legacyAngleTick } from "./polar-angle-tick";
 import { Tooltip } from "./tooltip";
+import { InfoDot } from "./ui";
 
 // 能力值卡：以全史生涯 rate 的全聯盟百分位 [PR] 畫遊戲風雷達 + 等級條。
 // 資料皆我們自算的客觀指標，等級 S–G 純由 PR 換算（非抄遊戲數值）。
@@ -19,14 +20,14 @@ export type AxisComp = { label: string; weight: number; pr: number };
 export type Axis = { key: string; label: string; pr: number | null; grade: string | null; components: AxisComp[]; note?: string | null };
 export type Card = { available: boolean; role: string; scope?: string; has_advanced?: boolean; signature?: string | null; axes?: Axis[]; overall?: { pr: number; grade: string } };
 
-// 方法論說明（自製指標誠實揭露；雷達右上角 ? 觸發，hover/點擊皆可）。
+// 方法論說明（自製指標誠實揭露；雷達右上角的 InfoDot）。
 function methodNote(card: Card) {
   const scopeLine = card.scope === "season"
     ? "本季尺度：母體＝本季 打者 AB≥50／投手 IP≥20 的球員。"
     : "生涯尺度：母體＝生涯累積 打者 AB≥300／投手 IP≥100 的球員；各年數據先除以該年聯盟均值再彙總（年代校正），跨年代球員才可比。";
   return (
     <div className="space-y-1">
-      <p className="font-semibold">本站自製能力指標</p>
+      <p className="font-semibold">本站自製能力指標{card.has_advanced ? "；本季含官方進階數據" : ""}</p>
       <p>各軸＝該面向 rate 數據在全聯盟的百分位 [PR]（0–100，越外圈越強），全部由本站自算，並非遊戲或官方數值。</p>
       <p>{scopeLine}</p>
       {card.role === "pitching" && (
@@ -39,7 +40,7 @@ function methodNote(card: Card) {
         </>
       )}
       <p>等級由 PR 換算：S≥90 · A≥80 · B≥65 · C≥50 · D≥35 · E≥20 · F≥10 · G。</p>
-      <p className="opacity-70">滑鼠移到（或點擊）軸名可看該軸的組成指標與權重{card.has_advanced ? "；本季卡已摻入官方進階數據" : ""}。</p>
+      <p className="opacity-70">滑鼠移到（或點擊）軸名可看該軸的組成指標與權重。</p>
     </div>
   );
 }
@@ -85,7 +86,6 @@ export function AbilityCard({
   compact = false,
   chartSize = "default",
   showChartOverall = false,
-  hideNote = false,
 }: {
   card: Card;
   title?: string;
@@ -93,7 +93,6 @@ export function AbilityCard({
   compact?: boolean;
   chartSize?: "default" | "hero";
   showChartOverall?: boolean;
-  hideNote?: boolean;
 }) {
   const ct = useChartTheme();
   const radarColor = color ?? ct.accent;
@@ -147,12 +146,9 @@ export function AbilityCard({
           </div>
         )}
         {!compact && (
-          <Tooltip content={methodNote(card)} suppressUnderline interactive>
-            <button type="button" aria-label="能力值計算方式說明"
-              className="absolute right-0 top-0 z-10 grid h-4.5 w-4.5 cursor-help place-items-center rounded-full border border-line bg-surface text-[10px] font-semibold leading-none text-muted hover:text-ink">
-              ?
-            </button>
-          </Tooltip>
+          <span className="absolute right-0 top-0 z-10 grid h-5 place-items-center">
+            <InfoDot label="能力值計算方式說明" content={methodNote(card)} />
+          </span>
         )}
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart data={data} outerRadius={compact ? "70%" : "78%"}>
@@ -165,11 +161,6 @@ export function AbilityCard({
           </RadarChart>
         </ResponsiveContainer>
       </div>
-      {!compact && !hideNote && (
-        <p className="mt-1 text-center text-[11px] text-muted">
-          自製指標：全聯盟百分位換算，點軸名看組成、點 ? 看計算方式{card.has_advanced ? "；本季含官方進階數據" : ""}。
-        </p>
-      )}
     </div>
   );
 }

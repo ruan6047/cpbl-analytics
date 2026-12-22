@@ -59,7 +59,7 @@ export function SplitsSection({ id, role, seasonKind, scope }: {
       {!splits ? <TableSkeleton rows={4} cols={role === "batting" ? 10 : 9} />
         : splits.length === 0 ? (
           <EmptyState>
-            {scope === "season" ? "本季此範圍無分項資料（未出賽或該層級無樣本）。" : "生涯此範圍無分項資料。"}
+            {scope === "season" ? "本季此範圍無分項資料。" : "生涯此範圍無分項資料。"}
           </EmptyState>
         ) : (() => {
           const groups = [...SPLIT_CATS, { key: "other", label: "其他" }]
@@ -88,7 +88,7 @@ export function CareerYearlySection({ career, role }: { career: StatRow[] | null
     <section className="mb-6">
       <h2 className="mb-3 text-lg font-bold tracking-[0.04em] text-ink">生涯逐年</h2>
       {career === null ? <TableSkeleton rows={5} cols={role === "batting" ? 10 : 9} />
-        : career.length === 0 ? <EmptyState>無生涯逐年紀錄（來源 cpbl-opendata 不含當季）。</EmptyState>
+        : career.length === 0 ? <EmptyState>無生涯逐年紀錄。</EmptyState>
         : <CareerTable seasons={career} role={role} />}
     </section>
   );

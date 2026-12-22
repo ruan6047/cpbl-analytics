@@ -30,7 +30,7 @@ export function TraitsContent({ data, role }: { data: TraitsData | null; role: "
   if (!items.length) return null;
   return (
     <div className="mt-4">
-      <div className="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 className="text-base font-bold tracking-[0.04em] text-ink">選手特性</h2><span className="text-[12.5px] text-muted">逐打席推算・本季一軍</span></div>
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 className="text-base font-bold tracking-[0.04em] text-ink">選手特性</h2><span className="text-[12.5px] text-muted">本季一軍</span></div>
       <div className="flex flex-wrap gap-1.5">{items}</div>
     </div>
   );

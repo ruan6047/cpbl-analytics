@@ -4,6 +4,7 @@
 import { type StatRow } from "@/lib/client";
 import { DataTable, type Column } from "@/components/table";
 import { FieldDiagram } from "@/components/field-diagram";
+import { InfoDot, dotNotes } from "@/components/ui";
 import { n0, numOf } from "./lib";
 import {
   type PosGroup, fieldingCells, innings, isMultiPosition, isQualified, per9,
@@ -65,8 +66,8 @@ function FieldingValueCard({ row, league, qualifyOuts }: {
     return (
       <p className="rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
         {group === "first"
-          ? "一壘守備的價值難以由官方計數量化，本頁不對一壘守備下評價；上方表格為原始數據。"
-          : "投手守備樣本過少，不作評價；上方表格為原始數據。"}
+          ? "一壘守備不評價，只列原始數據。"
+          : "投手守備樣本少，不評價，只列原始數據。"}
       </p>
     );
   }
@@ -77,7 +78,16 @@ function FieldingValueCard({ row, league, qualifyOuts }: {
   return (
     <div className="rounded-md bg-surface p-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-sm font-medium text-ink">{pos}・守備指標</h4>
+        <div className="flex items-center gap-2">
+          <h4 className="text-sm font-medium text-ink">{pos}・守備指標</h4>
+          {/* 阻嚇悖論會直接導致誤讀：依 Brief §3 放指標標題旁而非頁尾；#498 裁定收進圖標 */}
+          {ip != null && (
+            <InfoDot label="守備指標說明" {...dotNotes(
+              [group === "outfield" && "外野手：助殺少不等於臂力差，跑者可能不敢跑。"],
+              [!qualified && `守備不到 ${qualifyOuts / 3} 局，不和聯盟比較。`],
+            )} />
+          )}
+        </div>
         <span className="text-[11px] text-faint">
           {ip != null ? `${ip.toFixed(0)} 局` : "無局數資料"}
           {lg && qualified && `・聯盟合格 ${lg.n} 人`}
@@ -88,23 +98,10 @@ function FieldingValueCard({ row, league, qualifyOuts }: {
           此範圍無守備局數資料（局數自 2018 年起重建），無法計算每 9 局率，僅呈現上方累計數據。
         </p>
       ) : (
-        <>
-          {metrics.map((m) => (
-            <ValueRow key={m} metric={m} value={val(m)}
-              league={qualified && lg ? (lg[m] as number | null) : null} dp={METRIC_META[m].dp} />
-          ))}
-          {!qualified && (
-            <p className="mt-2 text-[11px] text-faint">
-              守備局數未達 {qualifyOuts / 3} 局，樣本不足以與聯盟對照，僅顯示本人數值。
-            </p>
-          )}
-          {/* 阻嚇悖論：會直接導致誤讀，依 Brief §3 置於指標旁而非頁尾 */}
-          {group === "outfield" && (
-            <p className="mt-2 rounded bg-surface-2 px-2 py-1.5 text-[11px] leading-relaxed text-muted">
-              助殺少不等於臂力差——跑者可能因為忌憚傳球而不敢進壘，這種阻嚇效果不會出現在助殺數上。
-            </p>
-          )}
-        </>
+        metrics.map((m) => (
+          <ValueRow key={m} metric={m} value={val(m)}
+            league={qualified && lg ? (lg[m] as number | null) : null} dp={METRIC_META[m].dp} />
+        ))
       )}
     </div>
   );

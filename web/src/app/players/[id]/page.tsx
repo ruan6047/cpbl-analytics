@@ -233,7 +233,7 @@ export default function PlayerPage() {
       <TabPanel label={`${nav.scope === "season" ? "本季" : "生涯"}・${VIEW_LABEL[nav.view]}`} className="mb-6">
         {nav.scope === "season" && nav.view === "overview" && (
           isRetired ? (
-            <EmptyState>本季無登錄紀錄（已退役／轉任教練）；可切換「生涯」查看完整表現。</EmptyState>
+            <EmptyState>本季無登錄紀錄，可切換「生涯」。</EmptyState>
           ) : (
             <section aria-label="本季總覽" className="mb-6">
               <SeasonSection profile={profile} s={seasonRow} role={nav.role}
@@ -247,7 +247,7 @@ export default function PlayerPage() {
         )}
 
         {nav.scope === "season" && nav.view === "tracking" && (
-          isRetired ? <EmptyState>本季無逐球追蹤資料（未登錄球員名單）。</EmptyState> : (
+          isRetired ? <EmptyState>本季無逐球追蹤資料。</EmptyState> : (
             <>
               <TrackingSection key={`${id}-${nav.role}-${nav.level}`} disc={disc} role={nav.role} seasonKind={nav.level} />
               <QualitySection advanced={advanced} role={nav.role} />

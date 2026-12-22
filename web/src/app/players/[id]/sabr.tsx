@@ -1,11 +1,11 @@
 "use client";
 
 // 進階指標（sabr 推算）：打者 RE24/wSB、投手 RE24、捕手 RA9+阻殺。
-// 全部自算（livelog + RE 矩陣 + 官方計數），非官方數據 → 區塊標「推算」。
+// 全部自算（livelog + RE 矩陣 + 官方計數），非官方數據 → 標題旁圖標寫明「由本站推算」。
 import { useEffect, useState } from "react";
 import { detail } from "@/lib/client";
 import { DataTable, type Column } from "@/components/table";
-import { StatAbbr } from "@/components/ui";
+import { InfoDot, StatAbbr } from "@/components/ui";
 import type { Role } from "./lib";
 
 type SabrYear = {
@@ -61,13 +61,13 @@ export function SabrSection({ id, role }: { id: string; role: Role }) {
 
   return (
     <section className="mb-8">
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">
-        進階指標 <span className="text-xs font-normal text-faint">（RE24／wSB 推算・一軍例行）</span>
-      </h2>
-      <p className="mb-3 text-xs text-faint">
-        RE24＝打席前後得分期望變化的累計（跑者盜壘等異動不計入打者）；wSB＝盜壘淨得分價值。
-        皆以自建 CPBL 得分期望矩陣（2018–25）推算，{role === "batting" ? "正值" : "負值"}越大越好。
-      </p>
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-lg font-bold tracking-[0.04em]">進階指標</h2>
+        <InfoDot label="進階指標說明" content={[
+          "RE24 是打席前後得分期望的變化，wSB 是盜壘帶來的得分，都由本站推算，只算一軍例行賽。",
+          "打者越大越好，投手越小越好。",
+        ]} />
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <DataTable columns={reColumns} rows={years.slice(0, 9)} rowKey={(y) => y.year} dense />
         {role === "batting" && catcher.length > 0 && (
