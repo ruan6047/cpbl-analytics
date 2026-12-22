@@ -48,12 +48,14 @@ elif "cpbl.ingest.pa_incremental" in argv and "apply" in argv:
         print(os.environ.get("STUB_PA_APPLY_OUT", "PA_BATCHES_COMMITTED=1/1"))
     raise SystemExit(rc)
 elif any(a.endswith("prod_availability.py") for a in argv):
-    # #353 WP4a 哨兵樁：等到停止檔出現（≤10s）才結束，記下是否被 EXIT trap 正常停下。
+    # #353 WP4a 哨兵樁：等到停止檔出現才結束，記下是否被 EXIT trap 正常停下。
+    # 上限＝假鏈「連續 10 秒沒有新的樁呼叫」，不是總時間：機器忙時整條鏈會超過 10 秒，但相鄰呼叫仍遠低於此（#503）。
     import time
     stop = Path(argv[argv.index("--stop-file") + 1])
-    for _ in range(100):
-        if stop.exists():
-            break
+    calls, last = 0, time.monotonic()
+    while not stop.exists() and time.monotonic() - last < 10:
+        if (seen := len(list(log.parent.glob("*/*")))) != calls:
+            calls, last = seen, time.monotonic()
         time.sleep(0.1)
     (Path(os.environ["STUB_LOG_DIR"]) / "sentinel-stopped").write_text(
         "stopped" if stop.exists() else "timeout", encoding="utf-8")
