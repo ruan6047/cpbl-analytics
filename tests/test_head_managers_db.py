@@ -1,0 +1,167 @@
+"""#476：球隊頁、教練頁、球員頁三個端點對 2026 總教練的讀法一致（CI 資料基底 ``tests/ci_base.py``）。
+
+全部在單一交易內做、結束 ROLLBACK：把 2025 以前的維基任期（固定資料）與正式站現況的兩種 2026 殘留列放進
+``cpbl.managers``，三個端點改用同一條連線讀。⛔ 不是 CI 基底就 skip（CI 上則失敗，避免靜默略過）。
+"""
+
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+
+import pytest
+
+from cpbl import head_managers as hm
+from cpbl.api.routers import people, players, teams
+from tests.test_championship_autofill_db import _on_ci_base
+from tests.test_head_managers import EXPECTED, TERMS_2026, wiki_rows
+
+PLAYER_IDS = {"葉君璋": "0000000476", "曾豪駒": "0000000041", "洪一中": "0000000549", "林岳平": "0000002609"}
+
+
+@pytest.fixture()
+def db(monkeypatch):
+    if not _on_ci_base():
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("CI 上主 DSN 不是資料基底：總教練端點測試必須在 CI 實跑")
+        pytest.skip("主 DSN 不是 CI 資料基底")
+    import psycopg
+
+    from cpbl.config import settings
+
+    with psycopg.connect(settings.database_url, connect_timeout=5) as c:
+        assert c.execute("SELECT current_database()").fetchone()[0].startswith("cpbl_ci_base")
+        c.execute("SET timezone TO 'Asia/Taipei'")
+        c.execute("DELETE FROM cpbl.managers")
+        rows = [{**r, "champs": 0} for r in wiki_rows()]
+        # 正式站現況：味全葉君璋 to_year=2026（勝敗只到 2025）、富邦後藤光尊 2026 的 0 場列。
+        for r in rows:
+            if (r["team_code"], r["name"]) == ("AAA011", "葉君璋"):
+                r["to_year"] = 2026
+        rows.append({"team_code": "AEO011", "era_name": "富邦悍將", "name": "後藤光尊", "from_year": 2026,
+                     "to_year": 2026, "g": 0, "w": 0, "l": 0, "ties": 0, "win_pct": None, "postseason": 0,
+                     "champs": 0})
+        c.cursor().executemany(
+            "INSERT INTO cpbl.managers (team_code, era_name, name, from_year, to_year, g, w, l, t, win_pct, "
+            "postseason, championships) VALUES (%(team_code)s, %(era_name)s, %(name)s, %(from_year)s, "
+            "%(to_year)s, %(g)s, %(w)s, %(l)s, %(ties)s, %(win_pct)s, %(postseason)s, %(champs)s)", rows)
+        _ensure_2026_title(c)
+
+        @contextmanager
+        def shared():
+            yield c
+
+        for module in (people, players, teams):
+            monkeypatch.setattr(module, "conn", shared)
+        monkeypatch.setattr(hm, "load_terms", lambda: TERMS_2026)
+        try:
+            yield c
+        finally:
+            c.rollback()
+
+
+def _ensure_2026_title(c) -> None:
+    now = datetime(2026, 11, 29, 3, 10, tzinfo=UTC)
+    c.execute("INSERT INTO cpbl.championships (year, champion_team_code, runner_up_team_code, franchise_code, "
+              "source_url, verification_status, verified_at) VALUES (2026, 'AAA011', 'ACN011', 'AAA011', 'x', "
+              "'verified', %s) ON CONFLICT (year) DO NOTHING", (now,))
+    c.execute("INSERT INTO cpbl.championship_managers (year, manager_name, franchise_code, source_url, "
+              "verification_status, verified_at) VALUES (2026, '葉君璋', 'AAA011', 'x', 'verified', %s) "
+              "ON CONFLICT (year) DO NOTHING", (now,))
+
+
+def _team(code: str) -> dict:
+    return teams.team_players.__wrapped__(code)
+
+
+def _spans(rows, name=None) -> list[tuple]:
+    """三個端點的欄名不同（from／from_year、t／ties），收斂成同一形狀比對。"""
+    return [(r.get("from", r.get("from_year")), r.get("to", r.get("to_year")), r["w"], r["l"], r.get("t", r.get("ties")))
+            for r in rows if name in (None, r.get("name"))]
+
+
+@pytest.mark.parametrize(("team", "name"), list(EXPECTED))
+def test_three_endpoints_agree_on_2026(db, team, name):
+    team_rows = [r for r in _team(team)["managers"] if r["name"] == name]
+    coach_rows = [r for r in people.coach_profile(name)["manager_eras"] if r["team_code"] == team]
+
+    assert _spans(team_rows) == _spans(coach_rows) == EXPECTED[team, name]
+    fields = ("g", "win_pct", "postseason", "championships", "not_yet_played")
+    assert [[r[f] for f in fields] for r in team_rows] == [[r[f] for f in fields] for r in coach_rows]
+    if name in PLAYER_IDS:
+        stats = players.player_career.__wrapped__(PLAYER_IDS[name])["manager_stats"]
+        assert stats == people.coach_profile(name)["manager_eras"]
+
+
+def test_segments_sum_to_the_2026_team_record(db):
+    """每一隊：2026 總教練列扣掉 2025 以前＝``_franchise_year_record`` 的 2026（球隊沿革用的同一份統計）。"""
+    for team in hm.TEAM_CODES.values():
+        rec = teams._franchise_year_record(db.cursor(), team)[2026]
+        [stint] = hm.team_stints(TERMS_2026, team, hm._team_games(db.cursor(), {team})[team])
+        assert (stint.w, stint.l, stint.t) == (rec["w"], rec["l"], rec["t"])
+
+
+def test_championship_column_matches_the_canonical_table(db):
+    shown = sorted((r["name"], team, r["championships"]) for team in hm.TEAM_CODES.values()
+                   for r in _team(team)["managers"] if r["championships"])
+    canonical = db.execute("SELECT manager_name, franchise_code, count(*) FROM cpbl.championship_managers "
+                           "WHERE verification_status = 'verified' GROUP BY 1, 2").fetchall()
+
+    totals: dict[tuple[str, str], int] = {}
+    for name, team, n in shown:
+        totals[name, team] = totals.get((name, team), 0) + n
+    assert totals == {(n, t): c for n, t, c in canonical}
+    assert sum(totals.values()) == 37
+
+
+def test_mid_season_change_reserved_game_and_scoreless_tie(db, monkeypatch):
+    """真 SQL：續賽日決定歸屬（⛔ 不看原訂日）、同日兩場、有證據的 0:0 算和局；沒證據的 0:0 不算。"""
+    change = date(2026, 7, 1)
+    terms = (*(t for t in TERMS_2026 if t.team_code != "AAA011"), hm.Term("AAA011", "葉君璋", date(2026, 1, 1)),
+             hm.Term("AAA011", "測試新帥", change))
+    monkeypatch.setattr(hm, "load_terms", lambda: terms)
+
+    def new() -> tuple:
+        [r] = [r for r in _team("AAA011")["managers"] if r["name"] == "測試新帥"]
+        return r["w"], r["l"], r["t"]
+
+    before = new()
+    extra = [(9001, change, date(2026, 5, 1), 3, 2),  # 保留賽：5/1 開打、7/1 打完
+             (9002, change, None, 1, 4), (9003, change, None, 0, 0), (9004, change, None, 0, 0)]
+    for sno, day, orig, home, away in extra:
+        db.execute("INSERT INTO cpbl.games (year, kind_code, game_season_code, game_sno, game_date, orig_date, "
+                   "home_team_code, away_team_code, home_score, away_score) "
+                   "VALUES (2026, 'A', '1', %s, %s, %s, 'AAA011', 'ACN011', %s, %s)", (sno, day, orig, home, away))
+    db.execute("INSERT INTO cpbl.game_completion_evidence (year, kind_code, game_sno, evidence_kind) "
+               "VALUES (2026, 'A', 9003, 'official_box_final')")
+
+    assert new() == (before[0] + 1, before[1] + 1, before[2] + 1)
+
+
+def test_offseason_registration_for_a_former_player(db, monkeypatch):
+    """新帥只在名單裡（不在 coaches／managers）：球隊頁、教練頁、球員頁都看得到 0 場，前任 2026 不變。"""
+    db.execute("INSERT INTO cpbl.players (id, name) VALUES ('T476000001', '測試新帥')")
+    db.execute("INSERT INTO cpbl.coaches (year, team_code, name, pos) VALUES (2026, 'AEO011', '後藤光尊', '一軍總教練')")
+    monkeypatch.setattr(hm, "load_terms", lambda: (*TERMS_2026, hm.Term("AEO011", "測試新帥", date(2026, 12, 1))))
+    monkeypatch.setattr(hm, "taipei_today", lambda: date(2026, 12, 2))
+
+    page = _team("AEO011")
+
+    assert _spans(page["managers"], "後藤光尊") == [(2026, 2026, 59, 61, 0)]
+    [row] = [r for r in page["managers"] if r["name"] == "測試新帥"]
+    assert (row["from"], row["g"], row["not_yet_played"], row["era"]) == (2027, 0, True, "富邦悍將")
+    assert [c["name"] for c in page["coaches"] if c["pos"] == "一軍總教練"] == ["測試新帥"]
+    [era] = people.coach_profile("測試新帥")["manager_eras"]
+    assert (era["from_year"], era["g"], era["not_yet_played"], era["team_name"]) == (2027, 0, True, "富邦")
+    assert players.player_career.__wrapped__("T476000001")["manager_stats"] == [era]
+
+
+def test_unreadable_list_keeps_the_pages_up(db, monkeypatch):
+    def broken():
+        raise hm.HeadManagersError("broken")
+
+    monkeypatch.setattr(hm, "load_terms", broken)
+
+    assert _spans(_team("AAA011")["managers"], "葉君璋") == [(2019, 2025, 282, 304, 14)]
+    assert people.coach_profile("後藤光尊")["manager_eras"] == []
