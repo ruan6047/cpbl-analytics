@@ -909,6 +909,9 @@ CLASS_OVERRIDES: dict[str, tuple[str, str]] = {
         "standing",
         "docstring 明寫「改前後各跑一次再 diff」＝重複執行義務，是能力值卡的回歸抽驗工具；"
         "無卡 ID 故不可能是卡片一次性產物。缺的是觸發器不是生命週期"),
+    "scripts/pregame_rehearsal.py": (
+        "standing",
+        "#396：例行賽賽前看點的歷史演練；改規則或查截止條件時對隔離庫重跑，只接受本機且庫名含 rehearsal 的連線"),
     "scripts/capture_player_ia_fixtures.py": (
         "product_pending",
         "訊號互斥且需求方已裁定不重裁：母卡 UX-PLAYER-IA1 已封存（＝一次性），"

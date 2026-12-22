@@ -1,0 +1,209 @@
+"""賽前看點的規則（#396，純函式；門檻由需求方 2026-12-22 核定）。
+
+- 打者近況：近 10 場有打席的比賽至少 25 打席、本季至少 100 打席、OPS 差至少 .250，每隊最多 3 人。
+- 牛棚：近 7 個日曆日（不含比賽日）有一軍後援出賽的投手；燈號沿用 :func:`watch_rules.bullpen_load`。
+- 對決：可信度 0.60、覆蓋率 0.60、至少 10 打席（以統計用的機會數計，不含故意四壞與犧牲觸擊；
+  畫面顯示的實際打席只會相等或更多）。⛔ 0.60 只用在本模組，``/matchups`` 仍是 0.75。
+- 「較明確／線索弱」的分界直接引用 :data:`matchup_insights.CREDIBILITY_GATE`，⛔ 不複製數字。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from cpbl.models.matchup_insights import CREDIBILITY_GATE, WOBA_VERSION, InsightCandidate
+from cpbl.playoffs.watch_rules import POLICY_VERSION
+
+_TAIPEI = ZoneInfo("Asia/Taipei")
+
+SCHEMA = "pregame-watch/v1"
+RULES_VERSION = "pregame-rules/v1"
+
+CANDIDATE_TEAM_GAMES = 5
+FORM_GAMES = 10
+FORM_MIN_PA = 25
+SEASON_MIN_PA = 100
+FORM_OPS_GAP = 0.250
+FORM_LIMIT = 3
+
+BULLPEN_DAYS = 7
+#: 畫面只列前三天；比賽當天恆為 0，不顯示。
+BULLPEN_SHOWN_OFFSETS = (3, 2, 1)
+_LEVEL_ORDER = {"high": 0, "medium": 1, "unknown": 2, "low": 3}
+
+PREGAME_CREDIBILITY_GATE = 0.60
+#: 與 ``cpbl.api.routers.players._COVERAGE_GATE`` 同值但各自獨立（測試核對相等）。
+PREGAME_COVERAGE_GATE = 0.60
+MATCHUP_MIN_OPPORTUNITIES = 10
+
+PUBLISH_WINDOW = timedelta(hours=36)
+#: 前面的比賽資料不齊時，最晚等到開賽前這麼久就照發並標缺口。
+LATEST_FIRST_PUBLISH = timedelta(minutes=120)
+
+
+def rules_manifest() -> dict:
+    """寫進每一版 payload 的規則版本與門檻值。"""
+    return {
+        "version": RULES_VERSION,
+        "candidates": {"team_games": CANDIDATE_TEAM_GAMES},
+        "form": {"games": FORM_GAMES, "min_pa": FORM_MIN_PA, "season_min_pa": SEASON_MIN_PA,
+                 "ops_gap": FORM_OPS_GAP, "limit": FORM_LIMIT},
+        "bullpen": {"days": BULLPEN_DAYS, "policy_version": POLICY_VERSION},
+        "matchup": {"credibility_gate": PREGAME_CREDIBILITY_GATE, "clear_gate": CREDIBILITY_GATE,
+                    "coverage_gate": PREGAME_COVERAGE_GATE, "min_opportunities": MATCHUP_MIN_OPPORTUNITIES,
+                    "woba_version": WOBA_VERSION},
+    }
+
+
+def _total(rows: Sequence[Mapping[str, Any]], key: str) -> int:
+    return sum(int(r.get(key) or 0) for r in rows)
+
+
+def batting_line(rows: Iterable[Mapping[str, Any]]) -> dict:
+    """加總逐場打擊列 → 打席、打數、安打、全壘打與 OPS（分母為 0 ⇒ None）。"""
+    rows = list(rows)
+    ab, h, bb, hbp, sf = (_total(rows, k) for k in ("at_bats", "hits", "bb", "hbp", "sac_fly"))
+    reach = ab + bb + hbp + sf
+    ops = (h + bb + hbp) / reach + _total(rows, "total_bases") / ab if ab and reach else None
+    return {"games": len(rows), "pa": _total(rows, "plate_appearances"), "ab": ab, "h": h,
+            "hr": _total(rows, "home_runs"), "ops": ops}
+
+
+def form_items(rows_by_hitter: Mapping[str, Sequence[Mapping[str, Any]]],
+               names: Mapping[str, str]) -> dict:
+    """候選打者（每人的列依時間舊到新）→ 列出的近況與「開季打席不足」註記。
+
+    ``early_season``＝這隊沒有任何候選打者達到本季最低打席；畫面只在沒有人列出時才用它補一句說明。
+    """
+    found: list[tuple[float, dict]] = []
+    enough = False
+    for pid, all_rows in rows_by_hitter.items():
+        rows = [r for r in all_rows if (r.get("plate_appearances") or 0) > 0]
+        season, recent = batting_line(rows), batting_line(rows[-FORM_GAMES:])
+        if season["pa"] < SEASON_MIN_PA:
+            continue
+        enough = True
+        if recent["pa"] < FORM_MIN_PA or season["ops"] is None or recent["ops"] is None:
+            continue
+        gap = recent["ops"] - season["ops"]
+        if round(abs(gap), 3) < FORM_OPS_GAP:
+            continue
+        found.append((abs(gap), {
+            "player_id": pid, "name": names.get(pid) or pid, "direction": "up" if gap > 0 else "down",
+            "recent": {**recent, "ops": round(recent["ops"], 3)},
+            "season": {**season, "ops": round(season["ops"], 3)},
+        }))
+    found.sort(key=lambda x: (-x[0], x[1]["player_id"]))
+    return {"items": [item for _, item in found[:FORM_LIMIT]], "early_season": not enough}
+
+
+_LOAD_FIELDS = ("level", "label", "complete", "triggers", "incomplete", "full_rest_days", "last_pitch_date",
+                "rest_unknown_reason", "unattributed")
+
+
+def bullpen_items(pitchers: Iterable[Mapping[str, Any]]) -> list[dict]:
+    """``{player_id, name, saves, holds, load}`` → 排序後的牛棚列（高、中、未知、低；再依前三天球數）。"""
+    out = []
+    for p in pitchers:
+        load = p["load"]
+        days = [{k: d[k] for k in ("date", "offset", "pitches", "appearances", "complete")}
+                for d in sorted(load["days"], key=lambda d: -d["offset"]) if d["offset"] in BULLPEN_SHOWN_OFFSETS]
+        out.append({**{k: p[k] for k in ("player_id", "name", "saves", "holds")},
+                    "load": {**{k: load.get(k) for k in _LOAD_FIELDS}, "days": days}})
+    return sorted(out, key=lambda p: (_LEVEL_ORDER.get(p["load"]["level"], len(_LEVEL_ORDER)),
+                                      -sum(d["pitches"] for d in p["load"]["days"]), p["player_id"]))
+
+
+def matchup_items(candidates: Iterable[InsightCandidate], *, pitcher_coverage: float,
+                  hitter_coverage: Mapping[str, float], plate_appearances: Mapping[str, int],
+                  names: Mapping[str, str]) -> list[dict]:
+    """通過本卡門檻的對決，可信度由高到低；全部保留，收合只在畫面。"""
+    if pitcher_coverage < PREGAME_COVERAGE_GATE:
+        return []
+    kept = [c for c in candidates
+            if c.shrunk.credibility >= PREGAME_CREDIBILITY_GATE and c.opportunities >= MATCHUP_MIN_OPPORTUNITIES
+            and hitter_coverage.get(c.opponent_id, 0.0) >= PREGAME_COVERAGE_GATE]
+    kept.sort(key=lambda c: (-c.shrunk.credibility, c.opponent_id))
+    return [{
+        "player_id": c.opponent_id, "name": names.get(c.opponent_id) or c.opponent_id,
+        "plate_appearances": plate_appearances.get(c.opponent_id) or c.opportunities,
+        "opportunities": c.opportunities,
+        "observed": round(c.observed, 3), "expected": round(c.expected, 3),
+        "delta_shrunk": round(c.shrunk.delta_shrunk, 4), "credibility": round(c.shrunk.credibility, 4),
+        "tier": "clear" if c.shrunk.credibility >= CREDIBILITY_GATE else "weak",
+        "favors": "hitter" if c.shrunk.delta_shrunk > 0 else "pitcher",
+    } for c in kept]
+
+
+#: 官方 GameResult：1＝延賽、2＝保留。改期後 games.game_date 會移到新日期；還沒移走時不該擋住後面的比賽。
+_NOT_PLAYED_RESULTS = ("1", "2")
+
+
+def prior_gaps(games: Iterable[Mapping[str, Any]], teams: Iterable[str]) -> list[dict]:
+    """兩隊在比賽日之前排定、但結果或 box 還沒進庫的比賽。延賽與保留（未續賽）不算缺口。"""
+    out = []
+    games = list(games)
+    for team in teams:
+        for g in games:
+            if team not in (g["away_team_code"], g["home_team_code"]) or (g["completed"] and g["box_ready"]):
+                continue
+            if not g["completed"] and str(g.get("raw_game_result") or "") in _NOT_PLAYED_RESULTS:
+                continue
+            out.append({"team_code": team, "game_sno": g["game_sno"], "game_date": g["game_date"].isoformat(),
+                        "reason": "box_missing" if g["completed"] else "not_final"})
+    return out
+
+
+#: 看點以外的紀錄欄：單獨變動（每日更新改了時間戳、勝率模型重算）不構成新的看點。
+_NOT_CONTENT = ("sources", "input_fingerprint", "win_probability")
+#: 對決的內部統計量不顯示；母體每天微幅變動就會改到小數，不該因此多出畫面相同的一版。強弱與方向由
+#: ``tier``／``favors`` 表達，仍在雜湊內。
+_NOT_SHOWN = ("credibility", "delta_shrunk", "pitcher_coverage")
+
+
+def _shown(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _shown(v) for k, v in value.items() if k not in _NOT_SHOWN}
+    if isinstance(value, (list, tuple)):
+        return [_shown(v) for v in value]
+    return value
+
+
+def content_hash(payload: Mapping[str, Any]) -> str:
+    """看點內容的雜湊：不含資料時間戳、輸入指紋與當時勝率，它們單獨變動不構成新版。"""
+    content = _shown({k: v for k, v in payload.items() if k not in _NOT_CONTENT})
+    return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def needs_new_version(latest: Mapping[str, Any] | None, *, target_game_date: date, digest: str) -> bool:
+    """只和最新一版比：沒有版本、比賽日不同、或內容不同才出新版（A→B→A 會有三版）。"""
+    return (latest is None or latest["target_game_date"] != target_game_date or latest["content_hash"] != digest)
+
+
+def start_instant(value: Any) -> datetime | None:
+    """官方 ``PreExeDate`` → 台北開賽時刻；缺漏、無法解析或 00:00（官方占位值）⇒ None。"""
+    text = str(value or "").strip()
+    if "T" not in text and " " not in text:
+        return None
+    try:
+        at = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if at.time() == time(0):
+        return None
+    return at.replace(tzinfo=_TAIPEI) if at.tzinfo is None else at.astimezone(_TAIPEI)
+
+
+def publish_gate(*, now: datetime, start: datetime, has_gaps: bool) -> str:
+    """``publish``／``waiting``（資料未齊且離開賽還早）／``too_early``／``started``。"""
+    left = start - now
+    if left <= timedelta(0):
+        return "started"
+    if left > PUBLISH_WINDOW:
+        return "too_early"
+    return "waiting" if has_gaps and left > LATEST_FIRST_PUBLISH else "publish"
