@@ -161,6 +161,21 @@ def test_corrected_terms_and_records(pages):
         assert not any(r["from_year"] <= y <= r["to_year"] for r in team[key] for y in years)
 
 
+def test_corrected_terms_carry_the_team_name_of_the_time(pages):
+    """時期名稱用當時隊名。味全、統一的列在站上都沒有時期名稱，校正列同樣留空。"""
+    team, coach = pages()
+
+    for rows in (team, coach):
+        assert {(name, r["from_year"]): r["era_name"] for code, name in CORRECTED for r in rows[code, name]
+                if code in ("AEO011", "AJL011")} == {
+            ("劉榮華", 2004): "興農牛", ("劉榮華", 2008): "興農牛", ("劉榮華", 2011): "興農牛", ("劉榮華", 2018): "富邦悍將",
+            ("張文宗", 2011): "興農牛",
+            ("蔡榮宗", 2003): "第一金剛", ("蔡榮宗", 2010): "La New熊",
+            ("洪一中", 2004): "La New熊", ("洪一中", 2011): "Lamigo桃猿"}
+        assert {code: {r["era_name"] for c, name in CORRECTED if c == code for r in rows[c, name]}
+                for code in ("AAA011", "ACN011", "ADD011")} == {"AAA011": {""}, "ACN011": {"兄弟象"}, "ADD011": {""}}
+
+
 def test_both_pages_agree_and_records_add_up_for_every_manager(pages):
     """六隊全部的列：兩頁逐欄相同；勝＋敗＋和＝場數，否則就是標了無法確認的空值。"""
     team, coach = pages()
