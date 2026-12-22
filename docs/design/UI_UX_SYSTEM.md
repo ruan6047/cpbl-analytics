@@ -175,7 +175,7 @@
 | `Card` | `.card` 唯一事實來源（#218：surface 卡面色塊 + 4px 圓角，不畫框、不加陰影）。`padding` 預設 `p-4` 可覆寫；`teamColor`/`hoverable` 啟用隊色 hover 光暈。**全站禁再手寫 `rounded-xl border border-line`** | default / hover（隊色）。例外：`DataTable`/`Leaderboard` 內建表殼、`<details>` 折疊、`game-board` ESPN 內部面板 |
 | `StatTile` | 橫向一列（label 左、value+名次右），省縱向空間。名次 tone：前段班 `up`、後段班 `down`、其餘 `faint` | accent / rank |
 | `StatGrid` | dl 網格（label 上 value 下、等寬數字），`cols` 2–5 | accent/muted tone |
-| `SectionTitle`（`components/postmark.tsx`） | **全站唯一一套區塊標題**（#218）：字＋可選日期＋一條註記／資料時間；不加眉標、不加編號。h1 26px、h2 20px、次標 16px | `size` md/sm；`as` h1/h2/h3/div |
+| `SectionTitle`（`components/postmark.tsx`） | **全站唯一一套區塊標題**（#218）：字＋可選日期＋一條註記／資料時間＋說明圖標（`dot`，放 `InfoDot`，§3.6）；不加眉標、不加編號。h1 26px、h2 20px、次標 16px | `size` md/sm；`as` h1/h2/h3/div |
 | `Eyebrow` | 舊名保留以免全站改名；#218 起視覺＝16px 粗體墨色次標（不再是大寫小字眉標）。新碼用 `SectionTitle` | — |
 
 ### 3.2 徽章與標籤
