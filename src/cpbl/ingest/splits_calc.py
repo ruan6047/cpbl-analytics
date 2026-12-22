@@ -307,8 +307,8 @@ def _batter_side(bats: str, p_throws: str) -> str | None:
 
 
 def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
-            pit_cut: dict[str, date]) -> tuple[Table, Table, Table, dict]:
-    """livelog 單趟重建。
+            pit_cut: dict[str, date], support: set | None = None) -> tuple[Table, Table, Table, dict]:
+    """livelog 單趟重建。``support`` 有給就記下每個分項由哪一場產生：(sno, 側, 球員, 群, 項)。
 
     回傳 (打者家族 3/4/5/6/7/10, 投手家族 3/5/6/7/8,
           打者家族 1/8/9 的 go/fo 補充值, diagnostics)。
@@ -423,6 +423,8 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
             else:
                 diag["missing_role"][(sno, pitcher)] += 1
             for grp, item in buckets:
+                if support is not None:
+                    support.add((sno, "bat", hitter, grp, item))
                 cnt = bat.setdefault((hitter, grp, item), Counter())
                 for k, v in delta.items():
                     cnt[_BAT_COLS[k]] += v
@@ -473,6 +475,8 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
                 pbuckets.append(("3", "VS. 本土打者" if _is_local(hitter, h_country)
                                  else "VS. 外籍打者"))
             for grp, item in pbuckets:
+                if support is not None:
+                    support.add((sno, "pit", p_acnt, grp, item))
                 cnt = pit.setdefault((p_acnt, grp, item), Counter())
                 if p_acnt == resp:
                     for k, v in delta.items():
@@ -675,7 +679,7 @@ def _team_maps(year: int, kind: str) -> tuple[dict, dict, dict]:
     return name2code, own_b, own_p
 
 
-def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
+def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D"), *, support: set | None = None) -> dict:
     """重算並寫回四張分項表（本季）。每 kind 一交易：DELETE 該 year+kind 全列後 INSERT。
 
     取代每日爬蟲的本季 apart 分項與 vs-team（生涯 9999 仍走爬蟲，Phase 2 再改）。
@@ -685,7 +689,7 @@ def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
     for kind in kinds:
         bat_t1, bat_vt = calc_batting_t1(year, kind, None)
         pit_t1, pit_vt = calc_pitching_t1(year, kind, None)
-        bat_t2, pit_t2, bat_gofo, diag = calc_t2(year, kind, None, None)
+        bat_t2, pit_t2, bat_gofo, diag = calc_t2(year, kind, None, None, support)
         if diag["unknown_action"]:
             raise ValueError(f"未知打席結果詞彙，中止寫入：{dict(diag['unknown_action'])}")
         for key, cnt in bat_gofo.items():

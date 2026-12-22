@@ -22,7 +22,7 @@ from cpbl.ingest.vps_derived import SHA, _finish, _need, _still_current, _transa
 
 DAILY = {"canonical", "labels", "pa", "advanced", "www", "splits", "matchups", "sabr", "f_box"}
 MODEL_FILES = {"mv2023.csv", "mv2024.csv", "mv2025.csv"}
-LEDGER_LIMIT = 1024 * 1024
+LEDGER_LIMIT = 2 * 1024 * 1024  # 季末兩軍合計估 0.9 MiB，其中分項的逐場記憶約 0.35 MiB
 
 
 def read_policy(path: Path, expected_digest, now):

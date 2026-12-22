@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -277,9 +278,57 @@ def test_a_correction_explains_only_its_own_keys(season, key, change):
     assert (code, result["A"]) == (69, HELD)
 
 
+@pytest.mark.parametrize(("key", "change"), [
+    # 同一位球員、同一分項群、那一場也真的更正了，但消失的鍵從來不是那一場產生的
+    (("5", 2, "一出局"), _correct_plays),
+    (("5", 2, "一出局"), lambda: _set_game(game_date=FUTURE)),
+    (("1", 2, "客場"), lambda: _set_game(game_date=FUTURE)),
+    (("3", 7, "VS. 救援"), lambda: _demote_starter()),
+], ids=["plays", "postponed-plays", "postponed-side", "role"])
+def test_an_unrelated_key_of_the_same_player_and_group_is_held(season, key, change):
+    _extra_key(*key)
+    change()
+    _held(season)
+
+
+def _replace_box_row(sno, table, column, old, new):
+    _do(f"UPDATE cpbl.{table} SET {column} = %s WHERE (year, kind_code, game_sno, {column}) = (%s, 'A', %s, %s)", new, YEAR, sno, old)
+
+
+def test_a_replaced_batter_elsewhere_is_not_covered_by_a_postponement(season):
+    # 兩場同月：1 號場延期說得通，4 號場的 H1 卻被換成別人，列數一樣多
+    with db.conn() as c:
+        _game(c, "A", 4, date(YEAR, 7, 20))
+    assert season.run() == (0, {"A": "verified"})
+    _set_game(game_date=FUTURE)
+    _replace_box_row(4, "batting_gamelog", "hitter_acnt", "H1", "H7")
+    _held(season)
+
+
+@pytest.mark.parametrize("change", [_correct_plays, lambda: _set_game(game_date=date(YEAR, 8, 1)), lambda: _set_game(game_date=FUTURE)],
+                         ids=["plays", "month", "postponed"])
+def test_a_replaced_batter_in_the_corrected_game_is_held(season, change):
+    _replace_box_row(1, "batting_gamelog", "hitter_acnt", "H1", "H7")
+    change()
+    _held(season)
+
+
+def test_a_replaced_pitcher_is_not_a_role_correction(season):
+    _replace_box_row(1, "pitching_gamelog", "pitcher_acnt", "P1", "P8")       # H1 的「VS. 先發」因此消失
+    _held(season)
+
+
 @pytest.mark.parametrize("memory", [None, "0" * 64], ids=["no-memory", "older-format"])
 def test_without_the_previous_games_nothing_is_released(season, memory):
     season.ledger = {} if memory is None else {"splits": {"A": memory, "D": memory}}
+    _set_game(game_date=date(YEAR, 8, 1))
+    _held(season)
+
+
+def test_memory_written_under_another_item_catalogue_is_not_trusted(season):
+    """分項目錄改過之後，舊位元對應的分項已經不同；內容看起來完好也不能採信。"""
+    for memory in season.ledger["splits"].values():
+        memory["version"] = "3-000000000000"
     _set_game(game_date=date(YEAR, 8, 1))
     _held(season)
 
@@ -338,6 +387,21 @@ def test_expired_window_holds_both_leagues_and_keeps_the_memory(season, monkeypa
 
 
 def test_memory_of_a_full_season_fits_the_ledger():
-    game = ["2027-10-31", "皇鷹學院", "AKP011", "AKP011", 40, 16, "0" * 16, "0" * 16]
-    memory = {kind: {"version": lane.MEMORY, "digest": "0" * 64, "games": {str(n): game for n in range(1, 401)}} for kind in "AD"}
+    """兩軍滿季、每場 28 名打者與 11 名投手，每人的分項隨機（實際更集中、壓得更小）。"""
+    pick = random.Random(478)
+    players = {side: [f"0000{pick.randrange(1000, 9999):06d}" for _ in range(count)] for side, count in (("bat", 220), ("pit", 170))}
+    memory = {}
+    for kind, count in (("A", 360), ("D", 300)):
+        games, support = {}, set()
+        for sno in range(1, count + 1):
+            box = {"bat": pick.sample(players["bat"], 28), "pit": pick.sample(players["pit"], 11)}
+            games[sno] = ([f"2027-{pick.randrange(3, 11):02d}-{pick.randrange(1, 29):02d}", "皇鷹學院", "AKP011", "ACN011"],
+                          f"{pick.getrandbits(64):016x}", {acnt: pick.choice("12") for acnt in box["bat"]},
+                          {acnt: (pick.choice("12"), "中繼") for acnt in box["pit"]})
+            for side, name in lane.SIDES.items():
+                for acnt in box[name]:
+                    support |= {(sno, name, acnt, *item) for item in pick.sample(list(lane.PLAY_BITS[side]), pick.randrange(4, 26))}
+        memory[kind] = {"version": lane.MEMORY, "digest": "0" * 64, "games": lane._remember(games, support)}
+        kept = lane._recall(memory[kind])
+        assert len(kept) == count and all(kept[sno][:4] == games[sno][0] for sno in games)
     assert len(json.dumps(memory)) < pipeline.LEDGER_LIMIT // 4
