@@ -791,7 +791,7 @@ def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
 # 生涯(9999) = base(純歷史基底) + 本季重算。base 錨定法：官方 apart 頁同刻回傳
 # 本季與生涯（同 transaction 入庫），「官方生涯 − 官方本季」同源同刻相減，
 # apart 頁滯後互相抵消 → base 零錯位。C/E 本季無場 → base=官方生涯原值（凍結）。
-# 跨年 roll：base += 上季終值（純 DB 運算，見 cpbl-anchor-career docstring）。
+# 跨年結轉：每年開季前由 cpbl.ingest.career_rollover 把上一季併進 base（#478）。
 
 _BSCB_COLS = ["plate_appearances", "at_bats", "hits", "rbi", "singles", "doubles",
               "triples", "home_runs", "total_bases", "sac_hit", "sac_fly", "bb", "ibb",
@@ -825,7 +825,7 @@ def _csv_season_official(path: str, season: int, cols: list[str],
 def anchor_career(season: int, csv_dir: str) -> dict:
     """錨定生涯基底：base = 表中官方生涯(9999) − 備份 CSV 官方本季（同刻相減）。
 
-    一次性操作（重錨/跨年 roll 見 CLI docstring）。寫入 *_career_base（全刪重建）。
+    一次性操作，只供重錨；跨年結轉見 cpbl.ingest.career_rollover。寫入 *_career_base（全刪重建）。
     負值代表官方站內自我不一致（Phase 0 已知，如出局家族自砍），原樣保留——
     合成寫回時會與本季相加、彼此抵消，不 clamp。
     """

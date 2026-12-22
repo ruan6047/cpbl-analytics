@@ -318,7 +318,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
   一軍＝`postseason_contract` 的台灣大賽 `series_status=decided`（§63／§60；2027 起規則 `sourced_assumed`，R1 甲）；
   二軍＝二軍總冠軍賽 F 完賽列先達 3 勝、無和局（有和局＝`undecided_tie` 不切，等人判斷）；判不出來一律不切（繼續爬）。
   決勝後仍未完賽的列（如 2026/C/7）＝`not_needed`：首頁／月曆／季後頁／單場頁與今日賽程檔都不當成待打或待更新。
-- **球季**＝該軍已有完賽例行賽的最大年份（不是今天的年份）⇒ 跨年不會自動解除；收官一直維持到需求方執行開季切回（#392，見下一節）。
+- **球季**＝該軍已有完賽例行賽的最大年份（不是今天的年份）⇒ 跨年不會自動解除；收官維持到新球季第一場例行賽完賽，或需求方先執行〈開季切回（#392）〉。
 - **排程**：每日鏈 `decide` 印 `CLOSED_LEAGUES=` → `DAILY_CLOSED_LEAGUES` 讓 `cpbl-refresh-recent` 略過該軍爬蟲（`--plan` 會列出略過／照跑清單）；
   兩軍皆收官時日型不探測 stats、不套「上次 J1 未成功 → 乙型重試」，依未同步寫入走 `sync_only`／`skip`（狀態照寫成功、照 ping）。
   週跑（box 深抓、全季逐球）略過已收官的 kind。晚間鏈：同步成功後重算收官（`league_closed`，只對同一晚）→ 同晚後續喚醒 quiet；
@@ -642,28 +642,83 @@ timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自�
 
 **名單故障時**：頁面退回只顯示 2025 以前並記 log（`cpbl.head_managers`），不會整頁失敗；自動補列退出碼 1、不寫，隔天重試。
 
+### 每年開季（#478）：每年要人做的事
+
+每日 11:10、週一 13:10 的賽季寫入 lane 與二軍賽程發布端都只認當年的授權，年份一換就停在 `held_no_policy`、不寫也不報錯。
+所以每年開季前要人做一次下面的步驟。不需要改程式、重建映像、部署或改 unit。檔案與主機位置見 `ops/vps/README.md`〈賽季寫入 lane〉。
+提醒由 `.github/workflows/season-reminders.yml` 自動開 Issue（2 月年度授權、3 月賽程未進站、12 月下旬是否暫停賽程）。
+
+**前提**：已過 1 月 1 日；需求方核准；依 vNext 取得正式庫與 VPS 的資源租用；避開 VPS 10:05–13:30 與主站部署。以下 `<年>` 是新球季、`<上季>` 是前一年。
+
+1. **備份**：整庫備份並驗證；另存兩張 `*_splits_career_base`、`year=9999` 的 A、D 生涯列與 `<上季>` 當季列，連同雜湊。
+2. **生涯基底結轉**：把上一季併進基底。不做的話，lane 會以 `derived_splits_career_base_not_rolled` 擋下新球季的生涯分項並回 69。
+   ```bash
+   python -m cpbl.ingest.career_rollover plan  --from-season <上季>                    # 唯讀；reasons 必須是空的
+   python -m cpbl.ingest.career_rollover apply --from-season <上季> --expect <plan 的 digest>
+   ```
+   - `reasons` 不是空的就停，不要硬套：`fix-stale` 只處理 2026 已知的過期列，其他年份出現時先查原因。
+   - `apply` 後站上的生涯數字一列都不變；重跑只會回報已完成。輸出的新指紋給下一步用。
+3. **產生授權**：在私有暫存目錄執行，輸出不得提交到 repo。
+   ```bash
+   python3 -I ops/vps/season-lane/render_policy.py --year <年> --model-root <模型資料目錄> \
+     --career-base-sha256 <步驟 2 的新指紋> --dest <新的暫存目錄>
+   ```
+   得到兩份授權檔（`approved.json`、`daily-approved.json`）與三個啟用檔。
+4. **安裝**：授權檔換到 `lane-478/`，核對雜湊與權限後，**最後才放** `enabled/` 的啟用檔：
+   `daily-pitches-vps-<年>-writer-go`、`weekly-pitches-vps-<年>-writer-go`；
+   `non-a-results-<年>-writer-go`（二軍賽程）等二軍球場公布且 Pi 能抓新球季時再放。
+5. **零寫入驗證**：手動啟動 daily、weekly 各一次。必須是「沒有可處理的場次」、退出碼 0、資料庫沒有新列；不是就移走啟用檔。
+6. **一軍賽程**：球場公布前若要暫停發布，停 `cpbl393-feature-publish.path` 並把 `/var/lib/cpbl393-feature-publish/enabled` 改名；
+   公布後改回檔名、啟動 `.path`，隔天 10:10 自然匯入，再查正式站賽程的場數與缺球場場數。
+   Pi 從 1 月 1 日起就會抓新年份，要暫停必須在 12 月 31 日前做。**恢復最晚不要晚於開幕前一週**：全站靠賽程的首場日期切換球季。
+7. **首頁切回**：見下一節〈開季切回（#392）〉。
+
+**開幕日 00:00 前後不得改正式站的一軍賽程**（#490 需求方裁定）。全站預設球季以已匯入賽程的首場日期決定，在切換當下改賽程會讓各頁看到不同的球季。
+
+**官方延後開幕**
+- 在原定開幕日**前一天的白天**就要把正式站賽程更正好。前一天 10:10 之前公布的，Pi 與發布端當天早上那一輪會自動更正，只要核對結果。
+- 前一天 10:10 之後才公布的，**現有流程沒有辦法在開幕日 00:00 前補更正**：
+  - 發布端每個來源一天只收一份內容；當天已發布後再送不同的內容會被拒絕。
+  - 晚間鏈只在當晚有排定比賽時動作，開幕前一晚沒有；而且 Mac 排程已停。
+  - `scripts/refresh-cpbl-prod.sh` 在 Mac 已切換後回 78。二軍賽程發布端不收一軍。
+  - 最早的自動更正是原定開幕日 10:10 那一輪。00:00 到那時約 10 小時，站上會停在新球季、但還沒有比賽。
+  - 要更早更正只能另外取得需求方授權直接改正式庫，沒有現成工具。不要為此新增抓官網的路徑。
+
+**停用與回復**：把當年啟用檔移出 `enabled/`，下一輪就不寫；正在跑的那一輪讓它結束。生涯基底由步驟 1 的備份還原。刪除或還原正式資料要另外授權。
+
 ### 開季切回（#392）：需求方手動一條指令切回賽季中
 
-⛔ 不自動切回（需求方裁定 #9／#12）。開季（建議熱身賽開始前）由需求方在**主 checkout 的 repo 根目錄**執行：
+不自動切回（需求方裁定 #9／#12）。切回只影響首頁：新球季第一場比賽的資料進站前，首頁要顯示「賽季中」還是「球季結束」。
+VPS 的賽季寫入 lane 不需要切回，第一場完賽列進庫後自動解除收官。
+
+**現行做法（Mac 排程停用之後）**：只用工具的 `remote` 內部入口寫正式庫。`apply`（整條）與 `revoke`（整條）會經過 `refresh-cpbl-prod.sh`，
+現在回 78；它的救援模式會呼叫 `migrate()`，在正式庫不得執行（理由見〈新球季冠軍自動補列（#469）〉）。
 
 ```bash
-cd ~/Dev/cpbl-analytics                        # 主 checkout，必須停在 main
-uv run python -m cpbl.season_reopen            # 只印計畫：兩軍純推導狀態與將寫的紀錄（零寫入）
-uv run python -m cpbl.season_reopen apply      # 執行切回
-uv run python -m cpbl.season_reopen revoke     # 誤跑時撤銷（正式站＋本機一起作廢本季切回紀錄）
+# 第一次要先建表：備份後，只對正式庫套這一支（CREATE TABLE IF NOT EXISTS，可重複執行）
+#   migrations/080_season_reopen.sql
+# <psql> 是能連正式庫、從標準輸入讀腳本的 psql 指令；--rows 填剛結束的那一季
+python -m cpbl.season_reopen remote --action apply  --rows major:<上季>,farm:<上季> --target-psql "<psql>"
+python -m cpbl.season_reopen remote --action revoke --rows major:<上季>,farm:<上季> --target-psql "<psql>"   # 撤銷
 ```
 
-- **apply 做什麼**（任一步非零即停並印出已完成到哪一步；整條冪等，排除原因後整條重跑）：
-  1. 計畫：純推導（忽略切回紀錄與 `CPBL_SEASON_CLOSE`）；只對**已收官**的軍寫紀錄。季中誤跑 ⇒ 不寫任何東西、印原因；二軍未收官（如和局 `undecided_tie`）⇒ 只切一軍，之後二軍收官再跑一次。
-  2. 正式站：`scripts/refresh-cpbl-prod.sh` 的 `SEASON_REOPEN_ONLY` 單表模式——獨立目錄已驗證整庫備份（預設 `~/Library/Application Support/cpbl-analytics/backups-season-reopen`，`--backup-dir` 可改；不得是每日鏈目錄）→ `prod_cpbl_api` 內 `migrate()`（建 `cpbl.season_reopen`）→ 單交易寫入 → 讀回比對。首頁下一次請求即回到賽季中（`daily/summary` 不經回應快取）。
-  3. 本機：`migrate()`＋寫 `cpbl.season_reopen` ⇒ 每日鏈、週跑、晚間鏈對該軍不再判為收官而**恢復爬 www**（HiNet 冷卻紅線照舊）。
-  4. 兩個先發 flag（`logs/starter-watch.enabled`、`logs/postseason-starter-checkpoints.enabled`）：已存在不動；否則把最新的 `*.enabled.paused-*` 改名回來；都沒有就建空檔。下次喚醒生效。
-  5. 驗證：本機 `uv run python -m cpbl.season_close` 該軍 `closed=false`、`override="reopened"`；正式站 `GET /api/v1/daily/summary` 的 `season_close.major.closed=false`。
-- **前提**：主 checkout 在 main；避開每日鏈與晚間鏈時段（時刻見 `scripts/schedule-registry.json`）；它會寫本機共享 DB、主 checkout `logs/` 與正式站 DB，執行前依 vNext 取得資源租用。Mac 已切換到 VPS jobs（`mac-jobs-disabled` 標記存在）時 `refresh-cpbl-prod.sh` 回 78，正式站步驟不會執行；先發 flag 在 VPS jobs state 的恢復歸 #393（需求方裁定 #14）。
+驗證：正式站 `GET /api/v1/daily/summary` 的 `season_close.major.closed=false`、`override="reopened"`。重跑結果相同。
+
+| 原工具的步驟 | 現況 | 現在怎麼做 |
+|---|---|---|
+| 1 讀本機庫算計畫 | Mac 排程已停，本機資料過期 | 不用；直接指定 `--rows` |
+| 2 寫正式站（經 `refresh-cpbl-prod.sh`） | 回 78；救援模式會 `migrate()` | 改用 `remote` |
+| 3 寫本機庫 | 沒有排程讀它 | 不做 |
+| 4 恢復兩個先發旗標 | Mac 晚間鏈已停，沒有執行者 | 不做 |
+| 5 驗證 | 正式站那一半仍適用 | 照做 |
+| VPS lane | 自動解除 | 不需動作 |
+| 年度授權、生涯結轉、賽程匯入 | 工具沒有涵蓋 | 見上一節〈每年開季〉 |
+
 - **失效規則**：紀錄只對「被切回的那一季」有效——該軍新球季例行賽第一場完賽後最新球季前進，舊紀錄自然失效，下一季台灣大賽／二軍總冠軍賽決勝時照常收官。⛔ 不需要清除；指定舊季的查詢（月曆、`?season=`）維持歷史值。
-- **revoke**：把各軍當下最新球季的紀錄填 `revoked_at`（列保留成歷史），正式站與本機回到 #391 推導。先發 flag 不動；要一併停用就把兩個 `*.enabled` 改名回 `*.enabled.paused-YYYYMMDD`（工具會印出指令）。
-- **退出碼**：0 成功 · 64 參數錯／不在 repo 根目錄 · 69 正式站尚無表 · 70 本機寫入失敗 · 71 讀回不符 · 72 正式站 psql／ssh 失敗 · 73 寫入後驗證不符或讀不到；其餘＝`refresh-cpbl-prod.sh` 原碼。
+- **revoke**：把指定球季的紀錄填 `revoked_at`（列保留成歷史），回到 #391 推導。
+- **退出碼**：0 成功 · 64 參數錯 · 69 正式站尚無表 · 71 讀回不符 · 72 正式站 psql／ssh 失敗。
 - **與逃生閥的關係**：`CPBL_SEASON_CLOSE=open` 仍在切回紀錄之後套用（env 讀到即回未收官）；`DAILY_FORCE_FULL=1` 不變。切回工具不刪 `cpbl.games`、不改 #391 判準（只寫 `cpbl.season_reopen`）。
+- 不帶子命令只印計畫（零寫入）；它讀的是本機庫，資料過期時不可當成正式站的狀態。
 
 ### 官方 box 逐投手快照：每週深度重抓近 30 天（DATA-BOX-REVISION-SNAPSHOT1）
 
@@ -848,7 +903,7 @@ production 映像尚未部署，先停止同步並完成正常 main deploy，不
 | `cpbl-scrape-detail` / `cpbl-scrape-fighting` | 選手對戰各隊/分項 / 投打對決 | **分項/vs各隊已改重算停爬**（見 build-splits）；detail 僅剩季後 C/E 生涯補抓、fighting 供投打對決 |
 | `cpbl-refresh-recent [fast]` | 抓昨天/今天：games+累計+(增量)對戰/逐球 + **重算分項寫回**，寫 `refresh_log` | 每日增量（本機跑） |
 | `cpbl-build-splits [year] [kinds]` | **重算**本季 splits+vs各隊四表並寫回 + 生涯(base+本季)（純 DB 不爬，**生產可自跑**） | 已含於 refresh；手動重建分項 |
-| `cpbl-anchor-career <season> <csv_dir>` | 錨定生涯基底（官方生涯−官方本季同刻相減，一次性/重錨） | 跨年 roll 或重錨（見其 docstring） |
+| `cpbl-anchor-career <season> <csv_dir>` | 錨定生涯基底（官方生涯−官方本季同刻相減，一次性/重錨） | 只在需要重錨時用；跨年結轉改用 `python -m cpbl.ingest.career_rollover`（〈每年開季〉） |
 | `cpbl-ingest-editorial` | 私有 Google Sheet → 嚴格驗證 → append-only 編輯內容 revisions（公開 API 仍唯讀） | **暫停（2026-07-19）**：不得執行 ingest 或 production migration；待其他項目完成後重新規劃。歷史契約見 [`EDITORIAL_DATA_PIPELINE.md`](EDITORIAL_DATA_PIPELINE.md)。 |
 | `cpbl-verify-splits [year] [kind]` | 分項重算 vs 官方爬值逐格對照 harness | 只對「新爬的官方值」有意義（寫回後即自比） |
 | `cpbl-build-championships` | 先依收官判定補缺的新球季冠軍列（#469，只新增），再由 `championships` canonical dataset 決定冠軍→標該年一軍球員+總教練（物化 `championship_members`，純 DB 不爬）。**會先 `migrate()`：⛔ 不得用在正式庫** | 本機改冠軍資料／成員邏輯後（已含於 refresh-recent） |
