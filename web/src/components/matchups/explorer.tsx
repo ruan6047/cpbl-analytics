@@ -276,6 +276,9 @@ export default function MatchupExplorer({
     scope === "season" ? "本季" : scope === "career" ? "生涯" : `${fromYear}–${toYear} 年`;
   const contextLabel = `${scopeLabel}・${KIND_LABEL[kind]}`;
   const teamName = team ? franchises.find((f) => f.code === team)?.name ?? team : null;
+  const covered = list
+    ? [...list.coverage.annual_years.map((y) => (y === maxYear ? "本季" : `${y} 年`)), ...(list.coverage.career ? ["生涯"] : [])]
+    : [];
   const [showAll, setShowAll] = useState(false);
   useEffect(() => setShowAll(false), [pid, role, kind, scope, team]);
 
@@ -416,7 +419,7 @@ export default function MatchupExplorer({
       {/* 結果區 */}
       {!pid && (
         <EmptyState>
-          先搜尋並選定一位{role === "batting" ? "打者" : "投手"}，即可查詢對戰樣本與基礎實績。
+          先選一位球員，就能查對戰成績。
         </EmptyState>
       )}
 
@@ -473,12 +476,8 @@ export default function MatchupExplorer({
                 {teamName ? `・限 ${teamName}` : ""}
               </span>
               {list && (
-                <span className="text-xs text-faint">
-                  共 {list.available_count} 位對手・此球員對戰資料涵蓋：
-                  {list.coverage.career ? "生涯彙總" : ""}
-                  {list.coverage.career && list.coverage.annual_years.length ? "＋" : ""}
-                  {list.coverage.annual_years.length ? `年度 ${list.coverage.annual_years.join("、")}` : ""}
-                  {!list.coverage.career && list.coverage.annual_years.length === 0 ? "無" : ""}
+                <span className="text-xs text-muted">
+                  {list.available_count} 位對手{covered.length ? `・資料涵蓋 ${covered.join("、")}` : ""}
                 </span>
               )}
             </div>
@@ -488,17 +487,7 @@ export default function MatchupExplorer({
 
             {list && !listLoading && list.items.length === 0 && (
               <EmptyState>
-                {subjectName ?? "該球員"}在「{contextLabel}
-                {teamName ? `・${teamName}` : ""}」查無對戰紀錄。
-                {scope === "range" && (
-                  <span className="mt-1 block text-xs">
-                    官網對戰資料僅提供本季年度列與生涯彙總
-                    {list.coverage.annual_years.length
-                      ? `（此球員年度資料涵蓋：${list.coverage.annual_years.join("、")}）`
-                      : ""}
-                    ，歷史年度區間多半無資料；可改查「生涯」或「本季」。
-                  </span>
-                )}
+                查無對戰紀錄。{scope === "range" && "官網只有本季與生涯的對戰資料，可改查這兩種。"}
               </EmptyState>
             )}
 
@@ -533,8 +522,9 @@ export default function MatchupExplorer({
                   )}
                   {list.available_count > list.items.length && (
                     <span>
-                      另有 {list.available_count - list.items.length} 位樣本較小的對手未列出
-                      （單次查詢上限 200 位）；可用「找特定{oppLabel}」直接指定。
+                      另有 {list.available_count - list.items.length} 位
+                      {/* 只有依打席數由多到少排時，沒列出的才是樣本較少的人 */}
+                      {sort === "plate_appearances" && order === "desc" ? "樣本較少" : ""}未列出
                     </span>
                   )}
                 </div>
