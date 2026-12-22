@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ import pytest
 from cpbl import head_managers as hm
 from cpbl.api.team_style import season_managers
 from scripts import compare_head_managers as script
-from tests.test_head_managers import TERMS_2026, FakeDB, wiki_rows
+from tests.test_head_managers import OPENING_2026, TERMS_2026, FakeDB, wiki_rows
 
 
 def _save(directory: Path) -> Path:
@@ -145,18 +146,43 @@ def test_same_wrong_winning_percentage_on_both_pages_is_reported(dirs, code, nam
     assert _failed(dirs) == (1, 1)
 
 
+def _run_into_2027(directory: Path) -> None:
+    """2027 開打後的存檔：六位現任者的任期延到 2027，球風還沒有 2027 這一季（開季初的正常情形）。"""
+    for code, name in OPENING_2026.items():
+        first = next(m["from"] for m in json.loads((directory / f"players-{code}.json").read_text(encoding="utf-8"))["managers"]
+                     if m["name"] == name and m["to"] == 2026)
+        _edit_both_pages(directory, code, name, first, to=2027, to_year=2027)
+
+
+@pytest.mark.parametrize("into_2027", [False, True], ids=["2026 休季", "2027 開打後"])
 @pytest.mark.parametrize("change", [
     lambda d, code: _mark(d, code, 2026, None),
     lambda d, code: _mark(d, code, 2026, "別人"),
     lambda d, code: _edit(d / f"style-{code}.json", lambda s: s["seasons"].pop()),
 ], ids=["沒有標記", "標錯人", "整季不見"])
-def test_missing_or_wrong_2026_marks_are_reported(dirs, change):
+def test_missing_or_wrong_2026_marks_are_reported(dirs, change, into_2027):
     for directory in dirs:
-        for code in hm.TEAM_CODES.values():
+        if into_2027:
+            _run_into_2027(directory)
+        for code in OPENING_2026:
             change(directory, code)
 
     assert _failed(dirs) == (1, 1)
-    assert "\n".join(script.check(dirs[1])).count("2026") == 6
+    assert "\n".join(script.check(dirs[1])).count("2026 標記不符") == 6
+
+
+@pytest.mark.parametrize("marks_2027", [None, "", "別人"], ids=["沒有這一季", "沒有標記", "標別人"])
+def test_seasons_after_2026_are_not_checked(dirs, monkeypatch, marks_2027):
+    """核對範圍只到 2026（需求方 2026-12-22 裁定）：2027 起的球季與新帥都不判對錯，要人工核對。"""
+    monkeypatch.setattr(hm, "load_terms", lambda: (*TERMS_2026, hm.Term("AAA011", "新", date(2027, 2, 1))))
+    for directory in dirs:
+        _run_into_2027(directory)
+        for code in OPENING_2026:
+            if marks_2027 is not None:
+                _edit(directory / f"style-{code}.json",
+                      lambda d: d["seasons"].append({"year": 2027, "manager": marks_2027 or None}))
+
+    assert _failed(dirs) == (0, 0)
 
 
 def test_season_with_two_managers_is_left_to_a_person(dirs, capsys):

@@ -8,7 +8,8 @@
   uv run python scripts/compare_head_managers.py diff BEFORE AFTER     # 修正前後：只有校正檔列的人可以變，並對 AFTER 做一次 check
 
 唯讀：不連資料庫。``check``／``diff`` 只讀存檔與 repo 內的資源檔，不上網。
-退出碼：0 全部符合；1 有不符（逐列印出）；2 參數錯、存檔不完整或有重複列。
+核對範圍只有 2025 以前與 2026。⛔ 2027 起的球季不核對（有沒有那一季、球風標記、冠軍數），rc=0 也不代表核對過，要人工核對。
+退出碼：0 範圍內全部符合；1 有不符（逐列印出）；2 參數錯、存檔不完整或有重複列。
 rc=0 不包含印成「請人工核對」（同一季有兩位以上總教練的球風標記）與「只有維基一個來源」的項目。
 """
 
@@ -111,28 +112,28 @@ def show(r: Row | None) -> str:
 
 
 def missing_rows(team: dict[Key, Row]) -> list[str]:
-    """該有卻沒有的列：2025 以前＝維基固定資料套用校正檔；2026 起＝名單上每隊的現任者。"""
+    """該有卻沒有的列：2025 以前＝維基固定資料套用校正檔；2026＝名單上每隊 2026 年最後一任。"""
     data = json.loads(WIKI_ROWS.read_text(encoding="utf-8"))
     wiki = hm.apply_corrections([dict(zip(data["columns"], r, strict=True)) for r in data["rows"]], hm.load_corrections())
     problems = [f"沒有這一列：{TEAMS[code]} {name} {first}" for code, name, first in
                 sorted({(r["team_code"], r["name"], r["from_year"]) for r in wiki} - team.keys())]
-    current = {t.team_code: t.name for t in hm.load_terms()}
-    return problems + [f"現任總教練沒有 {hm.FIRST_YEAR} 起的任期：{TEAMS[code]} {name}" for code, name in current.items()
+    last = {t.team_code: t.name for t in hm.load_terms() if t.start.year <= hm.FIRST_YEAR}
+    return problems + [f"{hm.FIRST_YEAR} 的總教練沒有到 {hm.FIRST_YEAR} 的任期：{TEAMS[code]} {name}" for code, name in last.items()
                        if not any(k[:2] == (code, name) and r["to"] >= hm.FIRST_YEAR for k, r in team.items())]
 
 
 def style_problems(team: dict[Key, Row], styles: dict[str, dict[int, str | None]]) -> list[str]:
-    """球風標記：2025 以前＝研究凍結的判定；2026 起每個打過的球季都要有，且標的是該季帶過比賽的人。"""
+    """球風標記：2025 以前＝研究凍結的判定；2026＝要有這一季，且標的是該季帶過比賽的人。"""
     want: dict[tuple[str, int], set[str | None]] = {(r["franchise"], r["year"]): {r["main_manager"]} for r in season_managers()}
+    year = hm.FIRST_YEAR
     for code, short in TEAMS.items():
-        rows = [r for r in team.values() if r["team"] == code and not r["not_yet_played"]]
-        for year in range(hm.FIRST_YEAR, max((r["to"] for r in rows), default=0) + 1):
-            names = {r["name"] for r in rows if r["from"] <= year <= r["to"]}
-            want[code, year] = names
-            if len(names) > 1:  # 存檔沒有逐季場數，判不出誰帶最多場；同場數時不標也是對的
-                want[code, year] = {*names, None}
-                print(f"請人工核對：球風 {short} {year} 標 {styles[code].get(year) or '不標'}，"
-                      f"該季有{'、'.join(sorted(names))}，要標帶最多場例行賽的人，場數相同不標")
+        names = {r["name"] for r in team.values()
+                 if r["team"] == code and not r["not_yet_played"] and r["from"] <= year <= r["to"]}
+        want[code, year] = names
+        if len(names) > 1:  # 存檔沒有逐季場數，判不出誰帶最多場；同場數時不標也是對的
+            want[code, year] = {*names, None}
+            print(f"請人工核對：球風 {short} {year} 標 {styles[code].get(year) or '不標'}，"
+                  f"該季有{'、'.join(sorted(names))}，要標帶最多場例行賽的人，場數相同不標")
     return [f"球風 {TEAMS[code]} {year} 標記不符：{styles[code].get(year, '沒有這一季')}，應為 {'或'.join(n or '不標' for n in sorted(names, key=str))}"
             for (code, year), names in sorted(want.items()) if year not in styles[code] or styles[code][year] not in names]
 
@@ -159,9 +160,9 @@ def check(directory: Path) -> list[str]:
         elif r["win_pct"] != (round(r["w"] / (r["w"] + r["l"]), 3) if r["w"] + r["l"] else None):
             problems.append(f"勝率與勝敗不符：{label}")
         won = sum(1 for name, code, year in titles if (name, code) == (r["name"], r["team"]) and r["from"] <= year <= r["to"])
-        # 奪冠清單到 2025；2026 起由正式庫自動補列，這裡只限定不超過任期內的年數
-        most = won + max(0, r["to"] - max(r["from"], hm.FIRST_YEAR) + 1)
-        if not won <= r["championships"] <= most:
+        # 奪冠清單到 2025；2026 由正式庫自動補列，最多再多一座。任期到 2027 以後的列只查不少於 2025 以前的座數
+        most = won + (r["to"] == hm.FIRST_YEAR)
+        if r["championships"] < won or r["to"] <= hm.FIRST_YEAR and r["championships"] > most:
             problems.append(f"冠軍數應為 {won if won == most else f'{won}–{most}'}：{label}")
         if absent := [y for y in absent_years.get((r["team"], r["name"]), ()) if r["from"] <= y <= r["to"]]:
             problems.append(f"任期含沒執教的年份 {absent}：{label}")
@@ -218,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, KeyError) as exc:
         print(f"存檔不完整或格式不符：{type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
-    print("\n".join(f"不符：{p}" for p in problems) if problems else "結果：全部符合")
+    print("\n".join(f"不符：{p}" for p in problems) if problems else f"結果：{hm.FIRST_YEAR} 以前全部符合（之後的球季不核對）")
     return 1 if problems else 0
 
 
