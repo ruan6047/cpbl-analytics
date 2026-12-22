@@ -306,11 +306,12 @@ function savedProbability(data: PregameNotesResponse, v: NotesVersion): ReactNod
     : <p className="text-xs text-muted" role="note">{NOTES_COPY.probabilityMissing}</p>;
 }
 
-/** `data`：undefined＝載入中、null＝讀取失敗。`started`＝已開打（含完賽）。`children`＝未開賽時的現役勝率卡。 */
+/** `data`：undefined＝載入中、null＝讀取失敗。`started`＝已開打（含完賽）。`children`＝現役勝率卡，只在沒有本場版本
+ *  時顯示：有版本就一律讀該版存下的勝率，同一版號在開打前後才會是同一個數字（載入中還不知道有沒有，先不放）。 */
 export function PregameNotes({ data, started, children }: {
   data: PregameNotesResponse | null | undefined; started: boolean; children?: ReactNode;
 }) {
-  if (data === undefined) return <><Skeleton className="h-40 rounded-md" />{children}</>;
+  if (data === undefined) return <Skeleton className="h-40 rounded-md" />;
   if (data !== null && !data.applicable) return <>{children}</>;
   if (data === null) return <><p role="note" className="text-sm text-muted">{NOTES_COPY.error}</p>{children}</>;
   return <Notes data={data} started={started}>{children}</Notes>;
@@ -326,7 +327,7 @@ function Notes({ data, started, children }: { data: PregameNotesResponse; starte
       {started && current && !results && <p className="text-sm text-muted">{NOTES_COPY.result}：{NOTES_COPY.resultPending}</p>}
       {current ? (
         <VersionBody version={current} side={side} onSide={setSide} lineup={lineup} results={started ? results : null} closed={started}
-          probability={started ? savedProbability(data, current) : children} />
+          probability={savedProbability(data, current)} />
       ) : (
         <>
           <p className="rounded-md bg-surface px-4 py-4 text-sm text-ink">{absentText(started)}</p>

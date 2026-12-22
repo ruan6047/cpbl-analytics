@@ -6,11 +6,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { MainTabs } from "./hierarchical-tabs.tsx";
 import { PregameNotes, TeamNotes } from "./pregame-notes.tsx";
-import { matchupEmptyText, NOTES_COPY, type BullpenItem, type MatchupItem, type NotesResults, type NotesVersion, type PregameNotesResponse } from "@/lib/pregame-notes.ts";
+import { matchupEmptyText, NOTES_COPY, savedProbabilityCard, type BullpenItem, type MatchupItem, type NotesResults, type NotesVersion, type PregameNotesResponse } from "@/lib/pregame-notes.ts";
 
 // 真實歷史場次（2026 第 243 場）以隔離庫演練產生的回應。
 const real = JSON.parse(readFileSync(new URL("../lib/__fixtures__/pregame_notes_2026-A-243.json", import.meta.url), "utf8")) as PregameNotesResponse;
 const current = real.current as NotesVersion;
+const card = savedProbabilityCard(real, current)!;
+const percent = card.status === "available" ? card.probabilityText : "樣本沒有勝率";
 const CARD = <p>現役勝率卡</p>;
 const render = (data: PregameNotesResponse | null | undefined, started: boolean) =>
   renderToStaticMarkup(<PregameNotes data={data} started={started}>{CARD}</PregameNotes>);
@@ -22,17 +24,35 @@ const order = (html: string, parts: string[]) => {
 
 test("未開賽：順序為戰績 → 近況 → 牛棚 → 對決 → 勝率 → 版本列，且不出現賽後結果", () => {
   const html = render(real, false);
-  order(html, ["本季戰績", "觀戰重點", "打者近況", "牛棚近期使用負荷", "投打對決", "現役勝率卡", "第 2 版"]);
+  order(html, ["本季戰績", "觀戰重點", "打者近況", "牛棚近期使用負荷", "投打對決", percent, "第 2 版"]);
   assert.ok(!html.includes("data-result"));
   assert.ok(!html.includes("本場結果"));
 });
 
-test("開打後：保存的看點旁並列結果，勝率不拿現在的頂替，版本列在最上方", () => {
+test("同一版號在開打前後顯示同一個勝率，都是這一版存下的；有版本就不顯示現役勝率卡", () => {
+  const one = { ...real, earlier: [], results: null };
+  const [before, after] = [render(one, false), render(one, true)];
+  assert.match(percent, /^\d+%$/);
+  for (const html of [before, after]) {
+    assert.ok(html.includes("第 2 版") && html.includes(percent));
+    assert.ok(!html.includes("現役勝率卡"));
+  }
+  // 沒取得勝率的版本：開打前也照實寫，不拿現在的數字頂替。
+  const none = { ...one, current: { ...current, payload: { ...current.payload, win_probability: null } } };
+  for (const started of [false, true]) {
+    const html = render(none, started);
+    assert.ok(html.includes("發布時沒有取得賽前勝率") && !html.includes("現役勝率卡"));
+  }
+});
+
+test("看點還在載入時不先放現役勝率卡，免得同一處先後出現兩個數字", () => {
+  assert.ok(!render(undefined, false).includes("現役勝率卡"));
+});
+
+test("開打後：保存的看點旁並列結果，版本列在最上方", () => {
   const html = render(real, true);
   order(html, ["第 2 版", "本季戰績", "3 打數 3 安打、1 全壘打、1 保送"]);
   assert.ok(html.includes("本場對戰"));
-  assert.ok(html.includes("發布時沒有取得賽前勝率"));
-  assert.ok(!html.includes("現役勝率卡"));
 });
 
 test("比賽進行中還沒有結果時寫賽後更新，不寫未上場", () => {
@@ -122,7 +142,7 @@ test("預設客隊；戰績與勝率在頁籤外，兩隊同時顯示", () => {
   assert.match(tabs[1][1], /（主隊）$/);
   const record = html.slice(0, html.indexOf("role=\"tablist\""));
   for (const t of current.payload.teams) assert.ok(record.includes(`${t.record!.w}-${t.record!.l}`));
-  assert.ok(html.indexOf("現役勝率卡") > html.indexOf("role=\"tabpanel\""));
+  assert.ok(html.indexOf(percent) > html.indexOf("role=\"tabpanel\""));
 });
 
 test("頁籤語意：每個版本各有一個面板，選中的頁籤與面板互相對應、id 不重複", () => {

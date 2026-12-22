@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SAVED_PREGAME_OUTPUT } from "./pregame-card-fixtures.ts";
 import {
-  absentText, earlierText, favorsText, gapTexts, hitterResultText, matchupEmptyText, matchupResultText, NOTES_COPY,
+  absentText, earlierText, favorsText, gamePageTabs, gapTexts, hitterResultText, matchupEmptyText, matchupResultText, NOTES_COPY,
   pitcherResultText, rateText, reliefText, savedProbabilityCard, versionText, type NotesVersion, type PregameNotesResponse,
 } from "./pregame-notes.ts";
 
@@ -72,8 +72,29 @@ test("結果只陳述：打者、投手、對戰", () => {
 });
 
 test("勝率卡只用發布當時存下的數字", () => {
-  assert.equal(savedProbabilityCard(real, current), null);
+  assert.equal(savedProbabilityCard(real, { ...current, payload: { ...current.payload, win_probability: null } }), null);
   const v = { ...current, payload: { ...current.payload, win_probability: SAVED_PREGAME_OUTPUT } };
   const card = savedProbabilityCard(real, v)!;
   assert.equal(card.status === "available" && card.probabilityText, "57%");
+});
+
+// ── 頁籤清單（#396 F5）──
+const page = { kind: "A", started: false, completed: false, hasLivelog: false, hasBox: false, hasUmpire: false, away: "樂天", home: "台鋼" };
+const labels = (over: Partial<typeof page>) => gamePageTabs({ ...page, ...over }).map((t) => t.label);
+
+test("一軍例行賽沒有逐打席：賽中與完賽都有總覽、賽前兩個頁籤", () => {
+  assert.deepEqual(labels({ started: true }), ["總覽", "賽前"]);
+  assert.deepEqual(labels({ completed: true, hasBox: true, hasUmpire: true }), ["總覽", "賽前"]);
+});
+
+test("有逐打席：頁籤與原本相同，賽前緊接在總覽之後", () => {
+  assert.deepEqual(labels({ started: true, hasLivelog: true }), ["比賽總覽", "賽前", "逐打席"]);
+  assert.deepEqual(labels({ completed: true, hasLivelog: true, hasBox: true, hasUmpire: true }),
+    ["賽後戰報", "賽前", "逐打席", "樂天", "台鋼", "分析", "主審判決"]);
+  assert.deepEqual(labels({ kind: "C", completed: true, hasLivelog: true, hasBox: true }), ["賽後戰報", "逐打席", "樂天", "台鋼", "分析"]);
+});
+
+test("未開賽、二軍與季後賽沒有逐打席時不出現頁籤", () => {
+  assert.deepEqual(labels({}), []);
+  for (const kind of ["C", "D", "E", "F"]) assert.deepEqual(labels({ kind, started: true, completed: true }), []);
 });

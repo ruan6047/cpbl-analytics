@@ -1130,7 +1130,38 @@
    ],
    "rehearsal": true,
    "data_through": "2026-08-04",
-   "win_probability": null
+   "win_probability": {
+    "signals": {
+     "offense": {
+      "key": "prior_team_ops_diff",
+      "raw": -0.0003183533643704717,
+      "direction": "higher_favors_home"
+     },
+     "schedule": {
+      "key": "rest_days_diff",
+      "raw": 0.0,
+      "direction": "higher_favors_home"
+     },
+     "strength": {
+      "key": "prior_winpct_diff",
+      "raw": -0.021008403361344574,
+      "direction": "higher_favors_home"
+     },
+     "suppression": {
+      "key": "starter_era_diff",
+      "raw": -0.6190588054944519,
+      "direction": "lower_favors_home"
+     }
+    },
+    "degradation": "version_mismatch",
+    "model_version": "rehearsal-local-trained",
+    "trained_through": 2025,
+    "model_interval_90": [
+     0.5305,
+     0.5476
+    ],
+    "home_win_probability": 0.5398
+   }
   }
  },
  "earlier": [
@@ -2199,7 +2230,38 @@
     ],
     "rehearsal": true,
     "data_through": "2026-08-04",
-    "win_probability": null
+    "win_probability": {
+     "signals": {
+      "offense": {
+       "key": "prior_team_ops_diff",
+       "raw": -0.0003183533643704717,
+       "direction": "higher_favors_home"
+      },
+      "schedule": {
+       "key": "rest_days_diff",
+       "raw": 0.0,
+       "direction": "higher_favors_home"
+      },
+      "strength": {
+       "key": "prior_winpct_diff",
+       "raw": -0.021008403361344574,
+       "direction": "higher_favors_home"
+      },
+      "suppression": {
+       "key": "starter_era_diff",
+       "raw": 0.0,
+       "direction": "lower_favors_home"
+      }
+     },
+     "degradation": "version_mismatch",
+     "model_version": "rehearsal-local-trained",
+     "trained_through": 2025,
+     "model_interval_90": [
+      0.5073,
+      0.5232
+     ],
+     "home_win_probability": 0.5157
+    }
    }
   }
  ],

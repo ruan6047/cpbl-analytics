@@ -180,3 +180,22 @@ export function savedProbabilityCard(r: PregameNotesResponse, v: NotesVersion): 
   if (!p) return null;
   return resolveSavedPregameCard(p, { season: r.season, game_sno: r.game_sno, kind_code: r.kind_code });
 }
+
+export type GamePageTab = "overview" | "pregame" | "pbp" | "away" | "home" | "ana" | "umpire";
+
+/** 單場頁有哪些頁籤；空陣列＝這一頁不分頁籤。一軍例行賽只要已開打或完賽就有「賽前」，不等逐打席進來。 */
+export function gamePageTabs(s: {
+  kind: string; started: boolean; completed: boolean; hasLivelog: boolean; hasBox: boolean; hasUmpire: boolean;
+  away: string; home: string;
+}): { value: GamePageTab; label: string }[] {
+  const pregame = s.kind === "A" ? [{ value: "pregame" as const, label: NOTES_COPY.tab }] : [];
+  if (!s.hasLivelog) {
+    return pregame.length && (s.started || s.completed) ? [{ value: "overview", label: "總覽" }, ...pregame] : [];
+  }
+  return [
+    { value: "overview", label: s.completed ? "賽後戰報" : "比賽總覽" }, ...pregame, { value: "pbp", label: "逐打席" },
+    ...(s.hasBox ? [{ value: "away" as const, label: s.away }, { value: "home" as const, label: s.home },
+      { value: "ana" as const, label: "分析" }] : []),
+    ...(s.hasBox && s.hasUmpire ? [{ value: "umpire" as const, label: "主審判決" }] : []),
+  ];
+}
