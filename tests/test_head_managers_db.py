@@ -204,26 +204,11 @@ def test_returning_manager_gets_a_separate_unplayed_row(db, monkeypatch):
     assert players.player_career.__wrapped__(PLAYER_IDS["葉君璋"])["manager_stats"] == eras
 
 
-@pytest.mark.parametrize(("team", "name"), [k for k in EXPECTED if k[1] != "後藤光尊"])
-def test_wiki_rows_with_2026_already_included_are_not_double_counted(db, team, name):
-    """既有維基列已把 2026 整季併進合計：三個端點仍等於規劃 §2.4，2026 只算一次。"""
-    y26 = teams._franchise_year_record(db.cursor(), team)[2026]
-    db.execute("UPDATE cpbl.managers SET to_year = 2026, w = w + %s, l = l + %s, t = t + %s, g = g + %s "
-               "WHERE team_code = %s AND name = %s AND to_year >= 2023",
-               (y26["w"], y26["l"], y26["t"], sum(y26.values()), team, name))
+def test_wiki_row_without_an_end_year_is_read_through_2025(db):
+    """結束年是 NULL 的既有列：真 SQL 截到 2025 再接 2026，三個端點一致。"""
+    db.execute("UPDATE cpbl.managers SET to_year = NULL WHERE team_code = 'ACN011' AND name = '平野惠一'")
 
-    _assert_three_endpoints(team, name)
-
-
-def test_unrecoverable_wiki_total_is_unknown_on_every_page(db):
-    """合計對不上 ⇒ 三個端點都沒有數字（null），2026 自成一列；⛔ 球隊頁不得自己用重算補回來。"""
-    db.execute("UPDATE cpbl.managers SET to_year = 2026, w = w + 200 WHERE team_code = 'AAA011' AND name = '葉君璋'")
-
-    expected = [(2019, 2025, None, None, None), (2026, 2026, 67, 53, 0)]
-    assert _spans(_team("AAA011")["managers"], "葉君璋") == expected
-    eras = people.coach_profile("葉君璋")["manager_eras"]
-    assert _spans([r for r in eras if r["team_code"] == "AAA011"]) == expected
-    assert players.player_career.__wrapped__(PLAYER_IDS["葉君璋"])["manager_stats"] == eras
+    _assert_three_endpoints("ACN011", "平野惠一")
 
 
 def test_unreadable_list_keeps_the_pages_up(db, monkeypatch):

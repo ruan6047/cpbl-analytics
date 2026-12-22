@@ -19,6 +19,7 @@ import pytest
 
 from cpbl import head_managers as hm
 from cpbl import season_close
+from cpbl.api.routers import teams
 from cpbl.franchises import franchise_of
 from tests import test_season_close as real391
 from tests.test_championship_managers import _manager_rows
@@ -292,7 +293,10 @@ class FakeDB:
             keys = ["team_code", "era_name", "name", "from_year", "to_year", "g", "w", "l", "ties", "win_pct",
                     "postseason"]
             self.description = [SimpleNamespace(name=k) for k in keys]
-            self.rows = [tuple(r[k] for k in keys) for r in self.wiki
+            wiki = self.wiki
+            if "LEAST(" in sql:  # 截年份在 SQL 裡做；假 cursor 照做
+                wiki = [{**r, "to_year": min(r["to_year"] or params["through"], params["through"])} for r in wiki]
+            self.rows = [tuple(r[k] for k in keys) for r in wiki
                          if r["from_year"] <= params["through"] and (r["team_code"] == params["team"]
                                                                      or r["name"] == params["name"])]
         elif sql == hm._GAMES_SQL:
@@ -433,59 +437,41 @@ def test_coach_card_shows_the_listed_manager_without_a_snapshot():
     assert hm.with_current_head([], None) == []
 
 
-# =========================================================================== 維基彙總列已含 2026（分界 2025／2026）
+# =========================================================================== 維基列的 2025／2026 分界（規劃 §2.3）
 
 
-# 舊爬蟲在 2026 不同時點抓到的樣子：併進彙總列的 2026（勝, 敗, 和）；None＝整季。
-SCRAPED = {"2026 還沒開打": (0, 0, 0), "2026 季中": (20, 18, 0), "2026 整季": None}
-
-
-def spilled(team: str, name: str, extra: tuple | None) -> list[dict]:
+def wiki_rows_ending_2026(team: str, name: str) -> list[dict]:
+    """正式站的形狀：結束年寫 2026，勝敗與季後賽次數只到 2025。"""
     rows = wiki_rows(team)
-    row = max((r for r in rows if r["name"] == name), key=lambda r: r["from_year"])
-    if extra is None:
-        games = real_2026_games(team)
-        extra = tuple(sum(x.result == k and x.kind_code == "A" for x in games) for k in "WLT")
-        row["postseason"] += any(x.result and x.kind_code != "A" for x in games)
-    row.update(to_year=2026, g=row["g"] + sum(extra), w=row["w"] + extra[0], l=row["l"] + extra[1],
-               ties=row["ties"] + extra[2])
+    max((r for r in rows if r["name"] == name), key=lambda r: r["from_year"])["to_year"] = 2026
     return rows
 
 
-@pytest.mark.parametrize("extra", list(SCRAPED.values()), ids=list(SCRAPED))
-@pytest.mark.parametrize(("team", "name"), [k for k in EXPECTED if k[1] != "後藤光尊"])
-def test_wiki_rows_already_covering_2026_are_not_counted_twice(monkeypatch, team, name, extra):
-    """球隊頁與個人頁都要等於「維基列只到 2025」時的樣子（含期間有別人的林岳平、被併成一列的曾豪駒）。"""
+@pytest.mark.parametrize("missing", ["不缺", "缺 2025 季後賽", "缺一場 2025 例行賽", "缺 2025 整年"])
+def test_gaps_in_our_past_games_do_not_change_the_wiki_part(monkeypatch, missing):
+    """2025 以前一律照維基：站方歷年比賽少了什麼，都不得改到那一段的戰績、任期或季後賽次數。"""
     monkeypatch.setattr(hm, "load_terms", lambda: TERMS_2026)
-    db, clean = FakeDB(spilled(team, name, extra)), FakeDB(wiki_rows(team))
+    past = [x for x in real_games() if x[0] == 2025 and "ACN011" in x[4:6]]
+    regular = [x for x in past if x[1] == "A"]
+    gone = {"不缺": [], "缺 2025 季後賽": [x for x in past if x[1] != "A"], "缺一場 2025 例行賽": regular[:1],
+            "缺 2025 整年": past}[missing]
+    assert gone or missing == "不缺"
+    db = FakeDB(wiki_rows_ending_2026("ACN011", "平野惠一"), [x for x in real_games() if x not in gone])
 
-    assert hm.team_eras(db, team) == hm.team_eras(clean, team)
-    mine = hm.eras_for_name(db, name)
-    assert mine == hm.eras_for_name(clean, name)
-    assert [_span(r)[1:6] for r in mine] == EXPECTED[team, name]
+    for shown in (hm.team_eras(db, "ACN011"), hm.eras_for_name(db, "平野惠一")):
+        [row] = [r for r in shown if r["name"] == "平野惠一"]
+        assert (_span(row)[1:6], row["g"], row["postseason"]) == (EXPECTED["ACN011", "平野惠一"][0], 360, 3)
 
 
-@pytest.mark.parametrize("why", ["站方沒有那幾年的比賽", "站方缺 2025", "合計對不上", "同時有兩列分不開"])
-def test_unrecoverable_wiki_total_is_shown_as_unknown_never_as_a_number(monkeypatch, why):
-    """拆不出 2025 以前 ⇒ 那段的場數戰績是 None（頁面「—」），2026 自成一列；⛔ 不顯示原合計、不相加。"""
-    monkeypatch.setattr(hm, "load_terms", lambda: TERMS_2026)
-    rows, games = spilled("AAA011", "葉君璋", None), None
-    [ye] = [r for r in rows if r["name"] == "葉君璋"]
-    if why == "站方沒有那幾年的比賽":
-        games = [x for x in real_games() if x[0] == 2026]
-    elif why == "站方缺 2025":  # 維基只到 2025；少掉的 2025 不得被當成多出來的 2026
-        rows, games = spilled("AAA011", "葉君璋", (0, 0, 0)), [x for x in real_games() if x[0] != 2025]
-    elif why == "合計對不上":
-        ye.update(to_year=None, w=ye["w"] + 200)
-    else:
-        rows.append({**ye, "name": "另一位", "from_year": 2023, "w": 1, "l": 1, "ties": 0, "g": 2})
-    db = FakeDB(rows, games)
+def test_wiki_row_through_2025_without_a_record_is_still_recomputed(monkeypatch):
+    """``cpbl.managers`` 的戰績可以是 NULL：全年只有一位總教練的年份，球隊頁照舊以站方比賽重算。"""
+    monkeypatch.setattr(teams, "_franchise_year_record", lambda *_: {2025: {"w": 60, "l": 59, "t": 1}})
+    row = {"name": "甲", "from_year": 2025, "to_year": 2025, "g": None, "w": None, "l": None, "ties": None,
+           "win_pct": None}
 
-    for shown in (hm.team_eras(db, "AAA011"), hm.eras_for_name(db, "葉君璋")):
-        ye_rows = [r for r in shown if r["name"] == "葉君璋"]
-        assert [(*_span(r)[1:], r["g"], r["win_pct"]) for r in ye_rows] == [
-            (2019, 2025, None, None, None, False, None, None), (2026, 2026, 67, 53, 0, False, 120, 0.558)]
-        assert sum(r["championships"] for r in ye_rows) == 2
+    teams._recompute_solo_years(None, "AAA011", [row])
+
+    assert (row["g"], row["w"], row["l"], row["ties"], row["win_pct"], row["source"]) == (120, 60, 59, 1, 0.504, "db")
 
 
 def test_the_2025_record_does_not_stand_in_for_an_unplayed_2026(monkeypatch):
@@ -497,16 +483,7 @@ def test_the_2025_record_does_not_stand_in_for_an_unplayed_2026(monkeypatch):
         (2024, 2025, 140, 100, 0, False), (2026, 2026, 0, 0, 0, True)]
 
 
-def test_unknown_total_still_does_not_cover_the_manager_in_between(monkeypatch):
-    """合計不明時年份仍照得出來的部分收：曾豪駒不蓋過古久保健二 2024–2025。"""
-    monkeypatch.setattr(hm, "load_terms", lambda: TERMS_2026)
-    rows = spilled("AJL011", "曾豪駒", (200, 0, 0))
-
-    assert [_span(r)[1:6] for r in hm.eras_for_name(FakeDB(rows), "曾豪駒")] == [
-        (2020, 2023, None, None, None), (2026, 2026, 57, 61, 2)]
-
-
-# =========================================================================== 情境合跑（四項修正互不衝突）
+# =========================================================================== 情境合跑（各項修正互不衝突）
 
 # 味全一路到 2027 的時間線：葉君璋開季 → 9/1 代理 → 9/15 葉君璋回任、帶隊封王 → 10/27 換「新」。
 TIMELINE = (*TERMS_2026, hm.Term("AAA011", "代理", date(2026, 9, 1)), hm.Term("AAA011", "葉君璋", date(2026, 9, 15)),
@@ -518,7 +495,7 @@ def _timeline(monkeypatch, today: str, terms, *extra_games) -> list[tuple]:
     monkeypatch.setattr(hm, "taipei_today", lambda: date.fromisoformat(today))
     monkeypatch.setattr(season_close, "read_major", _real_closure)
     monkeypatch.setattr(hm, "load_terms", lambda: tuple(t for t in terms))
-    db = FakeDB(spilled("AAA011", "葉君璋", SCRAPED["2026 季中"]), [*real_games(), *extra_games])
+    db = FakeDB(wiki_rows_ending_2026("AAA011", "葉君璋"), [*real_games(), *extra_games])
     rows = [_span(r) for r in hm.team_eras(db, "AAA011") if r["to_year"] >= 2026]
     assert [r for r in map(_span, hm.eras_for_name(db, "葉君璋")) if r[2] >= 2026] == [
         r for r in rows if r[0] == "葉君璋"]

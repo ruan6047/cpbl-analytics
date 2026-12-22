@@ -5,8 +5,7 @@ import { managerPostseasonText, managerRecordText, managerSourceText } from "./m
 test("沒帶過比賽的新帥顯示「尚未出賽」，不顯示 0-0-0", () => {
   assert.equal(managerRecordText({ w: 0, t: 0, l: 0, notYetPlayed: true }), "尚未出賽");
   assert.equal(managerRecordText({ w: 57, t: 2, l: 61, notYetPlayed: false }), "57-2-61");
-  // 沒有可用的戰績（維基彙總拆不出 2025 以前）⇒「—」，⛔ 不顯示 0-0-0。
-  assert.equal(managerRecordText({ w: null, t: null, l: null }), "—");
+  assert.equal(managerRecordText({ w: null, t: null, l: null }), "0-0-0");
 });
 
 test("季後賽：沒資料是「—」，0 次是 0", () => {

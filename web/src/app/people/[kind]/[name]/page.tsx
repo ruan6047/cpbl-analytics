@@ -18,7 +18,7 @@ type CoachData = {
   name: string;
   roles: { year: number; team_code: string; team_name: string | null; pos: string; uniform_no: string | null }[];
   manager_eras: { team_code: string; team_name: string | null; era_name: string; from_year: number; to_year: number;
-    g: number | null; w: number | null; l: number | null; ties: number | null; win_pct: number | null; postseason: number | null; championships: number; not_yet_played?: boolean }[];
+    g: number; w: number; l: number; ties: number; win_pct: number | null; postseason: number | null; championships: number; not_yet_played?: boolean }[];
   history: { phase: string; league: string | null; team_raw: string; team_code: string | null; pos: string;
     from_year: number | null; to_year: number | null; needs_review: boolean }[];
   player_id: string | null;
@@ -94,7 +94,7 @@ function CoachView({ d }: { d: CoachData }) {
   const mcols: Column<CoachData["manager_eras"][number]>[] = [
     { header: "球隊", cell: (r) => <span className="flex items-center gap-1.5 font-sans"><TeamLogo code={r.team_code} name={r.team_name} size={16} />{r.team_name ?? r.team_code}</span>, nowrap: true },
     { header: "任期", cell: (r) => (r.from_year === r.to_year ? String(r.from_year) : `${r.from_year}–${r.to_year}`), nowrap: true },
-    { header: "場次", cell: (r) => String(r.g ?? "—"), align: "right" },
+    { header: "場次", cell: (r) => String(r.g), align: "right" },
     { header: "戰績", cell: (r) => managerRecordText({ w: r.w, t: r.ties, l: r.l, notYetPlayed: r.not_yet_played }), align: "right", nowrap: true },
     { header: "勝率", cell: (r) => (r.win_pct != null ? Number(r.win_pct).toFixed(3).replace(/^0/, "") : "—"), align: "right" },
     { header: "季後賽", cell: (r) => managerPostseasonText(r.postseason), align: "right" },
