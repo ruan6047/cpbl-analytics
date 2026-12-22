@@ -1,0 +1,313 @@
+"""Daily PostgreSQL-derived PA/labels and product scalar Stats on the shared VPS writer."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import httpx
+from psycopg.rows import dict_row
+
+from cpbl import season_close
+from cpbl.completion import completed_games_sql_with_evidence
+from cpbl.db import conn
+from cpbl.ingest import cpbl_advanced as advanced
+from cpbl.ingest import vps_derived as derived
+from cpbl.ingest.cpbl_pitch_tracking import is_frozen
+
+
+def _recent(year, kinds, day):
+    if not kinds:
+        return []
+    done = completed_games_sql_with_evidence("g")
+    with conn() as c:
+        c.execute("SET TRANSACTION READ ONLY")
+        rows = c.execute(
+            f"""SELECT g.year,g.kind_code,g.game_sno
+                 FROM cpbl.games g WHERE g.year=%s AND g.kind_code=ANY(%s)
+                     AND g.game_date BETWEEN %s AND %s AND {done}
+                 ORDER BY g.kind_code,g.game_sno""",
+            (year, kinds, day - timedelta(days=1), day),
+        ).fetchall()
+    return [key for key in rows if not is_frozen(*key)]
+
+
+def _changed_inputs(recent, ledger, *, label_enabled, pa_enabled, no_equipment):
+    from cpbl.models import pitch_type
+
+    result = {"labels": {}, "pa": {}}
+    pending = {}
+    with conn() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        cur = c.cursor(row_factory=dict_row)
+        # Preserved season-pooling semantics for model inputs. Only complete,
+        # changed games in the current batch are eligible for label writes.
+        games = {kind: pitch_type._complete_games(recent[0][0], kind, connection=c)
+                 for kind in ("A", "D")} if recent and label_enabled else {}
+        for key in recent:
+            name = f"{key[1]}-{key[2]}"
+            checks = []
+            if label_enabled and key[1] in games and key[2] in games[key[1]]:
+                checks.append(("labels", derived.label_basis))
+            elif label_enabled and key[1] in ("A", "D") and name not in no_equipment:
+                pending[name] = "tracking_coverage_pending"
+            if pa_enabled:
+                checks.append(("pa", lambda game_cursor, game: derived.pa_basis(
+                    game_cursor, game, no_equipment=name in no_equipment)))
+            for lane, check in checks:
+                try:
+                    sha = check(cur, key)
+                except ValueError as exc:
+                    pending[name] = str(exc)
+                    continue
+                if sha != ledger.get(lane, {}).get(name):
+                    result[lane][name] = sha
+    return result, pending
+
+
+def _players(kind, games, year):
+    if not games:
+        return []
+    with conn() as c:
+        c.execute("SET TRANSACTION READ ONLY")
+        return c.execute(
+            """SELECT hitter_acnt,'batting' FROM cpbl.batting_gamelog
+               WHERE year=%s AND kind_code=%s AND game_sno=ANY(%s)
+               UNION SELECT pitcher_acnt,'pitching' FROM cpbl.pitching_gamelog
+               WHERE year=%s AND kind_code=%s AND game_sno=ANY(%s)""",
+            (year, kind, games, year, kind, games),
+        ).fetchall()
+
+
+def _promoted_pointer(c, year, kind, role):
+    return c.execute(
+        """SELECT s.current_run_id FROM cpbl.advanced_snapshot_state s
+               JOIN cpbl.advanced_ingest_runs r ON r.id=s.current_run_id
+            WHERE (s.year,s.kind_code,s.dataset,s.role)=(%s,%s,'player_stats',%s)
+              AND (r.year,r.kind_code,r.dataset,r.role)=(s.year,s.kind_code,s.dataset,s.role)
+              AND r.status='promoted' AND r.snapshot_scope='full'
+            FOR SHARE OF s,r""", (year, kind, role),
+    ).fetchone()
+
+
+def _merge_existing(c, year, kind, role, player, run_id, observed):
+    cols = ",".join(name for name, _ in advanced._LEGACY)
+    row = c.execute(f"""SELECT metrics,{cols} FROM cpbl.advanced_stats
+                         WHERE (year,kind_code,role,acnt,source_run_id)=(%s,%s,%s,%s,%s) FOR UPDATE""",
+                    (year, kind, role, player, run_id)).fetchone()
+    prior = dict(row[0] or {}) if row else {}
+    if row:
+        for (_, metric), value in zip(advanced._LEGACY, row[1:], strict=True):
+            if value is not None:
+                prior.setdefault(metric, float(value) if not isinstance(value, int) else value)
+    return {**prior, **observed}
+
+
+def _advanced(run, year, recent, done, expiry):
+    output = {}
+    day = run.now.date()
+    with httpx.Client(timeout=20.0, follow_redirects=False,
+                      headers={"User-Agent": advanced.UA,"Accept":"application/json",
+                               "Referer": f"{advanced.BASE}/rankings"}) as client:
+        for kind in ("A", "D"):
+            games = [key[2] for key in recent if key[1] == kind]
+            players = _players(kind, games, year)
+            for role, query_role in (("batting","batter"),("pitching","pitcher")):
+                tag = f"{kind}-{role}"
+                if done.get(tag) == day.isoformat():
+                    continue
+                want = {acnt for acnt, where in players if acnt and where == role}
+                if not want:
+                    continue
+                # Require an existing live pointer before issuing the Stats requests.
+                with conn() as c:
+                    original = _promoted_pointer(c, year, kind, role)
+                    if original is None:
+                        output[tag] = {"state":"pending_pointer"}
+                        continue
+                derived._still_current(expiry)
+                try:
+                    report = advanced._merge_scalar(client,query_role,kind,year)
+                except (httpx.HTTPError,ValueError,TypeError,KeyError):
+                    output[tag] = {"state":"pending_source"}
+                    continue
+                observed = {p:m for p,m in report.data.items() if p in want and m}
+                if not observed or report.report.duplicate_key_rows:
+                    output[tag] = {"state":"pending_scope"}
+                    continue
+                with conn() as c:
+                    derived._transaction(c)
+                    pointer = _promoted_pointer(c,year,kind,role)
+                    if pointer != original:
+                        output[tag] = {"state":"pending_pointer"}
+                        continue
+                    stamp = advanced._now()
+                    rows = [advanced._record(_merge_existing(c,year,kind,role,player,pointer[0],metrics),
+                                              year,player,role,kind) + (pointer[0],stamp,stamp)
+                            for player,metrics in sorted(observed.items())]
+                    c.cursor().executemany(advanced._stat_upsert_sql(), rows)
+                    derived._still_current(expiry)
+                    derived._finish(run,c)
+                    output[tag] = {"state":"verified","rows":len(rows)}
+                    run.detail["advanced_results"] = output
+    return output
+
+
+def execute(run, policy, ledger, save, *, weekly_games=None):
+    year = policy["year"]
+    closures = season_close.league_closure(now=run.now,env={})
+    closed = season_close.closed_leagues(closures)
+    kinds = list(season_close.kinds_of({"major","farm"} - closed))
+    recent = _recent(year,kinds,run.now.date())
+    last_observations = weekly_games or {}
+    known = set(recent)
+    for name in sorted(set(ledger.get("pending",{})) | set(last_observations)
+                       | set(ledger.get("www_pending",[])) | set(ledger.get("career_pending",[]))
+                       | {name for name,item in ledger.get("canonical",{}).items() if item.get("state")=="pending"}):
+        if not derived.KEY.fullmatch(name):
+            continue
+        key = derived._key(year,name)
+        if key[1] in kinds and not is_frozen(*key):
+            known.add(key)
+    # Recent first, then rotate late games so a persistent pending game cannot consume the queue.
+    old = sorted(known - set(recent))
+    after = tuple(ledger.get("late_cursor", ()))
+    old = [key for key in old if key > after] + [key for key in old if key <= after]
+    head = recent[:derived.MAX_GAMES]
+    late = old[:derived.MAX_GAMES - len(head)]
+    work = head + late
+    if late:
+        ledger["late_cursor"] = list(late[-1])
+    if not work:
+        run.detail.update(skipped=True, reason="no_recent_eligible_games")
+        return 0
+    missing_canonical=0
+    if "canonical" in policy["daily"]:
+        from cpbl.ingest import vps_stats_canonical
+
+        if policy["allow_stats"]:
+            previous=ledger.setdefault("canonical",{})
+            updates=vps_stats_canonical.execute(run,policy,work,previous)
+            previous.update(updates)
+            for name,item in previous.items():
+                observed=item.get("tracking")
+                if observed and observed.get("state") in ("verified","reused"):
+                    last_observations[name]=observed
+            missing_canonical=sum(item["state"]=="pending" or item.get("tracking",{}).get("state")=="pending"
+                                  for item in updates.values())
+            save(ledger)
+        else:
+            run.detail["canonical_state"]="held_no_stats_authority"
+            missing_canonical=1
+    no_equipment = {name for name, value in last_observations.items()
+        if value.get("tracking_equipment") == "unsupported" and value.get("raw_sha256")
+        and value.get("game") == list(derived._key(year,name))}
+    expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
+    www_pending=False
+    if "www" in policy["daily"]:
+        from cpbl.ingest import vps_pi_pipeline, vps_www_residual
+
+        tickets=vps_www_residual.plan_missing(run,work)
+        outstanding=set(ledger.get("www_pending",[]))
+        work_names={f"{g[1]}-{g[2]}" for g in work}
+        if len(tickets)<4:
+            outstanding-=work_names
+        outstanding.update(f"{t['game'][1]}-{t['game'][2]}" for t in tickets)
+        ledger["www_pending"]=sorted(outstanding)
+        if tickets and not policy.get("allow_www",False):
+            www_pending=True
+            run.detail["www_state"]="held_no_pi_source_authority"
+        elif tickets:
+            prior=ledger.setdefault("www_box",{})
+            todo=[t for t in tickets if prior.get(f"{t['game'][1]}-{t['game'][2]}")!=t["reference_sha256"]]
+            result=vps_pi_pipeline.hold_on_broker_error(run,"www",lambda:vps_pi_pipeline.run_box(run,todo[:2],expiry))
+            www_pending=result is None or any(row["rc"]!=0 for row in result)
+            if result:
+                run.detail["www_results"]=result
+                # Only the successful, independently verified canonical commit advances this memory.
+                for row in result:
+                    if row["rc"]==0:
+                        name=f"{row['game'][1]}-{row['game'][2]}"
+                        prior[name]=row["reference"]
+                        outstanding.discard(name)
+                ledger["www_pending"]=sorted(outstanding)
+                save(ledger)
+    chosen,pending = _changed_inputs(work,ledger,label_enabled="labels" in policy["daily"],
+                                     pa_enabled="pa" in policy["daily"],no_equipment=no_equipment)
+    run.detail["coverage_pending"] = pending
+    unresolved = dict(ledger.get("pending",{}))
+    for key in work:
+        unresolved.pop(f"{key[1]}-{key[2]}", None)
+    unresolved.update(pending)
+    ledger["pending"] = unresolved
+    for name in chosen:
+        # Every run remains within the reviewed writer's per-invocation game cap.
+        chosen[name] = dict(list(chosen[name].items())[:derived.MAX_GAMES])
+    code = 0
+    for lane, action in (
+        ("pa", lambda: derived._pa(run, year, chosen["pa"], expiry=expiry, no_equipment=no_equipment)),
+        ("labels", lambda: derived._labels(run, year, chosen["labels"], policy["models"], expiry=expiry)),
+    ):
+        if not chosen[lane]:
+            continue
+        try:
+            if action() == 69:
+                code = 69
+        except ValueError as error:
+            if run.retain_lock:
+                raise
+            run.detail.setdefault("held_lanes", {})[lane] = str(error)
+            code = 69
+        if not run.retain_lock:
+            if lane == "labels":
+                for key, sha in chosen[lane].items():
+                    if key[0] in run.detail.get("label_results", {}):
+                        ledger.setdefault(lane, {})[key] = sha
+            else:
+                for key, item in run.detail.get("pa_results", {}).items():
+                    if item["build_state"] == "published":
+                        ledger.setdefault(lane, {})[key] = chosen[lane][key]
+            save(ledger)
+    if "matchups" in policy["daily"]:
+        from cpbl.ingest import vps_pi_pipeline
+
+        if policy.get("allow_www",False):
+            verified=ledger.setdefault("career",{})
+            outstanding=set(ledger.get("career_pending",[]))
+            result=vps_pi_pipeline.hold_on_broker_error(run,"matchups",
+                                lambda:vps_pi_pipeline.run_career(run,work,expiry,verified,pending=outstanding))
+            ledger["career_pending"]=sorted(outstanding)
+            if result is None or any(item["held"] or item["unobserved_pairs"] for item in result.values()):
+                code=69
+        else:
+            run.detail["career_state"]="held_no_pi_source_authority"
+            code=69
+    if "advanced" in policy["daily"] and not policy["allow_stats"]:
+        run.detail["advanced_state"] = "held_no_stats_authority"
+        code=69
+    elif "advanced" in policy["daily"]:
+        result = _advanced(run,year,recent,ledger.get("advanced",{}),expiry)
+        for key,item in result.items():
+            if item["state"] == "verified":
+                ledger.setdefault("advanced",{})[key] = run.now.date().isoformat()
+        save(ledger)
+        if any(item["state"].startswith("pending") for item in result.values()):
+            code = 69
+    if "splits" in policy["daily"]:
+        from cpbl.ingest import vps_season_splits
+
+        try:
+            split=vps_season_splits.execute(run,year,tuple(k for k in ("A","D") if any(g[1]==k for g in work)),
+                                             policy["career_base_sha256"],ledger.get("splits",{}),expiry)
+            for kind,item in split.items():
+                if item["state"]=="verified":
+                    ledger.setdefault("splits",{})[kind]=item["basis"]
+            if any(item["state"]=="pending" for item in split.values()):
+                code=69
+                run.detail["splits_results"]=split
+        except ValueError as error:
+            if run.retain_lock:
+                raise
+            run.detail.setdefault("held_lanes",{})["splits"]=str(error)
+            code=69
+    save(ledger)
+    return code or (69 if pending or missing_canonical or www_pending else 0)

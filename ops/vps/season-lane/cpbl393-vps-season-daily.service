@@ -1,0 +1,14 @@
+[Unit]
+Description=CPBL VPS approved daily PostgreSQL derived and Stats scalar lane
+After=docker.service
+ConditionPathExists=/var/lib/cpbl393-scoped-publish/enabled/daily-pitches-vps-2026-writer-go
+ConditionPathExists=/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/daily-approved.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/lib/cpbl393-scoped-publish
+ExecStart=/usr/bin/python3 -I -B /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/run.py daily
+TimeoutStartSec=720
+TimeoutStopSec=60
+PrivateTmp=yes
+UMask=0077

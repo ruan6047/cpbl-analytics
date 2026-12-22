@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -28,6 +30,24 @@ from cpbl.db import conn
 from cpbl.imports import classify
 from cpbl.ingest.splits_pa_merge import merge_plan
 from cpbl.models.pitcher_decisions import official_closer_sql
+
+_CURRENT_CONNECTION: ContextVar = ContextVar("splits_connection", default=None)
+
+
+def _connection():
+    current = _CURRENT_CONNECTION.get()
+    return conn() if current is None else nullcontext(current)
+
+
+@contextmanager
+def scoped_transaction(connection):
+    """Run the original readers/builders on one caller-owned, repeatable connection."""
+    token = _CURRENT_CONNECTION.set(connection)
+    try:
+        yield
+    finally:
+        _CURRENT_CONNECTION.reset(token)
+
 
 _RBI = re.compile(r"(\d+)分打點")
 
@@ -183,7 +203,7 @@ def calc_batting_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tabl
     # game_date=續賽日）——官方分項排除至續完日（harness 實證），故一併排除
     splits: Table = {}
     vs_team: Table = {}
-    with conn() as c:
+    with _connection() as c:
         rows = c.execute(sql, (year, kind)).fetchall()
     for (acnt, vh, gd, venue, home_nm, away_nm, pa, ab, h, rbi, runs, b1, b2, b3, hr,
          tb, gidp, sh, sf, bb, ibb, hbp, so, sb, cs) in rows:
@@ -232,7 +252,7 @@ def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tab
     """
     splits: Table = {}
     vs_team: Table = {}
-    with conn() as c:
+    with _connection() as c:
         rows = c.execute(sql, (year, kind)).fetchall()
     for (acnt, vh, gd, venue, home_nm, away_nm, closer, role, result, cg, sho, rp,
          ip3, pa, pc, stk, bl, h, hr, sh, sf, bb, ibb, hbp, so, wp, bk, r, er) in rows:
@@ -269,7 +289,7 @@ def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tab
 # ── T2 打席級（livelog PA island）────────────────────────────────────────────
 
 def _load_bio() -> dict[str, tuple[str, str, str]]:
-    with conn() as c:
+    with _connection() as c:
         rows = c.execute("SELECT id, bats, throws, country FROM cpbl.players").fetchall()
     return {r[0]: (r[1] or "", r[2] or "", r[3] or "") for r in rows}
 
@@ -294,7 +314,7 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
           打者家族 1/8/9 的 go/fo 補充值, diagnostics)。
     """
     bio = _load_bio()
-    with conn() as c:
+    with _connection() as c:
         roles = {(sno, a): r for sno, a, r in c.execute(
             "SELECT game_sno, pitcher_acnt, role_type FROM cpbl.pitching_gamelog "
             "WHERE year = %s AND kind_code = %s", (year, kind)).fetchall()}
@@ -583,7 +603,7 @@ def _blown_saves(year: int, kind: str) -> Counter:
     """
     from cpbl.models.pitcher_decisions import blown_for_game
     out: Counter = Counter()
-    with conn() as c:
+    with _connection() as c:
         cur = c.cursor()
         cur.execute(
             "SELECT ll.game_sno, ll.main_event_no, ll.visiting_home_type, ll.pitcher_acnt, "
@@ -632,7 +652,7 @@ def _blown_saves(year: int, kind: str) -> Counter:
 
 def _team_maps(year: int, kind: str) -> tuple[dict, dict, dict]:
     """(隊名→隊碼, 打者acnt→自隊碼, 投手acnt→自隊碼)。自隊取最近一場所屬側。"""
-    with conn() as c:
+    with _connection() as c:
         name2code = {}
         for hn, hc, an, ac in c.execute(
                 "SELECT home_team_name, home_team_code, away_team_name, away_team_code "
@@ -728,7 +748,7 @@ def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
                              c["home_runs"], c["bb"], c["ibb"], c["hbp"], c["so"],
                              c["wild_pitch"], c["balk"], c["runs"], c["earned_runs"]))
 
-        with conn() as cx:  # 每 kind 單一交易：四表原子換版
+        with _connection() as cx:  # 每 kind 單一交易：四表原子換版
             for tbl, cols, rows in (
                 ("batting_splits",
                  "year, kind_code, acnt, item_group_code, item_index, item_name, item_note, "
@@ -817,7 +837,7 @@ def anchor_career(season: int, csv_dir: str) -> dict:
         pitching = side == "pit"
         season_off = _csv_season_official(
             f"{csv_dir}/backup_{table}.csv", season, cols, pitching)
-        with conn() as c:
+        with _connection() as c:
             sel = ", ".join(k for k in cols if k != "inning_pitched_div3")
             ip = (", inning_pitched_cnt*3 + inning_pitched_div3" if pitching else "")
             rows = c.execute(
@@ -837,7 +857,7 @@ def anchor_career(season: int, csv_dir: str) -> dict:
             if any(v < 0 for v in vals.values()):
                 neg += 1
             base_rows.append((*key, note, *[vals[k] for k in cols]))
-        with conn() as c:
+        with _connection() as c:
             c.execute(f"DELETE FROM cpbl.{note_key}")  # noqa: S608 — 常數表名
             ph = ", ".join(["%s"] * (6 + len(cols)))
             with c.cursor() as cur:
@@ -850,7 +870,7 @@ def anchor_career(season: int, csv_dir: str) -> dict:
     return summary
 
 
-def build_career(season: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
+def build_career(season: int, kinds: tuple[str, ...] = ("A", "D"), *, scoped: bool = False) -> dict:
     """生涯(9999) = base + 本季重算（讀主表 year=season 的已重算列）。
 
     寫回 9999 全部 kind：A/D 為 base+本季；C/E 本季無場即 base 原值（凍結，
@@ -864,10 +884,12 @@ def build_career(season: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
         pitching = side == "pit"
         career: dict[BaseKey, Counter] = {}
         notes: dict[BaseKey, str | None] = {}
-        with conn() as c:
+        where = " WHERE kind_code=ANY(%s)" if scoped else ""
+        base_params = (list(kinds),) if scoped else ()
+        with _connection() as c:
             for r in c.execute(
                     f"SELECT kind_code, acnt, item_group_code, item_index, item_name, "  # noqa: S608
-                    f"item_note, {', '.join(cols)} FROM cpbl.{base_table}").fetchall():
+                    f"item_note, {', '.join(cols)} FROM cpbl.{base_table}" + where, base_params).fetchall():
                 key: BaseKey = (r[0], r[1], r[2], r[3], r[4])
                 notes[key] = r[5]
                 career[key] = Counter(dict(zip(cols, [v or 0 for v in r[6:]], strict=True)))
@@ -914,8 +936,9 @@ def build_career(season: int, kinds: tuple[str, ...] = ("A", "D")) -> dict:
                     "inning_pitched_cnt, inning_pitched_div3, plate_appearances, pitch_cnt, "
                     "strikes, balls, hits, home_runs, sac_hit, sac_fly, bb, ibb, hbp, so, "
                     "wild_pitch, balk, runs, earned_runs")
-        with conn() as cx:
-            cx.execute(f"DELETE FROM cpbl.{table} WHERE year = 9999")  # noqa: S608
+        with _connection() as cx:
+            where_career = " AND kind_code=ANY(%s)" if scoped else ""
+            cx.execute(f"DELETE FROM cpbl.{table} WHERE year = 9999" + where_career, base_params)  # noqa: S608
             n_ph = 7 + len(ins_cols.split(", "))
             ph = ", ".join(["%s"] * n_ph) + ", now()"
             with cx.cursor() as cur:

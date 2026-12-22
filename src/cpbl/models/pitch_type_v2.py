@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -96,19 +97,21 @@ def _load_mlb() -> tuple[np.ndarray, np.ndarray, tuple[float, float], int]:
     return x_mat, y_vec, anchor, len(by_p)
 
 
-def _load_centroids(year: int, kind_code: str) -> list[dict]:
+def _load_centroids(year: int, kind_code: str, *, connection=None, complete_games: set[int] | None = None) -> list[dict]:
     """CPBL 叢集質心：(pitcher, v1 pred) 群組的特徵平均＋樣本數＋左右手。"""
-    with conn() as c:
+    scope = "AND game_sno=ANY(%s)" if complete_games is not None else ""
+    params = (year, kind_code) if complete_games is None else (year, kind_code, sorted(complete_games))
+    with (conn() if connection is None else nullcontext(connection)) as c:
         rows = c.execute(
-            """
+            f"""
             SELECT pitcher_acnt, pitch_type_pred, count(*) n,
                    avg(rel_speed) speed, avg(ivb_cm) ivb, avg(hb_cm) hb, avg(rel_side) side
             FROM cpbl.pitch_tracking
             WHERE year=%s AND kind_code=%s AND pitch_type_pred IS NOT NULL
-              AND rel_speed IS NOT NULL AND ivb_cm IS NOT NULL AND hb_cm IS NOT NULL
+              AND rel_speed IS NOT NULL AND ivb_cm IS NOT NULL AND hb_cm IS NOT NULL {scope}
             GROUP BY pitcher_acnt, pitch_type_pred
             """,
-            (year, kind_code),
+            params,
         ).fetchall()
     out = []
     for acnt, pred, n, speed, ivb, hb, side in rows:
@@ -129,9 +132,9 @@ def _name(clf, feat: np.ndarray) -> str:
     return _HYBRID.get(frozenset({c1, c2})) or f"{_ZH[c1]}/{_ZH[c2]}"
 
 
-def _binary_precision(year: int, kind_code: str, col: str, fastball_names: tuple[str, ...]) -> tuple[float, int]:
+def _binary_precision(year: int, kind_code: str, col: str, fastball_names: tuple[str, ...], *, connection=None) -> tuple[float, int]:
     """速球類預測 vs tagged fastball 的精確率（沿 v1 驗收口徑）。複合名以 top1（'/' 前段）計。"""
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         rows = c.execute(
             f"""
             SELECT split_part({col}, '/', 1) p, tagged_pitch_type, count(*)
@@ -150,7 +153,7 @@ def _binary_precision(year: int, kind_code: str, col: str, fastball_names: tuple
     return (hit / tot if tot else 0.0), tot
 
 
-def classify_v2(year: int, kind_code: str = "A") -> dict:
+def classify_v2(year: int, kind_code: str = "A", *, connection=None, only_games: frozenset[int] | None = None) -> dict:
     x_mlb, y_mlb, mlb_anchor, n_mlb_p = _load_mlb()
     # 標準化再 QDA：reg_param 在未標準化特徵上會以絕對量級注入變異，
     # 淹掉 ratio 軸（σ~0.03）→ 速度訊號全毀（羅戈 133km/h 群被判四縫，實測）。
@@ -160,7 +163,13 @@ def classify_v2(year: int, kind_code: str = "A") -> dict:
             reg_param=0.05, priors=np.full(len(set(y_mlb)), 1 / len(set(y_mlb)))),
     ).fit(x_mlb, y_mlb)
 
-    cents = _load_centroids(year, kind_code)
+    db = {"connection": connection} if connection is not None else {}
+    centroid_scope = {}
+    if only_games is not None:
+        from cpbl.models.pitch_type import _complete_games
+
+        centroid_scope = {"complete_games": _complete_games(year, kind_code, **db)}
+    cents = _load_centroids(year, kind_code, **db, **centroid_scope)
     # CPBL 聯盟四縫錨＝v1「速球」群質心的加權平均（glove frame）
     by_p: dict[str, list[dict]] = {}
     for g in cents:
@@ -190,17 +199,20 @@ def classify_v2(year: int, kind_code: str = "A") -> dict:
                              g["hb"] * rh * sc_hb])
             updates.append((acnt, g["pred"], _name(clf, feat)))
 
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         cur = c.cursor()
-        cur.execute("UPDATE cpbl.pitch_tracking SET pitch_type_pred_v2=NULL "
-                    "WHERE year=%s AND kind_code=%s AND pitch_type_pred_v2 IS NOT NULL",
-                    (year, kind_code))
+        if only_games is None:
+            cur.execute("UPDATE cpbl.pitch_tracking SET pitch_type_pred_v2=NULL "
+                        "WHERE year=%s AND kind_code=%s AND pitch_type_pred_v2 IS NOT NULL",
+                        (year, kind_code))
+        scope = " AND game_sno=ANY(%s)" if only_games is not None else ""
+        scope_params = (sorted(only_games),) if only_games is not None else ()
         written = 0
         for acnt, old, new in updates:
             cur.execute(
                 "UPDATE cpbl.pitch_tracking SET pitch_type_pred_v2=%s "
-                "WHERE year=%s AND kind_code=%s AND pitcher_acnt=%s AND pitch_type_pred=%s",
-                (new, year, kind_code, acnt, old),
+                "WHERE year=%s AND kind_code=%s AND pitcher_acnt=%s AND pitch_type_pred=%s" + scope,
+                (new, year, kind_code, acnt, old, *scope_params),
             )
             written += cur.rowcount
 
@@ -208,15 +220,15 @@ def classify_v2(year: int, kind_code: str = "A") -> dict:
     # 嚴格（四縫∪伸卡）：91.7%＜v1，但缺口集中「伸卡」群（ratio≈0.998＝投手最快球，
     # 且大宗為黃子鵬/王凱程等下勾伸卡名家）→ 是官方弱標籤把下勾伸卡標 breakingball、
     # v1 標「變化球」；v2 更接近真值。四縫口徑（對應 v1 速球語意）則勝 v1。
-    p1, n1 = _binary_precision(year, kind_code, "pitch_type_pred", ("速球",))
-    p2, n2 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫", "伸卡"))
-    p3, n3 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫",))
+    p1, n1 = _binary_precision(year, kind_code, "pitch_type_pred", ("速球",), **db)
+    p2, n2 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫", "伸卡"), **db)
+    p3, n3 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫",), **db)
     metrics = {"v1_fastball_precision": round(p1, 4), "v1_n": n1,
                "v2_fastball_precision": round(p2, 4), "v2_n": n2,
                "v2_ff_only_precision": round(p3, 4), "v2_ff_n": n3,
                "groups_labeled": len(updates), "written": written,
                "mlb_pitchers": n_mlb_p, "mlb_rows": len(y_mlb)}
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         c.execute(
             "INSERT INTO cpbl.model_versions (id, task, algo, params, cv_metrics) VALUES (%s,%s,%s,%s,%s) "
             "ON CONFLICT (id) DO UPDATE SET params=EXCLUDED.params, "
@@ -227,14 +239,15 @@ def classify_v2(year: int, kind_code: str = "A") -> dict:
                          "anchor_cpbl": [round(v, 1) for v in cpbl_anchor],
                          "scale": [round(sc_ivb, 3), round(sc_hb, 3)], "align": "multiplicative", "priors": "uniform",
                          "reg_param": 0.1, "p1_min": _P1_MIN, "p1_dom": _P1_DOM,
-                         "min_group_n": MIN_GROUP_N}),
+                         "min_group_n": MIN_GROUP_N,
+                         **({"updated_games": sorted(only_games)} if only_games is not None else {})}),
              json.dumps(metrics)),
         )
     log.info("classify_v2 %d/%s → %s", year, kind_code, metrics)
     return metrics
 
 
-def recluster_v2(year: int, kind_code: str = "A") -> dict:
+def recluster_v2(year: int, kind_code: str = "A", *, connection=None, only_games: frozenset[int] | None = None) -> dict:
     """Phase2.5：逐投手重分群（k=6）→ QDA 質心命名 → 逐球寫 pitch_type_pred_v2。
 
     v1 釘死 k=4 因規則命名「多分即錯」；v2 用 QDA 命名質心，**多分安全**——同名
@@ -259,7 +272,13 @@ def recluster_v2(year: int, kind_code: str = "A") -> dict:
     ).fit(x_mlb, y_mlb)
 
     # 聯盟 FF 錨（同 classify_v2：v1 速球群加權平均，glove frame）
-    cents = _load_centroids(year, kind_code)
+    db = {"connection": connection} if connection is not None else {}
+    centroid_scope = {}
+    if only_games is not None:
+        from cpbl.models.pitch_type import _complete_games
+
+        centroid_scope = {"complete_games": _complete_games(year, kind_code, **db)}
+    cents = _load_centroids(year, kind_code, **db, **centroid_scope)
     by_p: dict[str, list[dict]] = {}
     for g in cents:
         by_p.setdefault(g["acnt"], []).append(g)
@@ -273,8 +292,8 @@ def recluster_v2(year: int, kind_code: str = "A") -> dict:
 
     feats = ("rel_speed", "ivb_cm", "hb_cm", "spin_rate")   # 群內含 spin（同系統無跨域偏差）
     pool = _pool_for(kind_code)
-    complete = {k: _complete_games(year, k) for k in pool}
-    loaded = {k: _load(year, k) for k in pool}
+    complete = {k: _complete_games(year, k, **db) for k in pool}
+    loaded = {k: _load(year, k, **db) for k in pool}
     preds: list[tuple[int, str, int, str]] = []
     n_re = 0
     for acnt in loaded[kind_code]:
@@ -306,11 +325,11 @@ def recluster_v2(year: int, kind_code: str = "A") -> dict:
         name = {c: _name(clf, np.array([m[0] / top, m[1] * sc_ivb, m[2] * rh * sc_hb]))
                 for c, m in cent.items()}
         for r, c in zip(crows, lab, strict=True):
-            if r["kind_code"] == kind_code:   # 合算分群、只寫本次 kind
+            if r["kind_code"] == kind_code and (only_games is None or r["game_sno"] in only_games):
                 preds.append((r["game_sno"], acnt, r["pitch_cnt"], name[c]))
 
     # 寫回（沿 v1 _write 的 temp-table 模式；只清重分群投手涵蓋的球）
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         cur = c.cursor()
         cur.execute("CREATE TEMP TABLE _pp2 (game_sno int, pitcher_acnt text, pitch_cnt int, "
                     "pred text) ON COMMIT DROP")
@@ -324,8 +343,8 @@ def recluster_v2(year: int, kind_code: str = "A") -> dict:
             (year, kind_code),
         )
         written = cur.rowcount
-    p2, n2 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫", "伸卡"))
-    p3, n3 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫",))
+    p2, n2 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫", "伸卡"), **db)
+    p3, n3 = _binary_precision(year, kind_code, "pitch_type_pred_v2", ("四縫",), **db)
     m = {"reclustered_pitchers": n_re, "pitches": len(preds), "written": written,
          "v2_fastball_precision": round(p2, 4), "v2_n": n2,
          "v2_ff_only_precision": round(p3, 4), "v2_ff_n": n3}

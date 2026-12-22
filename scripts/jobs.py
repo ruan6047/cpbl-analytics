@@ -28,12 +28,17 @@ import refresh_status  # noqa: E402
 import schedule_watch  # noqa: E402
 
 TAIPEI = ZoneInfo("Asia/Taipei")
+VPS_DERIVED = "vps-derived-verified"
+VPS_WEEKLY_PITCHES = "vps-weekly-pitches"
+VPS_SEASON_DAILY = "vps-season-daily"
+VPS_SEASON_WEEKLY = "vps-season-weekly"
+VPS_SEASON_BOX = "vps-season-box"
 WORKERS = ("scrape-daily", "postseason-evening", "weekly-box-revisions", "weekly-game-pitches")
 SCOPED_PUBLISHERS = (
     "weekly-pitches-only", "weekly-box-only", "daily-sabr-only", "daily-pitch-labels-only",
     "daily-current-only", "non-a-results-only", "daily-advanced-only", "daily-pa-only",
 )
-WRITERS = (*WORKERS, "features-only", "team-comparison-only", "evening-boxpa-only", "evening-inbox-dispatch", *SCOPED_PUBLISHERS)
+WRITERS = (*WORKERS, VPS_DERIVED, VPS_WEEKLY_PITCHES, VPS_SEASON_DAILY, VPS_SEASON_WEEKLY, VPS_SEASON_BOX, "features-only", "team-comparison-only", "evening-boxpa-only", "evening-inbox-dispatch", *SCOPED_PUBLISHERS)
 JOBS = (*WRITERS, "schedule-watchdog", "alert-watch")
 DATABASE_ENV = ("DATABASE_URL", "CPBL393_DATABASE_URL", "CPBL_FEATURE_PI_DATABASE_URL", "PGHOST",
                 "PGHOSTADDR", "PGPORT", "PGUSER", "PGDATABASE", "PGPASSWORD", "PGPASSFILE",
@@ -814,6 +819,17 @@ def _parser():
         weekly.add_argument("--pi-handoff", type=float, metavar="SEND_TIMEOUT")
         if name == "weekly-box-revisions":
             weekly.add_argument("--days-back", type=int, default=30)
+    for name in (VPS_DERIVED, VPS_WEEKLY_PITCHES):
+        lane = sub.add_parser(name, allow_abbrev=False)
+        lane.add_argument("--scope", type=Path, required=True)
+        lane.add_argument("--scope-sha256", required=True)
+    for name in (VPS_SEASON_DAILY, VPS_SEASON_WEEKLY):
+        season = sub.add_parser(name, allow_abbrev=False)
+        season.add_argument("--policy", type=Path, required=True)
+        season.add_argument("--policy-sha256", required=True)
+    box_queue = sub.add_parser(VPS_SEASON_BOX, allow_abbrev=False)
+    box_queue.add_argument("--queue", type=Path, required=True)
+    box_queue.add_argument("--year",type=int,required=True)
     watchdog = sub.add_parser("schedule-watchdog", allow_abbrev=False)
     watchdog.add_argument("--feature-receipts", action="store_true")
     watchdog.add_argument("--handoff-receipts", action="store_true")
@@ -859,6 +875,46 @@ def main(argv=None):
                 return _evening_inbox_dispatch(run, args)
             if args.job in SCOPED_PUBLISHERS:
                 return _scoped_publish(run, args)
+
+            if args.job in (VPS_DERIVED, VPS_WEEKLY_PITCHES, VPS_SEASON_DAILY, VPS_SEASON_WEEKLY, VPS_SEASON_BOX):
+                from psycopg import Error as DatabaseError
+
+                from cpbl.ingest import vps_derived, vps_season_pipeline, vps_weekly_pitches
+
+                scope = getattr(args, "scope", None)
+                queue = getattr(args,"queue",None)
+                fingerprint = args.scope_sha256 if scope else getattr(args,"policy_sha256",None)
+                result = {"job": run.job, "scope_sha256": fingerprint}
+                try:
+                    if queue:
+                        from cpbl.ingest import vps_www_residual
+
+                        with run.locked():
+                            code = vps_www_residual.execute_queue(run,queue,args.year)
+                    elif scope:
+                        module = vps_derived if args.job == VPS_DERIVED else vps_weekly_pitches
+                        approved = module.read_scope(scope, fingerprint, run.now)
+                        with run.locked():
+                            code = module.execute(run, approved)
+                    else:
+                        approved = vps_season_pipeline.read_policy(args.policy, fingerprint, run.now)
+                        with run.locked():
+                            execute = (vps_season_pipeline.execute_weekly if args.job == VPS_SEASON_WEEKLY
+                                       else vps_season_pipeline.execute_daily)
+                            code = execute(run, approved)
+                except FileExistsError:
+                    code = 75
+                    result["error"] = "writer_busy"
+                except (OSError, ValueError, RuntimeError, DatabaseError) as exc:
+                    code = 79 if run.retain_lock else 78
+                    result["error"] = (str(exc) if type(exc) is ValueError and str(exc).startswith(("derived_", "vps_pitch_", "vps_weekly_", "season_pipeline_", "www_receiver_"))
+                                       else type(exc).__name__)
+                finally:
+                    _close_pool(run)
+                if run.detail.get("close_failed") and code == 0:
+                    code = 1
+                print(json.dumps({**result, **run.detail, "exit_code": code}, sort_keys=True))
+                return code
 
             from cpbl.ingest._job_source import job_source
 

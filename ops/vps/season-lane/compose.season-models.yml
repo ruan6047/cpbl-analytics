@@ -1,0 +1,8 @@
+services:
+  publish:
+    volumes:
+      - type: bind
+        source: /var/lib/cpbl393-scoped-publish/weekly-pitches-vps/model-data
+        target: /app/data/mlb
+        read_only: true
+        bind: {create_host_path: false}
