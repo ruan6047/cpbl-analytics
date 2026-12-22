@@ -1,4 +1,6 @@
 """Admit certified final Stats game data into the existing canonical Box tables."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import json
 import re
@@ -53,12 +55,12 @@ def _identity(payload, game, target):
           and payload.get("KindCode")==kind and type(payload.get("GameSno")) is int and payload["GameSno"]==sno
           and payload.get("GameStatus")=="FINISHED","stats_canonical_official_final")
     recorded=target["game_date"].isoformat()
-    _need(isinstance(payload.get("PreExeDate"),str) and payload["PreExeDate"][:10]==recorded,
+    _need(isinstance(payload.get("PreExeDate"),str) and payload["PreExeDate"][:10]==recorded,  # pyright: ignore[reportIndexIssue]
           "stats_canonical_date_mismatch")
     for name,code,score in (("Visiting","away_team_code","away_score"),("Home","home_team_code","home_score")):
         side=payload.get(name)
         _need(type(side) is dict and type(side.get("Team")) is dict
-              and side["Team"].get("Code")==target[code] and _integer(side.get("Score"))==target[score],
+              and side["Team"].get("Code")==target[code] and _integer(side.get("Score"))==target[score],  # pyright: ignore[reportAttributeAccessIssue]
               "stats_canonical_sides")
 
 
@@ -74,7 +76,7 @@ def _box_side(game, side, which):
         ("pitching_gamelog",pitching,box._PBOX_COLS,box._pbox_rows),
     ):
         fields=LINE_FIELDS[role]
-        parsed_rows=parsed(*game,[{**row,"VisitingHomeType":which} for row in rows])
+        parsed_rows=parsed(*game,[{**row,"VisitingHomeType":which} for row in rows])  # pyright: ignore[reportCallIssue, reportGeneralTypeIssues]
         logs[role]=[{k:v for k,v in zip(predicate.split(","),payload,strict=True) if k in fields}
                     for payload in parsed_rows]
         for row in logs[role]:
@@ -93,7 +95,7 @@ def _score_side(game, side, which):
     entries=side.get("InningScore")
     _need(type(entries) is list and bool(entries) and all(type(x) is dict for x in entries),
           "stats_canonical_scoreboard_missing")
-    score=[(_integer(cell.get("Seq")),_integer(cell.get("Score"))) for cell in entries]
+    score=[(_integer(cell.get("Seq")),_integer(cell.get("Score"))) for cell in entries]  # pyright: ignore[reportAttributeAccessIssue]
     _need([key for key,_ in score]==list(range(1,len(score)+1)) and
           sum(n for _,n in score)==_integer(side["Score"]),"stats_canonical_scoreboard_coverage")
     result=[]
@@ -108,18 +110,18 @@ def _event_pair(game, payload, logs, authority):
     _need(type(events) is list and bool(events) and all(type(x) is dict and x.get("MainEventNo") for x in events),
           "stats_canonical_livelog_missing")
     # When supplied on an event, the official scope must agree with the envelope.
-    _need(all(e.get("KindCode",game[1])==game[1] and str(e.get("GameSno",game[2]))==str(game[2])
-              and str(e.get("Year",game[0]))==str(game[0]) for e in events),"stats_canonical_livelog_scope")
+    _need(all(e.get("KindCode",game[1])==game[1] and str(e.get("GameSno",game[2]))==str(game[2])  # pyright: ignore[reportAttributeAccessIssue]
+              and str(e.get("Year",game[0]))==str(game[0]) for e in events),"stats_canonical_livelog_scope")  # pyright: ignore[reportAttributeAccessIssue]
     columns={"game_livelog":box._LL_COLS.split(","),"game_livelog_extra":box._LL_EXTRA_COLS.split(",")}
-    primary=box._livelog_rows(*game,events)
-    extra=box._livelog_extra_rows(*game,events)
+    primary=box._livelog_rows(*game,events)  # pyright: ignore[reportCallIssue]
+    extra=box._livelog_extra_rows(*game,events)  # pyright: ignore[reportCallIssue]
     typed=[dict(zip(columns["game_livelog"],row,strict=True)) for row in primary]
     _need(len(primary)+len(extra)==len(events) and bool(typed),"stats_canonical_same_event_count")
-    last=max(typed,key=pa_build.event_sort_key)
+    last=max(typed,key=pa_build.event_sort_key)  # pyright: ignore[reportArgumentType, reportCallIssue]
     _need((last["visiting_score"],last["home_score"])==(authority["away_score"],authority["home_score"]),
           "stats_canonical_final_event_score")
     taxonomy=pa_build.load_taxonomy()
-    pas=pa_build.plate_appearances(*game,typed,taxonomy)
+    pas=pa_build.plate_appearances(*game,typed,taxonomy)  # pyright: ignore[reportCallIssue]
     bat,pit=pa_build.box_counts_from_pas(
         [(pa.hitter_acnt,pa.end_pitcher_acnt,pa.result_action) for pa in pas],taxonomy)
     for table,field,found,mapping in (
@@ -172,7 +174,7 @@ def _referees(c,game,payload):
     for item in payload.get("Referee") or []:
         if not isinstance(item,dict):
             continue
-        field=REFEREE_FIELDS.get(item.get("Job"))
+        field=REFEREE_FIELDS.get(item.get("Job"))  # pyright: ignore[reportArgumentType]
         name=item.get("Name")
         if field and isinstance(name,str) and name.strip():
             _need(field not in values or values[field]==name, "stats_canonical_referee_conflict")

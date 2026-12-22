@@ -1,4 +1,6 @@
 """Automatically request and replay narrowly scoped WWW products on the original VPS writer."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import json
 from datetime import UTC, datetime
@@ -40,7 +42,7 @@ def _exact_receipt(result):
     _need(type(proof) is dict and set(proof)=={"manifest_id","manifest_sha256","index_sha256",
          "raw_batch_waited","raw_batch_rc"} and proof["raw_batch_waited"] is True
          and type(proof["raw_batch_rc"]) is int and proof["raw_batch_rc"]==0
-         and all(type(proof[name]) is str and SHA.fullmatch(proof[name])
+         and all(type(proof[name]) is str and SHA.fullmatch(proof[name])  # pyright: ignore[reportArgumentType, reportCallIssue]
                  for name in ("manifest_sha256","index_sha256")),
          "www_receiver_broker_proof")
     return proof

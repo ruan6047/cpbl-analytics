@@ -1,4 +1,6 @@
 """Pi acquisition and projection for one independently scoped WWW Box supplement."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import hashlib
 import json
@@ -47,17 +49,17 @@ def read_ticket(raw: bytes, approved_sha256: str, now: datetime):
     _need(type(ticket) is dict and set(ticket)=={
         "version","source_id","game","start","end","reference_sha256","fields","event_pair",
     } and type(ticket["version"]) is int and ticket["version"]==1
-          and ticket["source_id"]=="pi-www" and HEX.fullmatch(ticket["reference_sha256"]),"www_residual_ticket")
-    year,kind,sno=ticket["game"]
+          and ticket["source_id"]=="pi-www" and HEX.fullmatch(ticket["reference_sha256"]),"www_residual_ticket")  # pyright: ignore[reportArgumentType, reportCallIssue]
+    year,kind,sno=ticket["game"]  # pyright: ignore[reportGeneralTypeIssues]
     _need(type(year) is int and 1990<=year<=32767 and kind in ("A","D","C","E")
           and type(sno) is int and sno>0,"www_residual_game")
-    first,last=(datetime.fromisoformat(ticket[key]) for key in ("start","end"))
+    first,last=(datetime.fromisoformat(ticket[key]) for key in ("start","end"))  # pyright: ignore[reportArgumentType]
     _need(first.utcoffset() is not None and last.utcoffset() is not None and now.utcoffset() is not None
           and first<=now<last,"www_residual_window")
     fields=ticket["fields"]
     pair=ticket["event_pair"]
     _need(type(fields) is dict and fields.keys()<=FIELDS.keys()
-          and all(type(names) is list and bool(names) and names==sorted(set(names)) and set(names)<=FIELDS[table]
+          and all(type(names) is list and bool(names) and names==sorted(set(names)) and set(names)<=FIELDS[table]  # pyright: ignore[reportArgumentType]
                   for table,names in fields.items()) and type(pair) is bool
           and (fields or pair),"www_residual_scope")
     return ticket
@@ -66,7 +68,7 @@ def read_ticket(raw: bytes, approved_sha256: str, now: datetime):
 def make_manifest(raw: bytes, approved_sha256: str, now: datetime):
     """Use the original authenticated WWW worker: one scoped page and its original getlive operation."""
     ticket=read_ticket(raw,approved_sha256,now)
-    year,kind,sno=ticket["game"]
+    year,kind,sno=ticket["game"]  # pyright: ignore[reportGeneralTypeIssues]
     manifest={"schema":www_fetch.MANIFEST_SCHEMA,"manifest_id":"www-residual-"+approved_sha256[:20],
               "window":{"start":ticket["start"],"end":ticket["end"]},
               "min_gap_s":1,"max_requests":2,
@@ -155,14 +157,14 @@ def project_verified(ticket, approved_sha256, now, folder, index):
             rows[table]=[{"key":game,"values":values}] if values else []
         else:
             name,columns,nkeys,parse=SOURCES[table]
-            parsed=parse(*game,_array(payload,name,game))
+            parsed=parse(*game,_array(payload,name,game))  # pyright: ignore[reportCallIssue]
             rows[table]=_scalar_rows(columns,nkeys,parsed,fields)
     events=None
     if ticket["event_pair"]:
         raw=_array(payload,"LiveLogJson",game)
         if raw:
-            main,extra=box._livelog_rows(*game,raw),box._livelog_extra_rows(*game,raw)
-            _need(bool(main) and len(main)+len(extra)==sum(bool(row.get("MainEventNo")) for row in raw),
+            main,extra=box._livelog_rows(*game,raw),box._livelog_extra_rows(*game,raw)  # pyright: ignore[reportCallIssue]
+            _need(bool(main) and len(main)+len(extra)==sum(bool(row.get("MainEventNo")) for row in raw),  # pyright: ignore[reportAttributeAccessIssue]
                   "www_residual_event_pair_count")
             events={"columns":{"game_livelog":box._LL_COLS.split(","),
                                "game_livelog_extra":box._LL_EXTRA_COLS.split(",")},

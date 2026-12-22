@@ -1,4 +1,6 @@
 """Reconcile one explicitly owned A/D game on the VPS from the official raw Stats source."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import hashlib
 import json
@@ -74,13 +76,13 @@ def _official(game, observation):
         return "not_final", None
     events = raw.get("LiveLog")
     _need(type(events) is list and all(type(event) is dict for event in events), "vps_pitch_livelog_shape")
-    rows = pitch.parse_pitches(events, game[1])
+    rows = pitch.parse_pitches(events, game[1])  # pyright: ignore[reportArgumentType]
     if not rows and raw.get("SkipTrackman") is not True:
         return "final_zero_pending", None
     _need(not rows or raw.get("SkipTrackman") is not True, "vps_pitch_equipment_conflict")
     sides = [raw.get(side) for side in ("Home","Visiting")]
     _need(all(type(side) is dict and type(side.get("Pitchers")) is list and bool(side["Pitchers"])
-              and all(type(player) is dict for player in side["Pitchers"]) for side in sides), "vps_pitch_flags_shape")
+              and all(type(player) is dict for player in side["Pitchers"]) for side in sides), "vps_pitch_flags_shape")  # pyright: ignore[reportGeneralTypeIssues]
     flags = pitch.parse_pitcher_flags(raw, *game)
     _need(bool(flags),"vps_pitch_flags_missing")
     snapshot = {"columns":{table:list(cols) for table,cols in handoff.COLUMNS.items()},
@@ -160,7 +162,7 @@ def reconcile_game(connection, game: Game, *, approved_games: Collection[Game],
         return {"state":"reused",**_evidence(game,before,prior.raw_sha256,prior.observed_at,prior.tracking_equipment)}
     if cached is None and observe is None:
         return {"state":"pending","reason":"official_observation_absent","game":list(game)}
-    observation=cached if cached is not None else observe(identity)
+    observation=cached if cached is not None else observe(identity)  # pyright: ignore[reportOptionalCall]  上面已擋掉兩者皆無
     reason,decoded=_official(game,observation)
     if decoded is None:
         return {"state":"pending","reason":reason,"game":list(game)}

@@ -25,7 +25,7 @@ def _recent(year, kinds, day):
             f"""SELECT g.year,g.kind_code,g.game_sno
                  FROM cpbl.games g WHERE g.year=%s AND g.kind_code=ANY(%s)
                      AND g.game_date BETWEEN %s AND %s AND {done}
-                 ORDER BY g.kind_code,g.game_sno""",
+                 ORDER BY g.kind_code,g.game_sno""",  # pyright: ignore[reportArgumentType]  SQL 只由模組常數組成
             (year, kinds, day - timedelta(days=1), day),
         ).fetchall()
     return [key for key in rows if not is_frozen(*key)]
@@ -141,10 +141,10 @@ def _advanced(run, year, recent, done, expiry):
                         output[tag] = {"state":"pending_pointer"}
                         continue
                     stamp = advanced._now()
-                    rows = [advanced._record(_merge_existing(c,year,kind,role,player,pointer[0],metrics),
-                                              year,player,role,kind) + (pointer[0],stamp,stamp)
+                    rows = [advanced._record(_merge_existing(c,year,kind,role,player,pointer[0],metrics),  # pyright: ignore[reportOptionalSubscript]  已與非空的 original 相等
+                                              year,player,role,kind) + (pointer[0],stamp,stamp)  # pyright: ignore[reportOptionalSubscript]  已與非空的 original 相等
                             for player,metrics in sorted(observed.items())]
-                    c.cursor().executemany(advanced._stat_upsert_sql(), rows)
+                    c.cursor().executemany(advanced._stat_upsert_sql(), rows)  # pyright: ignore[reportArgumentType]  SQL 只由模組常數組成
                     derived._still_current(expiry)
                     derived._finish(run,c)
                     output[tag] = {"state":"verified","rows":len(rows)}
@@ -244,7 +244,7 @@ def execute(run, policy, ledger, save, *, weekly_games=None):
         chosen[name] = dict(list(chosen[name].items())[:derived.MAX_GAMES])
     code = 0
     for lane, action in (
-        ("pa", lambda: derived._pa(run, year, chosen["pa"], expiry=expiry, no_equipment=no_equipment)),
+        ("pa", lambda: derived._pa(run, year, chosen["pa"], expiry=expiry, no_equipment=no_equipment)),  # pyright: ignore[reportArgumentType]  只做成員判斷
         ("labels", lambda: derived._labels(run, year, chosen["labels"], policy["models"], expiry=expiry)),
     ):
         if not chosen[lane]:

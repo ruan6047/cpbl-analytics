@@ -1,4 +1,6 @@
 """Recompute scoped labels and PA using the canonical VPS PostgreSQL inputs."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 from __future__ import annotations
 
@@ -42,24 +44,24 @@ def read_scope(path: Path, expected_sha: str, now: datetime) -> dict:
           and type(scope["version"]) is int and scope["version"] == 1
           and type(scope["year"]) is int and 1990 <= scope["year"] <= now.year,
           "derived_scope_shape")
-    expiry = datetime.fromisoformat(scope["expires_at"])
+    expiry = datetime.fromisoformat(scope["expires_at"])  # pyright: ignore[reportArgumentType]
     _need(expiry.utcoffset() is not None and now < expiry
           and expiry.astimezone(now.tzinfo).date() == now.date(), "derived_scope_expired")
     year = scope["year"]
     for lane in ("labels", "pa"):
         jobs = scope[lane]
         _need(type(jobs) is dict and len(jobs) <= MAX_GAMES, "derived_scope_size")
-        for key, value in jobs.items():
-            match = KEY.fullmatch(key)
+        for key, value in jobs.items():  # pyright: ignore[reportAttributeAccessIssue]
+            match = KEY.fullmatch(key)  # pyright: ignore[reportArgumentType, reportCallIssue]
             _need(match is not None, "derived_game_key")
             kind, sno = match.groups()
-            _need(not is_frozen(year, kind, int(sno)) and (lane == "pa" or kind in ("A", "D")),
+            _need(not is_frozen(year, kind, int(sno)) and (lane == "pa" or kind in ("A", "D")),  # pyright: ignore[reportArgumentType]
                   "derived_game_scope")
             _need(type(value) is str and SHA.fullmatch(value) is not None, "derived_coverage_digest")
     _need(bool(scope["labels"] or scope["pa"]), "derived_empty_scope")
     required_models = {"mv2023.csv", "mv2024.csv", "mv2025.csv"} if scope["labels"] else set()
-    _need(type(scope["models"]) is dict and set(scope["models"]) == required_models
-          and all(isinstance(x, str) and SHA.fullmatch(x) for x in scope["models"].values()),
+    _need(type(scope["models"]) is dict and set(scope["models"]) == required_models  # pyright: ignore[reportArgumentType]
+          and all(isinstance(x, str) and SHA.fullmatch(x) for x in scope["models"].values()),  # pyright: ignore[reportAttributeAccessIssue]
           "derived_model_scope")
     return scope
 
@@ -114,9 +116,9 @@ def pa_basis(cur, key, *, no_equipment=False):
                 WHERE (year,kind_code,game_sno)=(%s,%s,%s) GROUP BY visiting_home_type""", key)
     board = {str(row["visiting_home_type"]): row["score"] for row in cur.fetchall()}
     final = max(events, key=pa_build.event_sort_key)
-    _need(board == {"1": score["away_score"], "2": score["home_score"]}
-          and final.get("visiting_score") == score["away_score"]
-          and final.get("home_score") == score["home_score"], "derived_score_unreconciled")
+    _need(board == {"1": score["away_score"], "2": score["home_score"]}  # pyright: ignore[reportOptionalSubscript]  _assert_complete 已保證有列
+          and final.get("visiting_score") == score["away_score"]  # pyright: ignore[reportOptionalSubscript]  _assert_complete 已保證有列
+          and final.get("home_score") == score["home_score"], "derived_score_unreconciled")  # pyright: ignore[reportOptionalSubscript]  _assert_complete 已保證有列
 
     cur.execute("""SELECT hitter_acnt,plate_appearances,hits,home_runs,bb,ibb,hbp,so FROM cpbl.batting_gamelog
                 WHERE (year,kind_code,game_sno)=(%s,%s,%s) ORDER BY hitter_acnt""", key)

@@ -1,4 +1,6 @@
 """Persistent regular-season policy and private cursors for the VPS timed jobs."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 from __future__ import annotations
 
@@ -39,7 +41,7 @@ def read_policy(path: Path, expected_digest, now):
           and type(policy["year"]) is int and policy["year"] == now.year
           and type(policy["allow_stats"]) is bool and type(policy.get("allow_www",False)) is bool,
           "season_pipeline_policy_shape")
-    expiry = datetime.fromisoformat(policy["expires_at"])
+    expiry = datetime.fromisoformat(policy["expires_at"])  # pyright: ignore[reportArgumentType]
     _need(expiry.utcoffset() is not None and now < expiry
           and expiry.astimezone(now.tzinfo).year == now.year,"season_pipeline_policy_expired")
     groups = policy["daily"]
@@ -51,11 +53,11 @@ def read_policy(path: Path, expected_digest, now):
           and type(weekly["max_games"]) is int and 1 <= weekly["max_games"] <= 30,
           "season_pipeline_weekly_scope")
     models = policy["models"]
-    _need(type(models) is dict and set(models) == (MODEL_FILES if "labels" in groups else set())
+    _need(type(models) is dict and set(models) == (MODEL_FILES if "labels" in groups else set())  # pyright: ignore[reportOperatorIssue]
           and all(type(value) is str and SHA.fullmatch(value) for value in models.values()),
           "season_pipeline_model_scope")
     anchor=policy.get("career_base_sha256")
-    _need((isinstance(anchor,str) and bool(SHA.fullmatch(anchor))) if "splits" in groups else anchor is None,
+    _need((isinstance(anchor,str) and bool(SHA.fullmatch(anchor))) if "splits" in groups else anchor is None,  # pyright: ignore[reportOperatorIssue]
           "season_pipeline_career_anchor_scope")
     policy["expires_at"] = expiry
     return policy

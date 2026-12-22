@@ -888,7 +888,7 @@ def build_career(season: int, kinds: tuple[str, ...] = ("A", "D"), *, scoped: bo
         base_params = (list(kinds),) if scoped else ()
         with _connection() as c:
             for r in c.execute(
-                    f"SELECT kind_code, acnt, item_group_code, item_index, item_name, "  # noqa: S608
+                    f"SELECT kind_code, acnt, item_group_code, item_index, item_name, "  # noqa: S608  # pyright: ignore[reportArgumentType]  表名與條件只由常數組成
                     f"item_note, {', '.join(cols)} FROM cpbl.{base_table}" + where, base_params).fetchall():
                 key: BaseKey = (r[0], r[1], r[2], r[3], r[4])
                 notes[key] = r[5]
@@ -938,7 +938,7 @@ def build_career(season: int, kinds: tuple[str, ...] = ("A", "D"), *, scoped: bo
                     "wild_pitch, balk, runs, earned_runs")
         with _connection() as cx:
             where_career = " AND kind_code=ANY(%s)" if scoped else ""
-            cx.execute(f"DELETE FROM cpbl.{table} WHERE year = 9999" + where_career, base_params)  # noqa: S608
+            cx.execute(f"DELETE FROM cpbl.{table} WHERE year = 9999" + where_career, base_params)  # noqa: S608  # pyright: ignore[reportArgumentType]
             n_ph = 7 + len(ins_cols.split(", "))
             ph = ", ".join(["%s"] * n_ph) + ", now()"
             with cx.cursor() as cur:

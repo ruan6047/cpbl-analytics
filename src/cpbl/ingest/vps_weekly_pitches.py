@@ -1,4 +1,6 @@
 """Run admitted A/D game reconciliation through the original VPS shared writer lock."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import json
 import stat
@@ -40,10 +42,10 @@ def read_scope(path: Path, expected_sha: str, now: datetime) -> dict:
           and type(scope["year"]) is int and 1990 <= scope["year"] <= now.year
           and type(scope["games"]) is dict and 0 < len(scope["games"]) <= MAX_GAMES,
           "vps_pitch_scope_shape")
-    expiry = datetime.fromisoformat(scope["expires_at"])
+    expiry = datetime.fromisoformat(scope["expires_at"])  # pyright: ignore[reportArgumentType]
     _need(expiry.utcoffset() is not None and now < expiry and expiry.astimezone(now.tzinfo).date() == now.date(),
           "vps_pitch_expired")
-    for name, game in scope["games"].items():
+    for name, game in scope["games"].items():  # pyright: ignore[reportAttributeAccessIssue]
         _need(KEY.fullmatch(name) is not None and name[0] in ("A", "D")
               and type(game) is dict and set(game) == {"prior", "cached", "allow_fetch", "require_refresh"}
               and type(game["allow_fetch"]) is bool and type(game["require_refresh"]) is bool, "vps_pitch_game_scope")
@@ -53,11 +55,11 @@ def read_scope(path: Path, expected_sha: str, now: datetime) -> dict:
             if proof is None:
                 continue
             _need(type(proof) is dict and set(proof) == {"observed_at"} | extra
-                  and all(type(proof[k]) is str and SHA.fullmatch(proof[k]) for k in extra - {"file"}),
+                  and all(type(proof[k]) is str and SHA.fullmatch(proof[k]) for k in extra - {"file"}),  # pyright: ignore[reportArgumentType, reportCallIssue]
                   "vps_pitch_prior_shape")
             if field == "cached":
-                _need(type(proof["file"]) is str and Path(proof["file"]).is_absolute(), "vps_pitch_cached_path")
-            when = datetime.fromisoformat(proof["observed_at"])
+                _need(type(proof["file"]) is str and Path(proof["file"]).is_absolute(), "vps_pitch_cached_path")  # pyright: ignore[reportArgumentType, reportIndexIssue]
+            when = datetime.fromisoformat(proof["observed_at"])  # pyright: ignore[reportArgumentType, reportIndexIssue]
             _need(when.utcoffset() is not None and when <= now, "vps_pitch_prior_time")
     return scope
 

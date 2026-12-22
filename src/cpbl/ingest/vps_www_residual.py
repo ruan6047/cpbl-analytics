@@ -1,4 +1,6 @@
 """Apply authenticated, exact WWW Box supplements under the shared VPS writer fence."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import json
 from datetime import datetime
@@ -130,15 +132,15 @@ def _typed(connection, table, raw, fields, game):
 
 def _pair(connection, game, block, previous, correction_source):
     _need(type(block) is dict and set(block)=={"columns","data","source_sha256"}
-          and all(type(block[name]) is dict and set(block[name])==set(PAIR) for name in ("columns","data"))
+          and all(type(block[name]) is dict and set(block[name])==set(PAIR) for name in ("columns","data"))  # pyright: ignore[reportArgumentType]
           and type(block["source_sha256"]) is str and SHA.fullmatch(block["source_sha256"]),
           "www_receiver_event_shape")
     typed={}
     drift=False
     for table in PAIR:
         fields=TABLES[table][1].split(",")
-        _need(block["columns"][table]==fields and type(block["data"][table]) is list,"www_receiver_event_layout")
-        typed[table]=_typed(connection,table,block["data"][table],fields,game)
+        _need(block["columns"][table]==fields and type(block["data"][table]) is list,"www_receiver_event_layout")  # pyright: ignore[reportIndexIssue]
+        typed[table]=_typed(connection,table,block["data"][table],fields,game)  # pyright: ignore[reportIndexIssue]
         keys=_names(table)
         for row in previous[table]:
             found=typed[table].get(_record_key(row,keys))
@@ -161,7 +163,7 @@ def _pair(connection, game, block, previous, correction_source):
     cur=connection.cursor(row_factory=dict_row)
     sha,num,_=pa_build._livelog_manifest(pa_build._fetch_events(cur,*game))
     record_source_revision(year=game[0],kind_code=game[1],game_sno=game[2],source="livelog",
-                           outcome="available",row_count=num,source_version=block["source_sha256"],
+                           outcome="available",row_count=num,source_version=block["source_sha256"],  # pyright: ignore[reportArgumentType]
                            detail={"livelog_manifest_sha256":sha,"livelog_manifest_rows":num,
                                    "livelog_residual_rows":0,"livelog_writer":pa_build.LIVELOG_WRITER_VERSION},
                            connection=connection)
@@ -240,7 +242,7 @@ def execute_queue(run, queue, approved_year):
         _need(sha256(raw).hexdigest()==card.stem,"www_receiver_ready_digest")
         item=json.loads(raw)
         _need(type(item) is dict and set(item)=={"ticket_sha256","packet_sha256","event_source_sha256"}
-              and all(type(item[name]) is str and SHA.fullmatch(item[name]) for name in ("ticket_sha256","packet_sha256"))
+              and all(type(item[name]) is str and SHA.fullmatch(item[name]) for name in ("ticket_sha256","packet_sha256"))  # pyright: ignore[reportArgumentType, reportCallIssue]
               and (item["event_source_sha256"] is None or
                    (isinstance(item["event_source_sha256"],str) and SHA.fullmatch(item["event_source_sha256"]))),
               "www_receiver_ready_scope")
@@ -252,7 +254,7 @@ def execute_queue(run, queue, approved_year):
                   and info.st_gid==os.getgid() and stat.S_IMODE(info.st_mode)==0o440,
                   "www_receiver_payload_identity")
             files[label]=path
-        code=execute(run,SimpleNamespace(**item,**files))
+        code=execute(run,SimpleNamespace(**item,**files))  # pyright: ignore[reportCallIssue]
         done[card.stem]=code
         results[card.stem]=run.detail["www_result"]
         save_ledger(ledger,done)

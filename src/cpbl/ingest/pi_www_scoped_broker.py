@@ -1,4 +1,6 @@
 """Consume trusted WWW tickets through the existing Pi broker and preserve typed provenance."""
+# 型別檢查：外部 JSON 以 ``type(x) is …`` 逐項驗證後才使用，basedpyright 會把 Any 縮成「元素型別未知的容器」
+# 而誤報。逐行忽略並寫明規則，執行期的檢查不變。
 
 import hashlib
 import json
@@ -50,15 +52,15 @@ def _career_ticket(raw, approved_sha256, now):
     _need(type(value) is dict and set(value)=={"version","source_id","task","game","start","end",
           "reference_sha256","pairs"} and type(value["version"]) is int and value["version"]==1
           and value["source_id"]=="pi-www" and value["task"]=="career_matchup"
-          and HEX.fullmatch(value["reference_sha256"]),"www_career_ticket")
-    year,kind,sno=value["game"]
+          and HEX.fullmatch(value["reference_sha256"]),"www_career_ticket")  # pyright: ignore[reportArgumentType, reportCallIssue]
+    year,kind,sno=value["game"]  # pyright: ignore[reportGeneralTypeIssues]
     _need(type(year) is int and 1990<=year<=32767 and kind in ("A","D")
           and type(sno) is int and sno>0,"www_career_game")
     _need(_time(value["start"])<=now<_time(value["end"]),"www_career_window")
     pairs=value["pairs"]
     _need(type(pairs) is list and bool(pairs),"www_career_pairs")
     seen=set()
-    for pair in pairs:
+    for pair in pairs:  # pyright: ignore[reportGeneralTypeIssues]
         _need(type(pair) is dict and set(pair)=={"hitter_acnt","opponent_team_no","pitcher_acnts"},
               "www_career_pair_fields")
         hitter,team,pitchers=(pair[key] for key in ("hitter_acnt","opponent_team_no","pitcher_acnts"))
