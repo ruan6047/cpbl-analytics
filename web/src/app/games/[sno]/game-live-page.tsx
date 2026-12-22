@@ -448,7 +448,6 @@ export default function GameLivePage() {
             <span>終場比分確認中，資料到齊後自動顯示。</span>
           </p>
           {liveSnapshot && <LiveGameLineups snapshot={liveSnapshot} />}
-          {hasNotes && <PregameNotes data={notes} started />}
         </div>
       ) : data.livelog.length > 0 ? (
         <section className="mb-8 space-y-4">
