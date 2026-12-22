@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { TeamHotZoneResponse, TeamSplitScope } from "@/lib/api";
 import { dots, plain, visibleMarkup } from "../../../../test/markup.ts";
 import { TeamFocusSection } from "./focus-section.tsx";
+import { ManagersTable } from "./parts.tsx";
 import { TeamScopeOverview } from "./scope-overview.tsx";
 
 // #498：球隊頁的說明收進標題旁圖標。這裡驗「什麼條件出現哪一種」，數字是示意。
@@ -37,4 +38,25 @@ test("近期熱區：有場次無追蹤時同一顆換成驚嘆號、原因排�
   const gap = focus(3);
   assert.deepEqual(dots(gap)[0], { kind: "limited", label: "近期球員熱區說明，數據有限", text: `沒有追蹤的比賽不算進來，排名可能偏低。 ${usual}` });
   assert.match(plain(visibleMarkup(gap)), /3 場無追蹤/);
+});
+
+// 四種列：標 ●（本站逐場）、只到 2025 的維基列、跨到 2026 沒有 ● 的列、還沒出賽的新任者。
+const manager = (name: string, from: number, to: number, source: "db" | "wiki" | "mixed", not_yet_played = false) => ({
+  era: "", name, from, to, g: 3, w: 2, l: 1, t: 0, win_pct: 0.667, postseason: null, championships: 0, source, not_yet_played, player_id: null,
+});
+
+test("歷任總教練：說明收進標題旁圖標（定稿逐字），畫面不留段落、不用原生 title；● 只標本站逐場的列", () => {
+  const html = renderToStaticMarkup(<ManagersTable managers={[
+    manager("示意甲", 2019, 2026, "db"), manager("示意乙", 1991, 1999, "wiki"),
+    manager("示意丙", 2020, 2026, "mixed"), manager("示意丁", 2027, 2027, "db", true),
+  ]} />);
+  assert.deepEqual(dots(html), [{ kind: "info", label: "歷任總教練說明",
+    text: "標 ● 的戰績由本站逐場計算；沒標的，2025 年以前來自維基百科。 「—」表示來源沒有資料。" }]);
+  assert.match(html, /歷任總教練<\/h2><button/);
+  const seen = plain(visibleMarkup(html));
+  assert.doesNotMatch(seen, /維基百科|逐場/);
+  assert.doesNotMatch(html, /\stitle=/);
+  assert.match(seen, /示意甲 2019–2026 2-0-1 ?●/);
+  assert.match(seen, /示意丁 2027 尚未出賽/);
+  assert.equal(seen.split("●").length - 1, 1);
 });
