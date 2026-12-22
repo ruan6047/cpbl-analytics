@@ -19,7 +19,8 @@ CLOSED_ON = date(2027, 10, 3)
 def farm(status="pending", year=2027, final="2027-10-03"):
     return {"undecided_years": [], "seasons": [
         {"year": year, "final_game_date": final, "members": {"status": status, "count": None}},
-        {"year": 2026, "final_game_date": "2026-10-04", "members": {"status": "listed", "count": 40}}]}
+        # 往年刻意留在待確認：只提醒今年的
+        {"year": 2026, "final_game_date": "2026-10-04", "members": {"status": "pending", "count": None}}]}
 
 
 def calendar(*kinds):
