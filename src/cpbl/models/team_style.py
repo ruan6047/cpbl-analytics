@@ -15,7 +15,7 @@ import math
 from collections import defaultdict
 
 YEAR_FROM = 2018
-YEAR_TO = 2026
+YEAR_TO = 2026  # 研究樣本的終點（載入函式的預設）；球隊頁另傳 ``year_to``，⛔ 不拿它當產品的年份上限
 STABILITY_YEARS = tuple(range(2018, 2026))  # 2026 進行中，排除於穩定性檢定
 FRANCHISE_MAP = {"AJK011": "AJL011"}  # Lamigo → 樂天，同一 franchise（預註冊）
 
@@ -156,7 +156,7 @@ def completed_a_filter() -> str:
             f"{completed_games_sql_with_evidence('g')}")
 
 
-def load_team_games(c) -> dict[tuple[int, str], list[dict]]:
+def load_team_games(c, *, year_to: int = YEAR_TO) -> dict[tuple[int, str], list[dict]]:
     """每隊每場（打擊＋投手合併）計數；回傳 (year, team_code) → 依日期排序的場列表。"""
     team_expr = ("CASE WHEN x.visiting_home_type = '2' THEN g.home_team_code "
                  "ELSE g.away_team_code END")
@@ -190,7 +190,7 @@ def load_team_games(c) -> dict[tuple[int, str], list[dict]]:
         WHERE {completed_a_filter()}
         GROUP BY 1, 2, 3, 4
     """
-    params = (YEAR_FROM, YEAR_TO)
+    params = (YEAR_FROM, year_to)
     games: dict[tuple[int, str, int], dict] = {}
     for year, team, sno, gdate, season_code, *vals in c.execute(bat_sql, params).fetchall():
         rec = games.setdefault((year, team, sno), {"game_date": gdate})
@@ -209,7 +209,7 @@ def load_team_games(c) -> dict[tuple[int, str], list[dict]]:
     return dict(by_team)
 
 
-def load_team_names(c) -> dict[tuple[int, str], str]:
+def load_team_names(c, *, year_to: int = YEAR_TO) -> dict[tuple[int, str], str]:
     sql = f"""
         SELECT DISTINCT g.year, g.home_team_code, g.home_team_name
         FROM cpbl.games g WHERE {completed_a_filter()}
@@ -217,5 +217,5 @@ def load_team_names(c) -> dict[tuple[int, str], str]:
         SELECT DISTINCT g.year, g.away_team_code, g.away_team_name
         FROM cpbl.games g WHERE {completed_a_filter()}
     """
-    params = (YEAR_FROM, YEAR_TO)
+    params = (YEAR_FROM, year_to)
     return {(y, code): name for y, code, name in c.execute(sql, params + params).fetchall()}
