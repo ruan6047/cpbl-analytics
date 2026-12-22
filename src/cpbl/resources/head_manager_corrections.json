@@ -1,4 +1,10 @@
-{"schema_version": 1, "rows": [
+{"schema_version": 1, "not_coaching": [
+  {"team": "味全", "name": "徐生明", "years": [1994, 1995]},
+  {"team": "統一", "name": "羅國璋", "years": [2008, 2009, 2010, 2011, 2012]},
+  {"team": "富邦", "name": "劉榮華", "years": [2007, 2009, 2010]},
+  {"team": "樂天", "name": "蔡榮宗", "years": [2004, 2005, 2006, 2007, 2008, 2009]},
+  {"team": "樂天", "name": "洪一中", "years": [2010]}
+], "rows": [
   {"team": "味全", "era_name": "", "name": "徐生明", "from_year": 1991, "to_year": 1993, "g": 270, "w": 135, "l": 118, "t": 17, "postseason": null, "unverified": false, "sources": [{"url": "https://twbsball.dils.tku.edu.tw/wiki/index.php?title=徐生明&oldid=1619319", "revision": "1619319"}], "note": "1994、1995 年總教練是田宮謙次郎"},
   {"team": "味全", "era_name": "", "name": "徐生明", "from_year": 1996, "to_year": 1999, "g": 387, "w": 200, "l": 176, "t": 11, "postseason": null, "unverified": false, "sources": [{"url": "https://twbsball.dils.tku.edu.tw/wiki/index.php?title=徐生明&oldid=1619319", "revision": "1619319"}], "note": "1996 年回任；1999 年 6 場由寺岡孝代理"},
   {"team": "兄弟", "era_name": "兄弟象", "name": "曾紀恩", "from_year": 1990, "to_year": 1991, "g": 180, "w": 72, "l": 98, "t": 10, "postseason": 0, "unverified": false, "sources": [{"url": "https://twbsball.dils.tku.edu.tw/wiki/index.php?title=曾紀恩&oldid=1572300", "revision": "1572300"}, {"url": "https://github.com/ldkrsi/cpbl-opendata/blob/8b2439067936c9977bb57b5dc3ba8c5775d957a4/standings.csv", "revision": "8b2439067936c9977bb57b5dc3ba8c5775d957a4"}], "note": "維基 1990 年敗數 49 誤作 39"},

@@ -62,6 +62,7 @@ _TERM_KEYS = ("team", "name", "from")
 _RECORD_KEYS = ("g", "w", "l", "t")
 _CORRECTION_KEYS = ("team", "era_name", "name", "from_year", "to_year", *_RECORD_KEYS, "postseason", "unverified",
                     "sources", "note")
+_NOT_COACHING_KEYS = ("team", "name", "years")
 FIRST_CPBL_YEAR = 1990
 
 
@@ -208,10 +209,13 @@ def validate_corrections(data: object, known: Iterable[tuple[str, str, int, int]
     """回傳校正檔的所有問題（空清單＝合格）。
 
     ``known``＝維基列的（隊碼, 姓名, 起, 訖）：給了才查「姓名與球隊對得到現有列」與「整組替換沒有漏列」。
-    讀取時不查這兩項：對不到的校正不會套用（:func:`apply_corrections`），⛔ 不因此讓其他人的校正一起失效。"""
+    讀取時不查這兩項：對不到的校正不會套用（:func:`apply_corrections`），⛔ 不因此讓其他人的校正一起失效。
+
+    維基把中斷的任期併成一列，只看得到起訖年；所以維基任期內的**每一年**都要有校正列，或在 ``not_coaching``
+    標明沒執教。⛔ 不只比對起訖年：漏掉中間一段，那幾場會從三頁一起消失。"""
     if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION \
-            or not isinstance(data.get("rows"), list):
-        return [f"最外層必須是 schema_version={SCHEMA_VERSION} 加上 rows 清單"]
+            or not isinstance(data.get("rows"), list) or not isinstance(data.get("not_coaching"), list):
+        return [f"最外層必須是 schema_version={SCHEMA_VERSION} 加上 not_coaching、rows 兩個清單"]
     errors: list[str] = []
     seen: dict[tuple[str, str], list[tuple[int, int, int]]] = {}
     for i, row in enumerate(data["rows"], start=1):
@@ -228,6 +232,19 @@ def validate_corrections(data: object, known: Iterable[tuple[str, str, int, int]
         errors += [f"第 {i} 筆：與第 {no} 筆年份重疊（同隊同名）" for no, first, last in spans
                    if row["from_year"] <= last and first <= row["to_year"]]
         spans.append((i, row["from_year"], row["to_year"]))
+    absent: dict[tuple[str, str], set[int]] = {}
+    for i, row in enumerate(data["not_coaching"], start=1):
+        if not isinstance(row, dict) or set(row) != set(_NOT_COACHING_KEYS) \
+                or not isinstance(row["team"], str) or not isinstance(row["name"], str) \
+                or not isinstance(row["years"], list) or not all(map(_is_count, row["years"])):
+            errors.append(f"not_coaching 第 {i} 筆：必須恰有 {'、'.join(_NOT_COACHING_KEYS)} 各欄，years 是年份清單")
+            continue
+        spans = seen.get((row["team"], row["name"]), [])
+        if not spans:
+            errors.append(f"not_coaching 第 {i} 筆：rows 裡沒有{row['team']}的{row['name']}")
+        errors += [f"not_coaching 第 {i} 筆：{y} 年已有第 {no} 筆" for y in row["years"]
+                   for no, first, last in spans if first <= y <= last]
+        absent.setdefault((row["team"], row["name"]), set()).update(row["years"])
     if known is None or errors:
         return errors
     existing: dict[tuple[str, str], list[tuple[int, int]]] = {}
@@ -238,30 +255,37 @@ def validate_corrections(data: object, known: Iterable[tuple[str, str, int, int]
         if rows is None:
             errors.append(f"第 {spans[0][0]} 筆：維基名單裡沒有{team}的{name}")
             continue
-        errors += [f"{team}的{name}：維基有 {first}–{last}，校正檔沒有涵蓋起訖年（同隊同名的列會整組換掉，要一起列）"
-                   for first, last in rows
-                   if not all(any(a <= y <= b for _, a, b in spans) for y in (first, last))]
+        accounted = {y for _, a, b in spans for y in range(a, b + 1)} | absent.get((team, name), set())
+        errors += [f"{team}的{name}：維基有 {first}–{last}，其中 {'、'.join(map(str, gap))} 年沒有校正列、"
+                   "也沒有在 not_coaching 標明沒執教（同隊同名的列會整組換掉，要一起列）"
+                   for first, last in rows if (gap := [y for y in range(first, last + 1) if y not in accounted])]
     return errors
 
 
 @lru_cache(maxsize=1)
-def _load_corrections(path: str) -> tuple[dict[str, Any], ...]:
+def _read_corrections(path: str) -> dict[str, Any]:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise HeadManagersError(f"總教練校正檔讀不到或不是合法 JSON：{exc}") from exc
     if errors := validate_corrections(data):
         raise HeadManagersError("總教練校正檔不合格式：\n" + "\n".join(errors))
-    return tuple({"team_code": TEAM_CODES[r["team"]], "era_name": r["era_name"], "name": r["name"],
-                  "from_year": r["from_year"], "to_year": r["to_year"],
-                  "g": r["g"], "w": r["w"], "l": r["l"], "ties": r["t"],
-                  "win_pct": None if r["unverified"] else _win_pct(r["w"], r["l"]),
-                  "postseason": r["postseason"], "source": "corrected"} for r in data["rows"])
+    return data
 
 
 def load_corrections() -> tuple[dict[str, Any], ...]:
     """校正列，欄位同 :func:`_wiki_rows`。讀不到或不合格式 ⇒ :class:`HeadManagersError`。"""
-    return _load_corrections(str(CORRECTIONS))
+    return tuple({"team_code": TEAM_CODES[r["team"]], "era_name": r["era_name"], "name": r["name"],
+                  "from_year": r["from_year"], "to_year": r["to_year"],
+                  "g": r["g"], "w": r["w"], "l": r["l"], "ties": r["t"],
+                  "win_pct": None if r["unverified"] else _win_pct(r["w"], r["l"]),
+                  "postseason": r["postseason"], "source": "corrected"} for r in _read_corrections(str(CORRECTIONS))["rows"])
+
+
+def load_not_coaching() -> dict[tuple[str, str], tuple[int, ...]]:
+    """（隊碼, 姓名）→ 任期中間沒有執教的年份；例外同 :func:`load_corrections`。"""
+    return {(TEAM_CODES[r["team"]], r["name"]): tuple(r["years"])
+            for r in _read_corrections(str(CORRECTIONS))["not_coaching"]}
 
 
 def corrections_for_pages() -> tuple[dict[str, Any], ...]:

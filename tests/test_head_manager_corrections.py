@@ -86,6 +86,10 @@ def _edit(i: int, **kv):
 
 BAD_FILES = [
     ("最外層形狀錯", lambda d: d.pop("rows"), "最外層必須是"),
+    ("沒有沒執教年份清單", lambda d: d.pop("not_coaching"), "最外層必須是"),
+    ("沒執教年份少欄", lambda d: d["not_coaching"][0].pop("years"), "not_coaching 第 1 筆：必須恰有"),
+    ("沒執教年份卻有列", lambda d: d["not_coaching"][0]["years"].append(1996), "not_coaching 第 1 筆：1996 年已有第 2 筆"),
+    ("沒執教年份對不到人", lambda d: d["not_coaching"][0].update(name="徐生名"), "not_coaching 第 1 筆：rows 裡沒有味全的徐生名"),
     ("少欄", lambda d: d["rows"][0].pop("note"), "第 1 筆：必須恰有"),
     ("隊名不在六隊", _edit(0, team="味全龍"), "第 1 筆 team"),
     ("姓名含空格", _edit(2, name="曾 紀恩"), "第 3 筆 name：姓名不可空白或含空格"),
@@ -99,9 +103,11 @@ BAD_FILES = [
     ("沒有季後賽資料的隊填了次數", _edit(0, postseason=0), "第 1 筆 postseason"),
     ("沒有來源", _edit(2, sources=[]), "第 3 筆 sources"),
     ("來源沒有版本", _edit(2, sources=[{"url": "https://example.org", "revision": ""}]), "第 3 筆 sources"),
-    ("同一人年份重疊", _edit(1, from_year=1993), "第 2 筆：與第 1 筆年份重疊"),
+    ("同一人年份重疊", _edit(10, from_year=2007, to_year=2007), "第 11 筆：與第 10 筆年份重疊"),
     ("姓名打錯，對不到現有的人", _edit(2, name="曾記恩"), "第 3 筆：維基名單裡沒有兄弟的曾記恩"),
     ("整組替換漏掉一列", lambda d: d["rows"].pop(15), "富邦的劉榮華：維基有 2018–2018"),
+    ("整組替換漏掉中間一段", lambda d: d["rows"].pop(13), "富邦的劉榮華：維基有 2004–2012，其中 2008 年"),
+    ("任期縮短一年", _edit(12, to_year=2005), "富邦的劉榮華：維基有 2004–2012，其中 2006 年"),
 ]
 
 
@@ -113,6 +119,20 @@ def test_checker_rejects_each_kind_of_mistake(mutate, message):
     errors = hm.validate_corrections(data, known=KNOWN)
 
     assert len(errors) == 1 and message in errors[0]
+
+
+def test_dropping_any_term_of_a_split_manager_is_rejected():
+    """拆成多列的人，不論漏掉頭、尾或中間哪一段，都要被擋下（整組替換會讓那段從三頁消失）。"""
+    rows = _repo_file()["rows"]
+    people = [(r["team"], r["name"]) for r in rows]
+    accepted = []
+    for i, person in enumerate(people):
+        data = _repo_file()
+        del data["rows"][i]
+        if people.count(person) > 1 and not hm.validate_corrections(data, known=KNOWN):
+            accepted.append((*person, rows[i]["from_year"]))
+
+    assert accepted == []
 
 
 @pytest.mark.parametrize("content", [None, "{", '{"schema_version": 1, "rows": [{}]}'])
