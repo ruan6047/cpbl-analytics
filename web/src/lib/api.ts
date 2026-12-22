@@ -533,12 +533,15 @@ export const api = {
       coaches?: { pos: string; name: string; uniform_no: string | null; player_id?: string | null }[];
       managers?: {
         era: string; name: string; from: number; to: number;
-        w: number; l: number; t: number; win_pct: number | null;
+        /** 戰績無法確認時四欄都是 null（#494，見 record_unverified）。 */
+        g: number | null; w: number | null; l: number | null; t: number | null; win_pct: number | null;
         /** null＝來源沒有這項資料（#476）。 */
         postseason: number | null; championships: number; player_id?: string | null;
-        source?: "db" | "wiki" | "mixed";
+        source?: "db" | "wiki" | "corrected" | "mixed";
         /** 已登記、還沒帶過比賽（#476）。 */
         not_yet_played?: boolean;
+        /** 來源互相矛盾、戰績不顯示（#494）。 */
+        record_unverified?: boolean;
       }[];
       roster?: {
         first_batters: { player_id: string; name: string }[];
