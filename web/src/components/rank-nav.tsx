@@ -5,6 +5,7 @@ import { type ReactNode } from "react";
 import { HierarchicalTabs, TabPanel } from "@/components/hierarchical-tabs";
 import { LevelYearNav } from "@/components/level-year-nav";
 import { StickyNavBar } from "@/components/sticky-nav-bar";
+import { yearParam } from "@/components/year-select";
 
 // 排行中心一體式導覽欄（§4.3 第二例；取代 RankRoleTabs＋獨立 LevelYearNav 兩列）：
 // role（打者/投手）＝group（跨路由 /batters↔/pitchers，保留 kind/year/view 脈絡）、
@@ -25,25 +26,26 @@ const GROUPS = [
 
 const BASE: Record<string, string> = { batting: "/batters", pitching: "/pitchers" };
 
-/** URL 形狀保持 canonical：預設值（kind=A、預設年、view=list）不寫進網址。 */
-function hrefFor(role: string, view: RankView, kind: string, year: number, defaultYear: number) {
+/** URL 形狀保持 canonical：預設值（kind=A、本季、view=list）不寫進網址。 */
+function hrefFor(role: string, view: RankView, kind: string, year: number, currentYear: number | null) {
   const p = new URLSearchParams();
   if (kind === "D") p.set("kind", "D");
   // year=0＝年度未知（年度清單與排行都取不到，#441）：不寫進網址。
-  if (year && year !== defaultYear) p.set("year", String(year));
+  const y = yearParam(year, currentYear);
+  if (y) p.set("year", y);
   if (view !== "list") p.set("view", view);
   const qs = p.toString();
   return qs ? `${BASE[role]}?${qs}` : BASE[role];
 }
 
-export function RankNav({ role, view, kind, years, selectedYear, children }: {
+export function RankNav({ role, view, kind, years, selectedYear, currentYear, children }: {
   role: "batting" | "pitching"; view: RankView; kind: string;
-  years: number[]; selectedYear: number;
+  years: number[]; selectedYear: number; currentYear: number | null;
   children: ReactNode;
 }) {
   const router = useRouter();
   const push = (nextRole: string, nextView: RankView) =>
-    router.push(hrefFor(nextRole, nextView, kind, selectedYear, years[0]));
+    router.push(hrefFor(nextRole, nextView, kind, selectedYear, currentYear));
   const groupLabel = GROUPS.find((g) => g.value === role)?.label ?? "";
   const viewLabel = VIEW_ITEMS.find((v) => v.value === view)?.label ?? "";
   return (
@@ -54,7 +56,7 @@ export function RankNav({ role, view, kind, years, selectedYear, children }: {
         onGroupChange={(nextRole) => push(nextRole, view)}
         onItemChange={(nextView) => push(role, nextView)}
         controls={
-          <LevelYearNav kind={kind} years={years} selectedYear={selectedYear} base={BASE[role]}
+          <LevelYearNav kind={kind} years={years} selectedYear={selectedYear} currentYear={currentYear} base={BASE[role]}
             params={{ view: view === "list" ? undefined : view }} />
         } />
     </StickyNavBar>

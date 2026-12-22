@@ -88,7 +88,7 @@ export default async function PitchersPage({ searchParams }: { searchParams: Pro
         </p>
       </header>
 
-      <RankNav role="pitching" view={view} kind={kind} years={years} selectedYear={selectedYear}>
+      <RankNav role="pitching" view={view} kind={kind} years={years} selectedYear={selectedYear} currentYear={scope.currentYear}>
 
       {!leadersR.ok ? (
         <SourceUnavailable label={view === "awards" ? "獎項排行榜" : "投手排行"} className="py-8" />

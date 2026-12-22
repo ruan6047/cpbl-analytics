@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON
+from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.ingest.splits_calc import VENUE_OFFICIAL
@@ -230,7 +230,7 @@ def _canon(venue: str) -> str:
 @router.get("/api/v1/venues/{venue}/factors")
 def venue_factors(venue: str,
                   from_year: int = Query(DATA_FROM_YEAR, ge=DATA_FROM_YEAR),
-                  to_year: int = Query(DEFAULT_SEASON)) -> dict:
+                  to_year: int = Query(default_factory=current_season)) -> dict:
     """球場 park factor（主客對照法）：R/HR/XBH/H/BB/SO 逐季＋合併。
 
     PF>1＝該球場放大該事件。一律附 games 樣本與 low_sample 旗標；
@@ -254,7 +254,7 @@ def venue_factors(venue: str,
 @router.get("/api/v1/venues/{venue}/stats")
 def venue_stats(venue: str,
                 from_year: int = Query(DATA_FROM_YEAR, ge=DATA_FROM_YEAR),
-                to_year: int = Query(DEFAULT_SEASON)) -> dict:
+                to_year: int = Query(default_factory=current_season)) -> dict:
     """球場打擊環境逐年：AVG/OBP/SLG/OPS、HR/SO/BB 率、滾飛出局比 GO/AO＋聯盟同年基準。
 
     來源＝splits 球場 family 全選手合計（2018+ 重算；kind A）。

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode } from "react";
 import { MainTabs, TabPanel, mainTabId } from "@/components/hierarchical-tabs";
 import { LevelYearNav } from "@/components/level-year-nav";
+import { yearParam } from "@/components/year-select";
 import { NavBarRow, StickyNavBar } from "@/components/sticky-nav-bar";
 
 // 戰績頁一體式導覽欄（§4.3 A2 定案）：賽季階段 seg＝主分頁（單層 tablist），
@@ -13,8 +14,8 @@ import { NavBarRow, StickyNavBar } from "@/components/sticky-nav-bar";
 // 頁面內容以 children 傳入，接在頁籤帶下的同色 TabPanel（#218 頁籤＋面板）。
 const STANDINGS_PANEL = "standings-panel";
 
-export function StandingsNav({ kind, years, selectedYear, seg, segs, children }: {
-  kind: string; years: number[]; selectedYear: number; seg: number;
+export function StandingsNav({ kind, years, selectedYear, currentYear, seg, segs, children }: {
+  kind: string; years: number[]; selectedYear: number; currentYear: number | null; seg: number;
   segs: { v: number; label: string }[];
   children: ReactNode;
 }) {
@@ -23,7 +24,8 @@ export function StandingsNav({ kind, years, selectedYear, seg, segs, children }:
     const p = new URLSearchParams();
     if (kind === "D") p.set("kind", "D");
     // selectedYear=0＝年度未知（#441 年度清單取不到且網址未指定）：不寫進網址。
-    if (selectedYear && selectedYear !== years[0]) p.set("year", String(selectedYear));
+    const y = yearParam(selectedYear, currentYear);
+    if (y) p.set("year", y);
     if (v !== "0") p.set("seg", v);
     const qs = p.toString();
     router.push(qs ? `/standings?${qs}` : "/standings");
@@ -38,7 +40,7 @@ export function StandingsNav({ kind, years, selectedYear, seg, segs, children }:
             items={segs.map((s) => ({ value: String(s.v), label: s.label }))} />
         }
         controls={
-          <LevelYearNav kind={kind} years={years} selectedYear={selectedYear} base="/standings"
+          <LevelYearNav kind={kind} years={years} selectedYear={selectedYear} currentYear={currentYear} base="/standings"
             params={{ seg: seg ? String(seg) : undefined }} />
         }
       />

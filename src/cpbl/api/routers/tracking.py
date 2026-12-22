@@ -6,7 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON, _batted_result, _dicts
+from cpbl.api.helpers import _batted_result, _dicts
+from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.ingest.advanced_snapshot import gating_predicate
 
@@ -34,7 +35,7 @@ PT_EXPR = (
 
 
 @router.get("/api/v1/players/{player_id}/advanced")
-def player_advanced(player_id: str, season: int = Query(DEFAULT_SEASON),
+def player_advanced(player_id: str, season: int = Query(default_factory=current_season),
                     kind_code: str = Query("A", pattern="^(A|D)$")) -> dict:
     """官方進階數據（stats.cpbl）+ 官方 PR。batting=進攻、pitching=被打。kind_code：A=一軍 D=二軍。"""
     out: dict[str, Any] = {"player_id": player_id, "season": season, "kind_code": kind_code,
@@ -69,7 +70,7 @@ def _zone_result(pitch_call: str | None, content: str | None) -> str:
 def player_discipline(
     player_id: str,
     role: str = Query("batting", pattern="^(batting|pitching)$"),
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|D)$"),
 ) -> dict:
     """好球帶紀律（自 pitch_tracking 計算）。batting=該打者面對；pitching=該投手誘導。
@@ -185,7 +186,7 @@ def player_discipline(
 def player_arsenal(
     player_id: str,
     role: str = Query("pitching", pattern="^(batting|pitching)$"),
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
 ) -> dict:
     """球種應對：自 pitch_tracking 按推算球種彙總。pitching=投手配球、batting=打者面對。
     回每球種：球數、用球/面對%、均速、(投手)轉速、揮空%、(打者)擊球初速。球種為推算（見 PT_EXPR）。"""
@@ -220,7 +221,7 @@ def player_arsenal(
 @router.get("/api/v1/players/{player_id}/movement")
 def player_movement(
     player_id: str,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|D)$"),
 ) -> dict:
     """球種位移（ML-PT2 Phase1）：逐球 IVB×HB 散點 + 本人/聯盟各球種平均（投手）。
@@ -341,7 +342,7 @@ def _count_bucket(b: int, s: int) -> str:
 def player_pitch_mix(
     player_id: str,
     role: str = Query("pitching", pattern="^(batting|pitching)$"),
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|D)$"),
 ) -> dict:
     """配球傾向：不同球數情境下各推算球種占比。pitching=投手配球、batting=打者面對。kind_code：A=一軍 D=二軍。"""

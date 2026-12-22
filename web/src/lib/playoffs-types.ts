@@ -123,9 +123,10 @@ export type PlayoffsOverview = {
   };
 };
 
-/** `series` 未指定 ⇒ 不帶參數，後端用 S02 預設系列（與未加 `?series=` 前的網址相同）。 */
-export function overviewPath(year: number, series: PlayoffsSeriesCode | null = null): string {
-  return `/api/v1/playoffs/overview?season=${year}${series ? `&series=${series}` : ""}`;
+/** `series` 未指定 ⇒ 不帶參數，後端用 S02 預設系列（與未加 `?series=` 前的網址相同）；`year` 為 null ⇒ 後端用本季（#490）。 */
+export function overviewPath(year: number | null, series: PlayoffsSeriesCode | null = null): string {
+  const query = [year != null && `season=${year}`, series && `series=${series}`].filter(Boolean).join("&");
+  return `/api/v1/playoffs/overview${query && `?${query}`}`;
 }
 
 export function watchPath(year: number, series: PlayoffsSeriesCode, game: number | null): string {
@@ -157,7 +158,7 @@ export function parseYearParam(raw: string | string[] | undefined, fallback: num
 }
 
 /** SSR 取 overview（`no-store`）。失敗回 null，由頁面顯示第 1 區讀取失敗。 */
-export async function fetchPlayoffsOverview(year: number, series: PlayoffsSeriesCode | null = null): Promise<PlayoffsOverview | null> {
+export async function fetchPlayoffsOverview(year: number | null, series: PlayoffsSeriesCode | null = null): Promise<PlayoffsOverview | null> {
   const base = process.env.API_URL ?? "http://localhost:4001";
   try {
     const res = await fetch(`${base}${overviewPath(year, series)}`, {

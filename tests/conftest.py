@@ -287,3 +287,13 @@ def _isolate_response_cache(monkeypatch):
     response_cache.CACHE.clear()
     yield
     response_cache.CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_current_season():
+    """#490：本季狀態（首場日、只升不降的下限）是行程全域的，測試之間要清掉。"""
+    from cpbl.api import season
+
+    season.reset_for_test()
+    yield
+    season.reset_for_test()

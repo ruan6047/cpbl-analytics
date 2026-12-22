@@ -187,7 +187,7 @@ class Stint:
 
 def _first_season(start: date, games: Sequence[TeamGame]) -> int:
     """還沒帶過比賽的人從哪一季開始算：起始日期之後該年還有比賽 ⇒ 當年；該年賽程都已結束 ⇒ 隔年；
-    資料庫沒有該隊該年賽程 ⇒ 當年。⛔ 不看 ``DEFAULT_SEASON`` 或資料表的最大年份（跳年不同步會誤判）。"""
+    資料庫沒有該隊該年賽程 ⇒ 當年。⛔ 不看 API 的本季（``cpbl.api.season``）或資料表的最大年份（跳年不同步會誤判）。"""
     season = [g for g in games if g.year == start.year]
     if not season or any(g.game_date >= start and (g.result or g.upcoming) for g in season):
         return start.year

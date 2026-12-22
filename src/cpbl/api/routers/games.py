@@ -9,7 +9,6 @@ from fastapi import APIRouter, Query
 
 from cpbl.api.coalesce import coalesced
 from cpbl.api.helpers import (
-    DEFAULT_SEASON,
     OFFICIAL_SCHEDULE_ORDER_BY,
     SOURCE_REVISION_ORDER_BY,
     _batted_result,
@@ -18,6 +17,7 @@ from cpbl.api.helpers import (
     official_status,
 )
 from cpbl.api.live_cache import get_public_live_snapshot, status_snapshot
+from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence, requires_official_completion
 from cpbl.db import conn
 from cpbl.models import as_of, matchup, pitch_type_live, pitcher_decisions
@@ -126,7 +126,7 @@ def _build_game_status(
 @router.get("/api/v1/games/{game_sno}/status")
 def game_status(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
 ) -> dict:
     """單場官方 raw 狀態與各來源 freshness；證據不足時 fail closed。"""
@@ -173,7 +173,7 @@ def game_status(
 
 @router.get("/api/v1/games/calendar")
 def games_calendar(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A"),
 ) -> dict:
     """整季所有場次（已完成 + 未開打，含季後賽）供月曆呈現。每筆帶比分/狀態/勝敗投/先發/
@@ -235,7 +235,7 @@ def _season_closure(season: int) -> dict | None:
 @router.get("/api/v1/games/recent")
 def games_recent(
     limit: int = Query(40, ge=1, le=600),
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A"),
 ) -> dict:
     """某年某層級已完成比賽列表（供球隊頁近期戰績等）。"""
@@ -341,7 +341,7 @@ def _as_of_hitter_ids(livelog: list[dict], batting: list[dict], snapshot: dict |
 @router.get("/api/v1/games/{game_sno}/live")
 def game_live(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
 ) -> dict:
     """單場賽況：賽事資訊 + 逐局比分 + 逐打席事件流 + 雙方 box score + 關鍵球員。"""
@@ -580,7 +580,7 @@ def _wp_tables(span: str, kind: str):
 @router.get("/api/v1/games/{game_sno}/winprob")
 def game_winprob(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
 ) -> dict:
     """逐打席主隊勝率（推算）：自建 run_dist × WE 邊界 DP（span 2018-2025 一軍）。
@@ -725,7 +725,7 @@ def _record_text(pre: int, this: int, other_max: int, label: str, unit: str) -> 
 @router.get("/api/v1/games/{game_sno}/milestones")
 def game_milestones(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
 ) -> dict:
     """本場達成的生涯里程碑（安×500/轟×50/打點×500/盜×100/出賽×500；投手 K×500/出賽×500/勝投×50）
