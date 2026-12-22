@@ -358,7 +358,7 @@ shell 沒有 argparse，判準原本是一條寬鬆正則（「有 `getopts`／`
 | `com.cpbl.scrape-daily.plist` | 常設工具 | `scripts/` | ✅ | 唯讀 | — | — | — | ⚠️ 未查證 |
 | `com.cpbl.weekly-box-revisions.plist` | 常設工具 | `scripts/` | ✅ | 唯讀 | — | — | — | ⚠️ 未查證 |
 | `com.cpbl.weekly-game-pitches.plist` | 常設工具 | `scripts/` | ✅ | 唯讀 | — | — | — | ⚠️ 未查證 |
-| `compare_head_managers.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ✅ --help 安全 | — | 歷任總教練全面比對（#494）：正式站回應存檔，逐列比對兩頁、加總、任期年份與修正前後差異。 | ⚠️ 未查證 |
+| `compare_head_managers.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ✅ --help 安全 | — | 歷任總教練全面比對（#494）：正式站回應存檔，逐列比對兩頁、戰績、任期、冠軍數、球風標記與修正前後差異。 | ⚠️ 未查證 |
 | `jobs.py` | 常設工具 | `scripts/` | ✅ | **寫** | ✅ --help 安全 | — | #393 Linux jobs：沿原業務入口直寫同一 DB；排程生命週期由主站承接。 | ⚠️ 未查證 |
 | `pa_transition_taxonomy.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ✅ --help 安全 | GAME-RECAP-PA1-TAXONOMY1 | GAME-RECAP-PA1-TAXONOMY1：canonical PA 狀態機 transition taxonomy 唯讀稽核。 | canonical taxonomy 的產生器（唯讀）；產物勿手改，改了要重跑 |
 | `pi_evening_handoff.py` | 常設工具 | `scripts/` | ✅ | 唯讀 | ⚠️ --help 不安全 | — | 由 jobs.py 的 Pi 晚間路徑發送 Box／PA 和評估 metadata，並點讀自己的回執。 | ⚠️ 未查證 |

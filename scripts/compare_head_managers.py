@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 # LIFECYCLE: standing · 常設工具——這就是給你跑的；不要刪
-"""歷任總教練全面比對（#494）：正式站回應存檔，逐列比對兩頁、加總、任期年份與修正前後差異。
+"""歷任總教練全面比對（#494）：正式站回應存檔，逐列比對兩頁、戰績、任期、冠軍數、球風標記與修正前後差異。
 
 用法（步驟見 docs/AI_RUNBOOK.md §3〈總教練舊資料校正（#494）〉）：
   uv run python scripts/compare_head_managers.py fetch DIR             # 只做 HTTP GET，約 84 次，每次間隔 0.3 秒
-  uv run python scripts/compare_head_managers.py check DIR             # 單一時點：兩頁一致、加總、沒執教的年份
-  uv run python scripts/compare_head_managers.py diff BEFORE AFTER     # 修正前後：只有校正檔列的人可以變
+  uv run python scripts/compare_head_managers.py check DIR             # 單一時點：列齊全、兩頁一致、戰績、冠軍數、球風標記
+  uv run python scripts/compare_head_managers.py diff BEFORE AFTER     # 修正前後：只有校正檔列的人可以變，並對 AFTER 做一次 check
 
 唯讀：不連資料庫。``check``／``diff`` 只讀存檔與 repo 內的資源檔，不上網。
-退出碼：0 全部符合；1 有不符（逐列印出）；2 參數錯或存檔不完整。
+退出碼：0 全部符合；1 有不符（逐列印出）；2 參數錯、存檔不完整或有重複列。
+rc=0 不包含印成「請人工核對」（同一季有兩位以上總教練的球風標記）與「只有維基一個來源」的項目。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.parse
@@ -23,18 +25,16 @@ from pathlib import Path
 from typing import Any
 
 from cpbl import head_managers as hm
+from cpbl.api.team_style import season_managers
 
 BASE_URL = "https://cpbl.ruan-ruan.com"
 INTERVAL_SECONDS = 0.3
 TEAMS = {code: short for short, code in hm.TEAM_CODES.items()}
-# 任期中間沒有執教的年份（球團, 姓名）；逐年依據見 #494 規劃 §2。
-NOT_COACHING: dict[tuple[str, str], tuple[int, ...]] = {
-    ("AAA011", "徐生明"): (1994, 1995),
-    ("ADD011", "羅國璋"): (2008, 2009, 2010, 2011, 2012),
-    ("AEO011", "劉榮華"): (2007, 2009, 2010),
-    ("AJL011", "蔡榮宗"): (2004, 2005, 2006, 2007, 2008, 2009),
-    ("AJL011", "洪一中"): (2010,),
-}
+ROOT = Path(__file__).resolve().parents[1]
+# 頁面以外的對照基準：兩頁、兩個時點一起缺或一起錯時，只有它們看得出來。
+WIKI_ROWS = ROOT / "tests" / "fixtures" / "managers_wiki_through_2025.json"  # 維基 2025 以前全部的列
+TITLES_SQL = ROOT / "migrations" / "054_championship_managers.sql"           # 2025 以前奪冠總教練（唯一事實來源）
+_TITLE_RE = re.compile(r"^\s*\((\d{4}), '([^']+)',\s*'([A-Z0-9]{6})'", re.MULTILINE)
 # 逐年數字只有維基一個來源（淡江棒球維基館沒有對應列）：一致與加總相符不代表核對過。
 WIKI_ONLY = ("林家祥 1997、1998", "町田行彥 1997", "寺岡孝 1999", "榊原良行 2004", "大威 2014", "張建銘 2016",
              "許聖杰 2017", "高志綱 2022", "陳江和 2023")
@@ -81,18 +81,25 @@ def load(directory: Path) -> tuple[dict[Key, Row], dict[Key, Row], dict[str, dic
     def read(path: Path) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def add(rows: dict[Key, Row], page: str, row: Row) -> None:
+        key = (row["team"], row["name"], row["from"])
+        if key in rows:
+            raise ValueError(f"{page}有重複列：{key}")
+        rows[key] = row
+
     team: dict[Key, Row] = {}
     coach: dict[Key, Row] = {}
-    for code in TEAMS:
-        for m in read(directory / f"players-{code}.json")["managers"]:
-            key = (code, m["name"], m["from"])
-            if key in team:
-                raise ValueError(f"球隊頁有重複列：{key}")
-            team[key] = _row(code, m["name"], m["from"], m["to"], m, "t")
+    styles: dict[str, dict[int, str | None]] = {}
+    for code, short in TEAMS.items():
+        managers = read(directory / f"players-{code}.json")["managers"]
+        styles[code] = {s["year"]: s["manager"] for s in read(directory / f"style-{code}.json")["seasons"]}
+        if not managers or not styles[code]:
+            raise ValueError(f"{short}沒有歷任總教練或球風資料")
+        for m in managers:
+            add(team, "球隊頁", _row(code, m["name"], m["from"], m["to"], m, "t"))
     for name in sorted({name for _, name, _ in team}):
         for e in read(directory / "coach" / f"{name}.json")["manager_eras"]:
-            coach[e["team_code"], name, e["from_year"]] = _row(e["team_code"], name, e["from_year"], e["to_year"], e, "ties")
-    styles = {code: {s["year"]: s["manager"] for s in read(directory / f"style-{code}.json")["seasons"]} for code in TEAMS}
+            add(coach, "教練頁", _row(e["team_code"], name, e["from_year"], e["to_year"], e, "ties"))
     return team, coach, styles
 
 
@@ -103,36 +110,74 @@ def show(r: Row | None) -> str:
     return f"{r['from']}–{r['to']} {record} 季後賽 {r['postseason']} 冠軍 {r['championships']}"
 
 
+def missing_rows(team: dict[Key, Row]) -> list[str]:
+    """該有卻沒有的列：2025 以前＝維基固定資料套用校正檔；2026 起＝名單上每隊的現任者。"""
+    data = json.loads(WIKI_ROWS.read_text(encoding="utf-8"))
+    wiki = hm.apply_corrections([dict(zip(data["columns"], r, strict=True)) for r in data["rows"]], hm.load_corrections())
+    problems = [f"沒有這一列：{TEAMS[code]} {name} {first}" for code, name, first in
+                sorted({(r["team_code"], r["name"], r["from_year"]) for r in wiki} - team.keys())]
+    current = {t.team_code: t.name for t in hm.load_terms()}
+    return problems + [f"現任總教練沒有 {hm.FIRST_YEAR} 起的任期：{TEAMS[code]} {name}" for code, name in current.items()
+                       if not any(k[:2] == (code, name) and r["to"] >= hm.FIRST_YEAR for k, r in team.items())]
+
+
+def style_problems(team: dict[Key, Row], styles: dict[str, dict[int, str | None]]) -> list[str]:
+    """球風標記：2025 以前＝研究凍結的判定；2026 起每個打過的球季都要有，且標的是該季帶過比賽的人。"""
+    want: dict[tuple[str, int], set[str | None]] = {(r["franchise"], r["year"]): {r["main_manager"]} for r in season_managers()}
+    for code, short in TEAMS.items():
+        rows = [r for r in team.values() if r["team"] == code and not r["not_yet_played"]]
+        for year in range(hm.FIRST_YEAR, max((r["to"] for r in rows), default=0) + 1):
+            names = {r["name"] for r in rows if r["from"] <= year <= r["to"]}
+            want[code, year] = names
+            if len(names) > 1:  # 存檔沒有逐季場數，判不出誰帶最多場；同場數時不標也是對的
+                want[code, year] = {*names, None}
+                print(f"請人工核對：球風 {short} {year} 標 {styles[code].get(year) or '不標'}，"
+                      f"該季有{'、'.join(sorted(names))}，要標帶最多場例行賽的人，場數相同不標")
+    return [f"球風 {TEAMS[code]} {year} 標記不符：{styles[code].get(year, '沒有這一季')}，應為 {'或'.join(n or '不標' for n in sorted(names, key=str))}"
+            for (code, year), names in sorted(want.items()) if year not in styles[code] or styles[code][year] not in names]
+
+
 def check(directory: Path) -> list[str]:
-    team, coach, _ = load(directory)
+    team, coach, styles = load(directory)
     print(f"球隊頁 {len(team)} 列、教練頁 {len(coach)} 列、{len({k[:2] for k in team})} 組（球團, 姓名）")
     problems = [f"兩頁不同：{TEAMS[k[0]]} {k[1]}　球隊頁 {show(team.get(k))}　教練頁 {show(coach.get(k))}"
                 for k in sorted(team.keys() | coach.keys()) if team.get(k) != coach.get(k)]
+    problems += missing_rows(team)
+    titles = [(name, code, int(year)) for year, name, code in _TITLE_RE.findall(TITLES_SQL.read_text(encoding="utf-8"))]
+    absent_years = hm.load_not_coaching()
     for r in team.values():
         label = f"{TEAMS[r['team']]} {r['name']} {show(r)}"
         record = [r[k] for k in ("g", "w", "l", "t")]
         if r["unverified"]:
             print(f"無法確認（不顯示戰績）：{label}")
-            if record != [None] * 4:
+            if [*record, r["win_pct"]] != [None] * 5:
                 problems.append(f"標了無法確認卻有戰績：{label}")
         elif None in record:
             problems.append(f"戰績是空的卻沒標無法確認：{label}")
         elif sum(record[1:]) != record[0]:
             problems.append(f"勝敗和相加 {sum(record[1:])} 不等於場數：{label}")
-        if absent := [y for y in NOT_COACHING.get((r["team"], r["name"]), ()) if r["from"] <= y <= r["to"]]:
+        elif r["win_pct"] != (round(r["w"] / (r["w"] + r["l"]), 3) if r["w"] + r["l"] else None):
+            problems.append(f"勝率與勝敗不符：{label}")
+        won = sum(1 for name, code, year in titles if (name, code) == (r["name"], r["team"]) and r["from"] <= year <= r["to"])
+        # 奪冠清單到 2025；2026 起由正式庫自動補列，這裡只限定不超過任期內的年數
+        most = won + max(0, r["to"] - max(r["from"], hm.FIRST_YEAR) + 1)
+        if not won <= r["championships"] <= most:
+            problems.append(f"冠軍數應為 {won if won == most else f'{won}–{most}'}：{label}")
+        if absent := [y for y in absent_years.get((r["team"], r["name"]), ()) if r["from"] <= y <= r["to"]]:
             problems.append(f"任期含沒執教的年份 {absent}：{label}")
+    problems += style_problems(team, styles)
     print("只有維基一個來源、沒有另外核對：" + "、".join(WIKI_ONLY))
     return problems
 
 
 def diff(before: Path, after: Path) -> list[str]:
+    problems = check(after)  # 兩個時點一起錯時沒有差異，所以 AFTER 本身也要符合
     old, _, old_styles = load(before)
     new, _, new_styles = load(after)
     want: dict[tuple[str, str], set[tuple]] = {}
     for c in hm.load_corrections():
         want.setdefault((c["team_code"], c["name"]), set()).add(
-            (c["from_year"], c["to_year"], c["g"], c["w"], c["l"], c["ties"]))
-    problems = []
+            (c["from_year"], c["to_year"], c["g"], c["w"], c["l"], c["ties"], c["win_pct"], c["postseason"]))
     same = 0
     for person in sorted({k[:2] for k in old} | {k[:2] for k in new}):
         a = [r for k, r in sorted(old.items()) if k[:2] == person]
@@ -146,7 +191,8 @@ def diff(before: Path, after: Path) -> list[str]:
             same += len(a)
         if sum(r["championships"] for r in a) != sum(r["championships"] for r in b):
             problems.append(f"冠軍數總和變了：{TEAMS[person[0]]} {person[1]}")
-        if person in want and {(r["from"], r["to"], r["g"], r["w"], r["l"], r["t"]) for r in b} != want[person]:
+        if person in want and {(
+                r["from"], r["to"], r["g"], r["w"], r["l"], r["t"], r["win_pct"], r["postseason"]) for r in b} != want[person]:
             problems.append(f"與校正檔不同：{TEAMS[person[0]]} {person[1]}")
     print(f"沒有變的列：{same}")
     for code, short in TEAMS.items():
