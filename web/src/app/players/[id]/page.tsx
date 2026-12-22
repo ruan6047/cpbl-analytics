@@ -2,11 +2,13 @@
 
 // 球員旗艦頁：scope、role、view、level 四軸分離，URL 為單一事實來源。
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type PlayerProfile, type StatRow, detail } from "@/lib/client";
 import { EmptyState } from "@/components/ui";
 import { ContextSwitcher, HierarchicalTabs, TabPanel, type HierarchicalTabGroup } from "@/components/hierarchical-tabs";
 import { StickyNavBar } from "@/components/sticky-nav-bar";
+import { TraitsContent, type TraitsData } from "@/components/traits-content";
+import { createSeasonLoader, useSeasonAnswer } from "@/lib/season-answer";
 import { codeFromName, teamColor } from "@/lib/teams";
 import { type Ability, type CareerStats, type Disc, type Role } from "./lib";
 import {
@@ -18,7 +20,7 @@ import { type FieldLeague, FieldingSection } from "./fielding";
 import { PlayerMatchupsSection } from "./matchups-section";
 import { PlayerHero } from "./hero";
 import { SabrSection } from "./sabr";
-import { CareerSummary, SeasonSection, TraitsChips } from "./season";
+import { CareerSummary, SeasonSection } from "./season";
 import { BattedMixSection, MovementSection, type Movement, QualitySection, TrackingSection } from "./tracking";
 import { CareerTrendCard, SeasonTrendCard, VsTeamCard } from "./trend";
 
@@ -38,6 +40,13 @@ const PLAYER_TAB_GROUPS: readonly HierarchicalTabGroup<PlayerScope, PlayerView>[
     items: viewsFor(scope).map((view) => ({ value: view, label: VIEW_LABEL[view] })),
   }));
 
+/** 依身分抓的資料各存一份：載入快取按身分分組，共用一格會在打擊↔投球來回時顯示成另一個身分的資料。 */
+function useByRole<T>(role: Role): [T | null, (role: Role, value: T | null) => void] {
+  const [held, setHeld] = useState<Partial<Record<Role, T | null>>>({});
+  const set = useCallback((r: Role, value: T | null) => setHeld((prev) => ({ ...prev, [r]: value })), []);
+  return [held[role] ?? null, set];
+}
+
 export default function PlayerPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -48,31 +57,40 @@ export default function PlayerPage() {
   const [notFound, setNotFound] = useState(false);
   const [season, setSeason] = useState<{ batting: StatRow | null; pitching: StatRow | null } | null>(null);
   const [advanced, setAdvanced] = useState<{ batting: StatRow | null; pitching: StatRow | null } | null>(null);
-  const [disc, setDisc] = useState<Disc | null>(null);
-  const [pitchMix, setPitchMix] = useState<{ bucket: string; n: number; mix: { pitch_type: string; pct: number }[] }[] | null>(null);
-  const [arsenal, setArsenal] = useState<{ pitch_type: string; n: number; usage: number;
-    avg_speed: number | null; avg_spin: number | null; whiff_pct: number | null; avg_ev: number | null }[] | null>(null);
   const [mov, setMov] = useState<Movement | null>(null);
   const [fielding, setFielding] = useState<StatRow[] | null>(null);
   const [fieldingCareer, setFieldingCareer] = useState<StatRow[] | null>(null);
   const [fieldFromYear, setFieldFromYear] = useState<number | null>(null);
   const [fieldLeague, setFieldLeague] = useState<FieldLeague | undefined>();
   const [qualifyOuts, setQualifyOuts] = useState<number | undefined>();
-  const [vsTeam, setVsTeam] = useState<StatRow[] | null>(null);
   const [career, setCareer] = useState<StatRow[] | null>(null);
   const [careerMonthly, setCareerMonthly] = useState<StatRow[] | null>(null);
-  const [trend, setTrend] = useState<StatRow[] | null>(null);
   const [careerStats, setCareerStats] = useState<CareerStats | null>(null);
   const [ability, setAbility] = useState<Ability | null>(null);
 
+  // 本季年份（#478）：這一頁唯一的來源，規則見 season-answer.ts。送請求只用 answer，shown 只供頁首標示。
+  const { answer, shown, ask } = useSeasonAnswer(`${id}?${params.toString()}`);
+  // 本季資料一律走這裡：帶同一個確認過的年份（查不到就不帶，由 API 決定），換季就重抓，過時的回應丟掉。
+  const seasonLoader = useRef(createSeasonLoader());
+  const loadSeason = useCallback((group: string, key: string, clear: () => void,
+    run: (year: number | undefined, fresh: <T>(set: (v: T) => void) => (v: T) => void, drop: () => void) => void, eager = false) => {
+    const next = seasonLoader.current(group, key, answer, eager);
+    if (!next) return;
+    clear();
+    if (next !== "clear") run(answer?.year ?? undefined, (set) => (v) => { if (next.live()) set(v); }, next.drop);
+  }, [answer]);
+
+  useEffect(() => { setNotFound(false); setProfile(null); setCareerStats(null); }, [id]);
+  // 首屏先抓、換季重抓；重抓失敗時留著原本的，下一次操作再試。
   useEffect(() => {
-    setNotFound(false);
-    setProfile(null);
-    detail.profile(id).then((d) => d.player ? setProfile(d.player) : setNotFound(true))
-      .catch(() => setNotFound(true));
-    detail.careerStats(id).then(setCareerStats).catch(() => setCareerStats(null));
-    detail.abilityCard(id).then(setAbility).catch(() => setAbility(null));
-  }, [id]);
+    loadSeason("profile", id, () => {}, (year, fresh, drop) => {
+      detail.profile(id, year).then(fresh((d) => d.player ? setProfile(d.player) : setNotFound(true)))
+        .catch(fresh(() => { drop(); setNotFound(true); }));
+    }, true);
+    loadSeason("careerStats", id, () => {}, (_year, fresh, drop) => {
+      detail.careerStats(id).then(fresh(setCareerStats)).catch(fresh(drop));
+    }, true);
+  }, [id, loadSeason]);
 
   const roles: Role[] = [];
   if (profile?.is_batter || profile?.was_batter || profile?.farm_batter) roles.push("batting");
@@ -85,6 +103,13 @@ export default function PlayerPage() {
     level: params.get("level"),
     sec: params.get("sec"),
   }, roles, isRetired, profile?.roster_level);
+  const [disc, setDisc] = useByRole<Disc>(nav.role);
+  const [pitchMix, setPitchMix] = useByRole<{ bucket: string; n: number; mix: { pitch_type: string; pct: number }[] }[]>(nav.role);
+  const [arsenal, setArsenal] = useByRole<{ pitch_type: string; n: number; usage: number;
+    avg_speed: number | null; avg_spin: number | null; whiff_pct: number | null; avg_ev: number | null }[]>(nav.role);
+  const [vsTeam, setVsTeam] = useByRole<StatRow[]>(nav.role);
+  const [trend, setTrend] = useByRole<StatRow[]>(nav.role);
+  const [traits, setTraits] = useByRole<TraitsData>(nav.role);
 
   const replaceNav = (patch: Partial<{ scope: PlayerScope; view: PlayerView; role: Role; level: PlayerLevel }>) => {
     const next = new URLSearchParams(params.toString());
@@ -105,57 +130,63 @@ export default function PlayerPage() {
     if (tracker.current(group, key)) run();
   };
 
+  useEffect(() => {
+    loadSeason("ability", id, () => setAbility(null), (year, fresh) => {
+      detail.abilityCard(id, year).then(fresh(setAbility)).catch(fresh(() => setAbility(null)));
+    });
+  }, [id, loadSeason]);
+
   // 本季資料只在本季 scope 載入；生涯畫面不再背景載入或渲染本季總覽。
   useEffect(() => {
     if (!profile || nav.scope !== "season") return;
-    once(loadGroup("season"), `${id}-${nav.level}`, () => {
-      setSeason(null);
-      detail.season(id, nav.level).then(setSeason).catch(() => setSeason(null));
+    loadSeason(loadGroup("season"), `${id}-${nav.level}`, () => setSeason(null), (year, fresh) => {
+      detail.season(id, nav.level, year).then(fresh(setSeason)).catch(fresh(() => setSeason(null)));
     });
     if (nav.view === "overview" || nav.view === "tracking") {
-      once(loadGroup("advanced"), `${id}-${nav.level}`, () => {
-        setAdvanced(null);
-        detail.advanced(id, nav.level).then(setAdvanced).catch(() => setAdvanced(null));
+      loadSeason(loadGroup("advanced"), `${id}-${nav.level}`, () => setAdvanced(null), (year, fresh) => {
+        detail.advanced(id, nav.level, year).then(fresh(setAdvanced)).catch(fresh(() => setAdvanced(null)));
       });
     }
-  }, [id, nav.scope, nav.view, nav.level, profile]);
+  }, [id, nav.scope, nav.view, nav.level, profile, loadSeason]);
 
   useEffect(() => {
     if (!profile || nav.scope !== "season" || nav.view !== "overview") return;
-    once(loadGroup("trend", nav.role), `${id}-${nav.role}`, () => {
-      setTrend(null);
-      detail.trend(id, nav.role).then((d) => setTrend(d.items)).catch(() => setTrend([]));
+    loadSeason(loadGroup("trend", nav.role), `${id}-${nav.role}`, () => setTrend(nav.role, null), (year, fresh) => {
+      detail.trend(id, nav.role, year).then(fresh((d) => setTrend(nav.role, d.items))).catch(fresh(() => setTrend(nav.role, [])));
     });
-  }, [id, nav.scope, nav.view, nav.role, profile]);
+    if (isRetired) return;
+    loadSeason(loadGroup("traits", nav.role), `${id}-${nav.role}`, () => setTraits(nav.role, null), (year, fresh) => {
+      detail.traits(id, nav.role, year).then(fresh((d) => setTraits(nav.role, d))).catch(fresh(() => setTraits(nav.role, null)));
+    });
+  }, [id, nav.scope, nav.view, nav.role, profile, isRetired, loadSeason, setTrend, setTraits]);
 
   useEffect(() => {
     if (!profile || nav.scope !== "season" || nav.view !== "tracking") return;
-    once(loadGroup("tracking", nav.role), `${id}-${nav.role}-${nav.level}`, () => {
-      setDisc(null);
-      setPitchMix(null);
-      setArsenal(null);
-      detail.discipline(id, nav.role, nav.level).then((d) => setDisc(d as Disc)).catch(() => setDisc(null));
-      detail.pitchMix(id, nav.role, nav.level).then((d) => setPitchMix(d.items)).catch(() => setPitchMix([]));
-      if (nav.level === "A") detail.arsenal(id, nav.role).then((d) => setArsenal(d.items)).catch(() => setArsenal([]));
-      else setArsenal([]);
+    loadSeason(loadGroup("tracking", nav.role), `${id}-${nav.role}-${nav.level}`, () => {
+      setDisc(nav.role, null);
+      setPitchMix(nav.role, null);
+      setArsenal(nav.role, null);
+    }, (year, fresh) => {
+      detail.discipline(id, nav.role, nav.level, year).then(fresh((d) => setDisc(nav.role, d as Disc))).catch(fresh(() => setDisc(nav.role, null)));
+      detail.pitchMix(id, nav.role, nav.level, year).then(fresh((d) => setPitchMix(nav.role, d.items))).catch(fresh(() => setPitchMix(nav.role, [])));
+      if (nav.level === "A") detail.arsenal(id, nav.role, year).then(fresh((d) => setArsenal(nav.role, d.items))).catch(fresh(() => setArsenal(nav.role, [])));
+      else setArsenal(nav.role, []);
     });
     if (nav.role === "pitching") {
-      once(loadGroup("movement"), `${id}-${nav.level}`, () => {
-        setMov(null);
-        detail.movement(id, nav.level).then(setMov).catch(() => setMov(null));
+      loadSeason(loadGroup("movement"), `${id}-${nav.level}`, () => setMov(null), (year, fresh) => {
+        detail.movement(id, nav.level, year).then(fresh(setMov)).catch(fresh(() => setMov(null)));
       });
     }
-  }, [id, nav.scope, nav.view, nav.role, nav.level, profile]);
+  }, [id, nav.scope, nav.view, nav.role, nav.level, profile, loadSeason, setDisc, setPitchMix, setArsenal]);
 
   useEffect(() => {
     if (!profile || nav.view !== "splits") return;
     if (nav.scope === "season") {
-      once(loadGroup("splits", nav.role), `${id}-${nav.role}`, () => {
-        setVsTeam(null);
-        detail.vsTeam(id, nav.role).then((d) => setVsTeam(d.items)).catch(() => setVsTeam([]));
+      loadSeason(loadGroup("splits", nav.role), `${id}-${nav.role}`, () => setVsTeam(nav.role, null), (year, fresh) => {
+        detail.vsTeam(id, nav.role, year).then(fresh((d) => setVsTeam(nav.role, d.items))).catch(fresh(() => setVsTeam(nav.role, [])));
       });
     }
-  }, [id, nav.scope, nav.view, nav.role, profile]);
+  }, [id, nav.scope, nav.view, nav.role, profile, loadSeason, setVsTeam]);
 
   useEffect(() => {
     if (!profile || nav.scope !== "career" || nav.view !== "overview") return;
@@ -178,13 +209,12 @@ export default function PlayerPage() {
       });
       return;
     }
-    once(loadGroup("fielding"), `${id}-${nav.level}`, () => {
-      setFielding(null);
-      detail.fielding(id, "season", nav.level).then((d) => {
+    loadSeason(loadGroup("fielding"), `${id}-${nav.level}`, () => setFielding(null), (year, fresh) => {
+      detail.fielding(id, "season", nav.level, year).then(fresh((d) => {
         setFielding(d.items);
         setFieldLeague(d.league);
         setQualifyOuts(d.qualify_outs);
-      }).catch(() => setFielding([]));
+      })).catch(fresh(() => setFielding([])));
     });
     if (nav.level === "D") {
       once(loadGroup("fielding") + ":career", id, () => {
@@ -195,7 +225,7 @@ export default function PlayerPage() {
         }).catch(() => setFieldingCareer([]));
       });
     }
-  }, [id, nav.scope, nav.view, nav.level, profile]);
+  }, [id, nav.scope, nav.view, nav.level, profile, loadSeason]);
 
   useEffect(() => {
     if (!profile || nav.scope !== "career" || nav.view !== "yearly") return;
@@ -205,7 +235,7 @@ export default function PlayerPage() {
     });
   }, [id, nav.scope, nav.view, nav.role, profile]);
 
-  if (notFound) return <p className="text-sm text-muted">查無此球員。</p>;
+  if (notFound && !profile) return <p className="text-sm text-muted">查無此球員。</p>;
   if (!profile) return <EmptyState>載入中…</EmptyState>;
 
   const seasonRow = nav.role === "batting" ? season?.batting ?? null : season?.pitching ?? null;
@@ -222,7 +252,7 @@ export default function PlayerPage() {
   return (
     <div style={{ "--hover-color": color } as React.CSSProperties}>
       <PlayerHero profile={profile} careerStats={careerStats} ability={ability} role={nav.role}
-        s={seasonRow} scope={nav.scope} />
+        s={seasonRow} scope={nav.scope} currentSeason={shown?.year} />
 
       <PlayerNavigation nav={nav} roles={roles} hasLevelChoice={hasLevelChoice}
         onScope={(scope) => replaceNav({ scope, view: "overview" })}
@@ -238,7 +268,7 @@ export default function PlayerPage() {
             <section aria-label="本季總覽" className="mb-6">
               <SeasonSection profile={profile} s={seasonRow} role={nav.role}
                 seasonKind={nav.level} advanced={advanced} />
-              <TraitsChips id={id} role={nav.role} />
+              <TraitsContent data={traits} role={nav.role} />
               <div className="mt-5">
                 <SeasonTrendCard trend={trend} role={nav.role} isRetired={isRetired} />
               </div>
@@ -263,9 +293,9 @@ export default function PlayerPage() {
               <section className="mb-6"><VsTeamCard vsTeam={vsTeam} role={nav.role} /></section>
             )}
             <SplitsSection key={`splits-${id}-${nav.scope}-${nav.role}`} id={id} role={nav.role}
-              seasonKind={nav.level} scope={nav.scope} />
+              seasonKind={nav.level} scope={nav.scope} answer={answer} />
             <PlayerMatchupsSection key={`matchups-${id}-${nav.scope}-${nav.role}`} id={id}
-              role={nav.role} name={profile.name} scope={nav.scope} />
+              role={nav.role} name={profile.name} scope={nav.scope} season={nav.scope === "season" ? answer ?? "pending" : undefined} onQuery={ask} />
           </>
         )}
 

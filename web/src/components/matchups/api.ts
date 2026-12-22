@@ -265,11 +265,13 @@ export type MatchupQuery = {
   scope: Scope;
   fromYear: number | null;
   toYear: number | null;
+  /** scope=season 用的球季；沒有就由 API 的本季決定。 */
+  season?: number | null;
 };
 
 function scopeParams(q: MatchupQuery): string {
-  // season 不帶年份：交給 API 的本季（src/cpbl/api/season.py），避免前端寫死年度。
-  if (q.scope === "season") return "scope=season";
+  // host 已向 API 確認過本季就帶上（球員頁）；沒有就不帶，交給 API 的本季（src/cpbl/api/season.py）。
+  if (q.scope === "season") return `scope=season${q.season ? `&season=${q.season}` : ""}`;
   if (q.scope === "career") return "scope=career";
   return `scope=range&from_year=${q.fromYear}&to_year=${q.toYear}`;
 }
