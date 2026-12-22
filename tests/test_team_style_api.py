@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
 from cpbl import head_managers
-from cpbl.api import team_style
+from cpbl.api import response_cache, team_style
 from cpbl.api.team_style import (
     AXIS_SEMANTICS,
     SEMANTICS_VALUES,
@@ -23,6 +24,7 @@ from cpbl.api.team_style import (
     season_managers,
 )
 from cpbl.models.team_style import AXES, BAT_KEYS, PIT_KEYS
+from tests.test_head_managers import OPENING_2026, TERMS_2026, FakeDB, real_games
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -99,6 +101,65 @@ def test_payload_joins_the_frozen_seasons_and_the_list(monkeypatch):
 def test_frozen_seasons_end_before_the_list_starts():
     """兩個來源的年份不重疊，合併時不會有誰蓋掉誰。"""
     assert max(r["year"] for r in season_managers()) < head_managers.FIRST_YEAR
+
+
+class StyleDB(FakeDB):
+    """球風端點用的假連線：每年一場六隊互打的逐場計數，年份上下限照查詢參數截（同 SQL 的 ``BETWEEN``）。"""
+
+    YEARS = (2018, 2025, 2026, 2027)
+    PAIRS = (("AAA011", "ACN011"), ("ADD011", "AEO011"), ("AJL011", "AKP011"))
+
+    def __init__(self):
+        opening = [(2027, "A", n, date(2027, 3, 28), home, away, 3, 2) for n, (home, away) in enumerate(self.PAIRS, 1)]
+        super().__init__(games=[*real_games(), *opening])
+
+    def execute(self, sql, params=None):
+        def rows(years, make):
+            return [make(y, n, t) for y in self.YEARS if years[0] <= y <= years[1]
+                    for n, pair in enumerate(self.PAIRS, 1) for t in pair]
+
+        if "cpbl.batting_gamelog" in sql:
+            self.rows = rows(params, lambda y, n, t: (y, t, n, date(y, 3, 28), "1", *(_game()[k] for k in BAT_KEYS)))
+        elif "cpbl.pitching_gamelog" in sql:
+            self.rows = rows(params, lambda y, n, t: (y, t, n, date(y, 3, 28), *(_game()[k] for k in PIT_KEYS)))
+        elif "home_team_name" in sql:
+            self.rows = rows(params, lambda y, _n, t: (y, t, f"{t} {y}"))
+        elif "count(*) FILTER" in sql:
+            self.rows = [(y, int(y == 2027)) for y in self.YEARS if params[0] <= y <= params[1]]
+        else:
+            super().execute(sql, params)
+        return self
+
+    def cursor(self):
+        return self
+
+
+def test_style_endpoint_keeps_going_after_2026(monkeypatch):
+    """正式入口（HTTP）：2027 開打後就有 2027 逐季列、進行中標記與名單上的總教練；研究樣本年份不是上限。"""
+    from fastapi.testclient import TestClient
+
+    from cpbl.api.main import app
+
+    monkeypatch.setattr(team_style, "conn", lambda: nullcontext(StyleDB()))
+    monkeypatch.setattr(head_managers, "load_terms",
+                        lambda: (*TERMS_2026, head_managers.Term("AEO011", "測試新帥", date(2026, 12, 1))))
+
+    def seasons(code: str, today: date) -> list[tuple]:
+        monkeypatch.setattr(head_managers, "taipei_today", lambda: today)
+        response_cache.CACHE.clear()
+        try:
+            reply = TestClient(app).get(f"/api/v1/teams/{code}/style")
+        finally:
+            response_cache.CACHE.clear()
+        assert reply.status_code == 200
+        return [(s["year"], s["team_name"], s["in_progress"], s["manager"]) for s in reply.json()["seasons"]]
+
+    for code, name in OPENING_2026.items():
+        marks = managers_of(code)
+        past = [(y, f"{code} {y}", False, marks.get(y)) for y in (2018, 2025)] + [(2026, f"{code} 2026", False, name)]
+        assert seasons(code, date(2026, 12, 31)) == past
+        new = "測試新帥" if code == "AEO011" else name
+        assert seasons(code, date(2027, 6, 1)) == [*past, (2027, f"{code} 2027", True, new)]
 
 
 # ---------------------------------------------------------------------------

@@ -14,8 +14,10 @@ import pytest
 
 from cpbl import head_managers as hm
 from cpbl import season_close
+from cpbl.api import response_cache, team_style
 from cpbl.api.routers import people, players, teams
 from cpbl.completion import completed_games_sql_with_evidence
+from cpbl.models import team_style as style_axes
 from tests.test_championship_autofill_db import _on_ci_base
 from tests.test_head_manager_corrections import CORRECTED
 from tests.test_head_managers import EXPECTED, OPENING_2026, TERMS_2026, wiki_rows
@@ -293,3 +295,24 @@ def test_style_marks_come_from_the_list(db):
     """真 SQL：六隊 2026 標名單上的總教練（球季結束後仍在）。"""
     assert {team: hm.season_main_managers(db.cursor(), team) for team in OPENING_2026} == {
         team: {2026: name} for team, name in OPENING_2026.items()}
+
+
+def test_style_page_is_not_bounded_by_the_research_sample(db, monkeypatch):
+    """真 SQL：研究樣本終點早於最新球季時，球風頁仍列出最新球季與名單上的總教練（2027 起就是這個情形）。"""
+    [(home, away)] = db.execute(
+        "SELECT DISTINCT g.home_team_code, g.away_team_code FROM cpbl.games g JOIN cpbl.batting_gamelog b "
+        "USING (year, kind_code, game_sno) WHERE g.year = 2026 AND g.kind_code = 'A'").fetchall()
+
+    @contextmanager
+    def shared():
+        yield db
+
+    monkeypatch.setattr(team_style, "conn", shared)
+    monkeypatch.setattr(style_axes, "YEAR_TO", 2025)
+    for team in (home, away):
+        response_cache.CACHE.clear()
+        try:
+            seasons = team_style.team_style_payload(team)["seasons"]
+        finally:
+            response_cache.CACHE.clear()
+        assert (seasons[-1]["year"], seasons[-1]["manager"]) == (2026, OPENING_2026[team])

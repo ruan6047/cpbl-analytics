@@ -83,8 +83,8 @@ def test_special_records_concurrent_single_flight(monkeypatch):
 
 def test_style_heavy_load_shared_across_teams(monkeypatch):
     loads = []
-    monkeypatch.setattr(api_ts.ts, "load_team_games", lambda c: loads.append("g") or {})
-    monkeypatch.setattr(api_ts.ts, "load_team_names", lambda c: {})
+    monkeypatch.setattr(api_ts.ts, "load_team_games", lambda c, **_: loads.append("g") or {})
+    monkeypatch.setattr(api_ts.ts, "load_team_names", lambda c, **_: {})
     monkeypatch.setattr(api_ts, "_in_progress_years", lambda c: set())
     monkeypatch.setattr(api_ts, "conn", lambda: _conn([]))
     for code in ("AAA011", "ACN011", "ADD011", "AEO011", "AJL011", "AKP011"):

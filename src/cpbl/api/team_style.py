@@ -155,6 +155,13 @@ def build_team_style(
     }
 
 
+def _year_to() -> int:
+    """逐季列的年份上限＝台北今年，⛔ 不用研究樣本終點 ``ts.YEAR_TO``（那會讓隔年起整季消失）。
+
+    還沒開打的年份沒有已完成的比賽，自然沒有逐季列。"""
+    return head_managers.taipei_today().year
+
+
 def _in_progress_years(c) -> set[int]:
     """該年仍有「排在今天（含）之後、未完成」的一軍例行賽 → 「賽季進行中」（設計約束 8）。
 
@@ -176,7 +183,7 @@ def _in_progress_years(c) -> set[int]:
         + f") AND game_date >= {TAIPEI_TODAY_SQL}) "
         "FROM cpbl.games WHERE kind_code = 'A' AND year BETWEEN %s AND %s "
         "GROUP BY year",
-        (ts.YEAR_FROM, ts.YEAR_TO),
+        (ts.YEAR_FROM, _year_to()),
     ).fetchall()
     return {int(y) for y, pending in rows if int(pending or 0) > 0}
 
@@ -190,7 +197,8 @@ STYLE_LOAD_KEY = ("cpbl.api.team_style", "load_style_inputs")
 
 def _load_style_inputs() -> tuple[dict, dict, set[int]]:
     with conn() as c:
-        return ts.load_team_games(c), ts.load_team_names(c), _in_progress_years(c)
+        year_to = _year_to()
+        return ts.load_team_games(c, year_to=year_to), ts.load_team_names(c, year_to=year_to), _in_progress_years(c)
 
 
 def team_style_payload(code: str) -> dict:
