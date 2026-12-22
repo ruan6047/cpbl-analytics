@@ -317,6 +317,18 @@ def _wiki_rows(cur, *, team: str | None = None, name: str | None = None) -> list
     return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
 
 
+def _not_needed_keys(cur, year: int, today: date) -> frozenset[season_close.GameKey]:
+    """系列賽分出勝負後不用打的場次。讀取失敗 ⇒ 記 log、回空集合（同判定「不明」：照日期算剩餘賽程）。
+
+    這是頁面主資料以外的查詢：用 SAVEPOINT 隔離，⛔ 不讓它的 SQL 錯誤使整筆請求的交易作廢。"""
+    try:
+        with cur.connection.transaction():
+            return season_close.read_major(cur, year, as_of=today).not_needed_keys
+    except Exception:  # noqa: BLE001 — 任何失敗都只降級這一項；連線本身斷掉時，後面的主查詢會自己報錯
+        log.exception("%s 收官判定讀取失敗：未打的季後賽場次照日期算剩餘賽程", year)
+        return frozenset()
+
+
 def _team_games(cur, teams: Iterable[str]) -> dict[str, list[TeamGame]]:
     teams = set(teams)
     codes = sorted(teams | {c for c in FRANCHISE_MAP if franchise_of(c) in teams})
@@ -325,9 +337,9 @@ def _team_games(cur, teams: Iterable[str]) -> dict[str, list[TeamGame]]:
     games = cur.fetchall()
     # 系列賽分出勝負後，沒打的備用場仍留在賽程裡、官方也沒有取消欄位：交給唯一的收官判定（season_close）。
     # 只有「季後賽有未完成且日期未過的場次」時才查，平常不多花查詢。
-    unneeded: set[tuple[int, str, int]] = set()
+    unneeded: set[season_close.GameKey] = set()
     for year in sorted({g[0] for g in games if g[1] != "A" and not g[-1] and g[3] >= today}):
-        unneeded |= season_close.read_major(cur, year, as_of=today).not_needed_keys
+        unneeded |= _not_needed_keys(cur, year, today)
     out: dict[str, list[TeamGame]] = {t: [] for t in teams}
     for year, kind, sno, day, home, away, hs, as_, done in games:
         upcoming = not done and day >= today and (year, kind, sno) not in unneeded
