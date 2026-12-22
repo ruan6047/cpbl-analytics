@@ -8,6 +8,8 @@
   其餘球隊抓不到屬正常，不報錯。
 - **一次性抓取 + 手動刷新**（不掛 cron）：資料近乎靜態，要更新時手動跑 cpbl-scrape-managers。
 - 一律標 source='wikipedia' + needs_review=true，提醒數據可能需人工複查。
+- **只收 2025 以前**（#476）：2026 起的任期與戰績由 ``cpbl.head_managers``（手動名單＋逐場比賽）計算，
+  這裡再收 2026 會重複計算。⛔ 不要隨球季放寬。
 - Wikipedia API 各地可達（非官網，不受台灣 IP 限制），本機/VPS 皆可跑。
 """
 
@@ -21,6 +23,7 @@ import time
 import httpx
 
 from cpbl.db import conn
+from cpbl.head_managers import WIKI_THROUGH_YEAR
 
 log = logging.getLogger("cpbl.managers")
 
@@ -180,7 +183,7 @@ def _parse_managers(article_html: str, default_era: str = "") -> list[dict]:
         if not name or name in _NAME_KEYS or name in ("--", "—", "-", "合計", "總計", "小計", "累計"):
             continue
         year = _int(val(row, year_i))
-        if year < 1989 or year > 2035:  # 跳過合計/累計列（年份非合理球季）
+        if year < 1989 or year > WIKI_THROUGH_YEAR:  # 跳過合計/累計列（年份非合理球季）與 2026 起（見模組說明）
             continue
         era = (val(row, era_i) if era_i is not None else "") or cur_era
         seq = val(row, seq_i) if seq_i is not None else name  # 無任次欄則同名併為一任
