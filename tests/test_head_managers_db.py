@@ -14,9 +14,13 @@ import pytest
 
 from cpbl import head_managers as hm
 from cpbl import season_close
+from cpbl.api import response_cache, team_style
 from cpbl.api.routers import people, players, teams
+from cpbl.completion import completed_games_sql_with_evidence
+from cpbl.models import team_style as style_axes
 from tests.test_championship_autofill_db import _on_ci_base
-from tests.test_head_managers import EXPECTED, TERMS_2026, wiki_rows
+from tests.test_head_manager_corrections import CORRECTED
+from tests.test_head_managers import EXPECTED, OPENING_2026, TERMS_2026, wiki_rows
 
 PLAYER_IDS = {"葉君璋": "0000000476", "曾豪駒": "0000000041", "洪一中": "0000000549", "林岳平": "0000002609"}
 
@@ -100,11 +104,17 @@ def _assert_three_endpoints(team: str, name: str) -> None:
 
 
 def test_segments_sum_to_the_2026_team_record(db):
-    """每一隊：2026 總教練列扣掉 2025 以前＝``_franchise_year_record`` 的 2026（球隊沿革用的同一份統計）。"""
+    """每一隊：2026 總教練列扣掉 2025 以前＝全隊 2026 例行賽戰績（另寫一份直接統計的 SQL 對照）。"""
     for team in hm.TEAM_CODES.values():
-        rec = teams._franchise_year_record(db.cursor(), team)[2026]
+        w, lo, t = db.execute(
+            "SELECT count(*) FILTER (WHERE mine > theirs), count(*) FILTER (WHERE mine < theirs), "
+            "count(*) FILTER (WHERE mine = theirs) FROM (SELECT "
+            "CASE WHEN home_team_code = %(t)s THEN home_score ELSE away_score END AS mine, "
+            "CASE WHEN home_team_code = %(t)s THEN away_score ELSE home_score END AS theirs FROM cpbl.games g "
+            f"WHERE year = 2026 AND kind_code = 'A' AND %(t)s IN (home_team_code, away_team_code) "
+            f"AND {completed_games_sql_with_evidence('g')}) x", {"t": team}).fetchone()
         [stint] = hm.team_stints(TERMS_2026, team, hm._team_games(db.cursor(), {team})[team])
-        assert (stint.w, stint.l, stint.t) == (rec["w"], rec["l"], rec["t"])
+        assert (stint.w, stint.l, stint.t) == (w, lo, t)
 
 
 def test_championship_column_matches_the_canonical_table(db):
@@ -262,3 +272,47 @@ def test_unreadable_list_keeps_the_pages_up(db, monkeypatch):
 
     assert _spans(_team("AAA011")["managers"], "葉君璋") == [(2019, 2025, 282, 304, 14)]
     assert people.coach_profile("後藤光尊")["manager_eras"] == []
+
+
+@pytest.mark.parametrize(("team", "name"), list(CORRECTED))
+def test_corrected_terms_agree_on_all_three_pages(db, team, name):
+    """#494：校正過的人在球隊頁、教練頁、球員頁的任期與戰績相同；無法確認的戰績三頁都是空值加註記。"""
+    db.execute("INSERT INTO cpbl.players (id, name) SELECT 'T494000001', %s "
+               "WHERE NOT EXISTS (SELECT 1 FROM cpbl.players WHERE name = %s)", (name, name))
+    team_rows = [r for r in _team(team)["managers"] if r["name"] == name]
+    eras = people.coach_profile(name)["manager_eras"]
+    coach_rows = [r for r in eras if r["team_code"] == team]
+
+    assert _spans(team_rows) == _spans(coach_rows) == [(a, b, w, lo, t) for a, b, _g, w, lo, t in CORRECTED[team, name]]
+    fields = ("g", "win_pct", "postseason", "championships", "record_unverified")
+    assert [[r[f] for f in fields] for r in team_rows] == [[r[f] for f in fields] for r in coach_rows]
+    ids = [i for (i,) in db.execute("SELECT id FROM cpbl.players WHERE name = %s", (name,)).fetchall()]
+    if len(ids) == 1:  # 同名多人時球員頁刻意不歸戶
+        assert players.player_career.__wrapped__(ids[0])["manager_stats"] == eras
+
+
+def test_style_marks_come_from_the_list(db):
+    """真 SQL：六隊 2026 標名單上的總教練（球季結束後仍在）。"""
+    assert {team: hm.season_main_managers(db.cursor(), team) for team in OPENING_2026} == {
+        team: {2026: name} for team, name in OPENING_2026.items()}
+
+
+def test_style_page_is_not_bounded_by_the_research_sample(db, monkeypatch):
+    """真 SQL：研究樣本終點早於最新球季時，球風頁仍列出最新球季與名單上的總教練（2027 起就是這個情形）。"""
+    [(home, away)] = db.execute(
+        "SELECT DISTINCT g.home_team_code, g.away_team_code FROM cpbl.games g JOIN cpbl.batting_gamelog b "
+        "USING (year, kind_code, game_sno) WHERE g.year = 2026 AND g.kind_code = 'A'").fetchall()
+
+    @contextmanager
+    def shared():
+        yield db
+
+    monkeypatch.setattr(team_style, "conn", shared)
+    monkeypatch.setattr(style_axes, "YEAR_TO", 2025)
+    for team in (home, away):
+        response_cache.CACHE.clear()
+        try:
+            seasons = team_style.team_style_payload(team)["seasons"]
+        finally:
+            response_cache.CACHE.clear()
+        assert (seasons[-1]["year"], seasons[-1]["manager"]) == (2026, OPENING_2026[team])
