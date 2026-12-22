@@ -5,6 +5,9 @@
 - **2025 以前**：``cpbl.managers``（中文維基百科的逐年拆分）。讀取端略過 ``from_year`` 在 2026 以後的列、
   把 ``to_year`` 截到 2025；維基爬蟲也只收 2025 以前。兩邊都要擋，少一邊就會重複計算 2026。
   截年份不會改戰績：既有列的合計若已含 2026 會重複計入，讀取端刻意不還原、不偵測（需求方裁定），靠部署前查核。
+  其中有誤或任期中斷的人改用 ``resources/head_manager_corrections.json``（#494，人工校正）：檔裡列出的「球隊＋姓名」
+  把該人在該隊的維基列**整組換掉**。⛔ 不改寫 ``cpbl.managers``——爬蟲每次整隊重寫，改在那裡會被蓋掉；
+  ⛔ 也不用站方比賽重算這一段——早年漏了 0:0 和局，也分不出代理場次。
 - **2026 起**：``resources/head_managers.json``（球隊、姓名、起始日期，由需求方手動更新）決定誰在任，
   勝敗由 ``cpbl.games`` 逐場算。更新步驟見 ``docs/AI_RUNBOOK.md`` §3〈總教練名單更新（#476）〉。
 
@@ -17,6 +20,7 @@
 
 名單讀不到時：頁面（:func:`terms_for_pages`）退回只顯示 2025 以前並記 log，⛔ 不讓整頁失敗；
 自動補列（``ingest/championships.py``）用 :func:`load_terms`，直接拋錯、不寫。
+校正檔讀不到時：頁面退回維基原列並記 log（:func:`corrections_for_pages`）。
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -39,6 +44,7 @@ from cpbl.franchises import FRANCHISE_MAP, franchise_of
 log = logging.getLogger("cpbl.head_managers")
 
 RESOURCE = Path(__file__).resolve().parent / "resources" / "head_managers.json"
+CORRECTIONS = RESOURCE.with_name("head_manager_corrections.json")
 SCHEMA_VERSION = 1
 WIKI_THROUGH_YEAR = 2025
 FIRST_YEAR = WIKI_THROUGH_YEAR + 1
@@ -53,6 +59,11 @@ TEAM_CODES = {
 _WIKI_POSTSEASON_TEAMS = frozenset({"ACN011", "ADD011"})
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TERM_KEYS = ("team", "name", "from")
+_RECORD_KEYS = ("g", "w", "l", "t")
+_CORRECTION_KEYS = ("team", "era_name", "name", "from_year", "to_year", *_RECORD_KEYS, "postseason", "unverified",
+                    "sources", "note")
+_NOT_COACHING_KEYS = ("team", "name", "years")
+FIRST_CPBL_YEAR = 1990
 
 
 class HeadManagersError(ValueError):
@@ -156,6 +167,156 @@ def taipei_today() -> date:
     return datetime.now(ZoneInfo("Asia/Taipei")).date()
 
 
+# =========================================================================== 2025 以前的人工校正（#494）
+
+
+def _is_count(value: object) -> bool:
+    return type(value) is int and value >= 0  # ⛔ 不用 isinstance：True 也是 int
+
+
+def _correction_errors(row: Mapping[str, Any]) -> list[str]:
+    """單筆檢查（欄位齊全、隊名合法之後）；訊息不含「第幾筆」。"""
+    errors = []
+    name, first, last = row["name"], row["from_year"], row["to_year"]
+    if not isinstance(name, str) or not name or re.search(r"\s", name):
+        errors.append(f" name：姓名不可空白或含空格（{name!r}）")
+    if not isinstance(row["era_name"], str):
+        errors.append(" era_name：必須是文字（沒有時期名稱就填空字串）")
+    if not (_is_count(first) and _is_count(last) and FIRST_CPBL_YEAR <= first <= last <= WIKI_THROUGH_YEAR):
+        errors.append(f" from_year／to_year：必須是 {FIRST_CPBL_YEAR}–{WIKI_THROUGH_YEAR} 且起不晚於訖（{first!r}–{last!r}）")
+    record = [row[k] for k in _RECORD_KEYS]
+    if row["unverified"] is True:
+        if record != [None] * 4:
+            errors.append("：unverified 是 true 時，場、勝、敗、和都必須是 null")
+    elif row["unverified"] is not False or not all(map(_is_count, record)):
+        errors.append("：場、勝、敗、和必須是 0 以上的整數；無法確認時四欄都填 null 並把 unverified 設為 true")
+    elif sum(record[1:]) != record[0]:
+        errors.append(f"：勝＋敗＋和（{sum(record[1:])}）不等於場數（{record[0]}）")
+    if TEAM_CODES[row["team"]] in _WIKI_POSTSEASON_TEAMS:
+        if not _is_count(row["postseason"]):
+            errors.append(f" postseason：{row['team']}必須填次數（{row['postseason']!r}）")
+    elif row["postseason"] is not None:
+        errors.append(f" postseason：{row['team']}沒有這項資料，必須是 null（{row['postseason']!r}）")
+    sources = row["sources"]
+    if not isinstance(sources, list) or not sources or not all(
+            isinstance(s, dict) and set(s) == {"url", "revision"} and isinstance(s["url"], str)
+            and s["url"].startswith("https://") and isinstance(s["revision"], str) and s["revision"] for s in sources):
+        errors.append(" sources：至少一個來源，各含 https 網址 url 與版本 revision")
+    return errors
+
+
+def validate_corrections(data: object, known: Iterable[tuple[str, str, int, int]] | None = None) -> list[str]:
+    """回傳校正檔的所有問題（空清單＝合格）。
+
+    ``known``＝維基列的（隊碼, 姓名, 起, 訖）：給了才查「姓名與球隊對得到現有列」與「整組替換沒有漏列」。
+    讀取時不查這兩項：對不到的校正不會套用（:func:`apply_corrections`），⛔ 不因此讓其他人的校正一起失效。
+
+    維基把中斷的任期併成一列，只看得到起訖年；所以維基任期內的**每一年**都要有校正列，或在 ``not_coaching``
+    標明沒執教。⛔ 不只比對起訖年：漏掉中間一段，那幾場會從三頁一起消失。"""
+    if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION \
+            or not isinstance(data.get("rows"), list) or not isinstance(data.get("not_coaching"), list):
+        return [f"最外層必須是 schema_version={SCHEMA_VERSION} 加上 not_coaching、rows 兩個清單"]
+    errors: list[str] = []
+    seen: dict[tuple[str, str], list[tuple[int, int, int]]] = {}
+    for i, row in enumerate(data["rows"], start=1):
+        if not isinstance(row, dict) or set(row) != set(_CORRECTION_KEYS):
+            errors.append(f"第 {i} 筆：必須恰有 {'、'.join(_CORRECTION_KEYS)} 各欄")
+            continue
+        if not isinstance(row["team"], str) or row["team"] not in TEAM_CODES:
+            errors.append(f"第 {i} 筆 team：必須是 {'、'.join(TEAM_CODES)} 之一（{row['team']!r}）")
+            continue
+        if problems := _correction_errors(row):
+            errors += [f"第 {i} 筆{p}" for p in problems]
+            continue
+        spans = seen.setdefault((row["team"], row["name"]), [])
+        errors += [f"第 {i} 筆：與第 {no} 筆年份重疊（同隊同名）" for no, first, last in spans
+                   if row["from_year"] <= last and first <= row["to_year"]]
+        spans.append((i, row["from_year"], row["to_year"]))
+    absent: dict[tuple[str, str], set[int]] = {}
+    for i, row in enumerate(data["not_coaching"], start=1):
+        if not isinstance(row, dict) or set(row) != set(_NOT_COACHING_KEYS) \
+                or not isinstance(row["team"], str) or not isinstance(row["name"], str) \
+                or not isinstance(row["years"], list) or not all(map(_is_count, row["years"])):
+            errors.append(f"not_coaching 第 {i} 筆：必須恰有 {'、'.join(_NOT_COACHING_KEYS)} 各欄，years 是年份清單")
+            continue
+        spans = seen.get((row["team"], row["name"]), [])
+        if not spans:
+            errors.append(f"not_coaching 第 {i} 筆：rows 裡沒有{row['team']}的{row['name']}")
+        errors += [f"not_coaching 第 {i} 筆：{y} 年已有第 {no} 筆" for y in row["years"]
+                   for no, first, last in spans if first <= y <= last]
+        absent.setdefault((row["team"], row["name"]), set()).update(row["years"])
+    if known is None or errors:
+        return errors
+    existing: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    for code, name, first, last in known:
+        existing.setdefault((code, name), []).append((first, last))
+    for (team, name), spans in seen.items():
+        rows = existing.get((TEAM_CODES[team], name))
+        if rows is None:
+            errors.append(f"第 {spans[0][0]} 筆：維基名單裡沒有{team}的{name}")
+            continue
+        accounted = {y for _, a, b in spans for y in range(a, b + 1)} | absent.get((team, name), set())
+        errors += [f"{team}的{name}：維基有 {first}–{last}，其中 {'、'.join(map(str, gap))} 年沒有校正列、"
+                   "也沒有在 not_coaching 標明沒執教（同隊同名的列會整組換掉，要一起列）"
+                   for first, last in rows if (gap := [y for y in range(first, last + 1) if y not in accounted])]
+    return errors
+
+
+@lru_cache(maxsize=1)
+def _read_corrections(path: str) -> dict[str, Any]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HeadManagersError(f"總教練校正檔讀不到或不是合法 JSON：{exc}") from exc
+    if errors := validate_corrections(data):
+        raise HeadManagersError("總教練校正檔不合格式：\n" + "\n".join(errors))
+    return data
+
+
+def load_corrections() -> tuple[dict[str, Any], ...]:
+    """校正列，欄位同 :func:`_wiki_rows`。讀不到或不合格式 ⇒ :class:`HeadManagersError`。"""
+    return tuple({"team_code": TEAM_CODES[r["team"]], "era_name": r["era_name"], "name": r["name"],
+                  "from_year": r["from_year"], "to_year": r["to_year"],
+                  "g": r["g"], "w": r["w"], "l": r["l"], "ties": r["t"],
+                  "win_pct": None if r["unverified"] else _win_pct(r["w"], r["l"]),
+                  "postseason": r["postseason"], "source": "corrected"} for r in _read_corrections(str(CORRECTIONS))["rows"])
+
+
+def load_not_coaching() -> dict[tuple[str, str], tuple[int, ...]]:
+    """（隊碼, 姓名）→ 任期中間沒有執教的年份；例外同 :func:`load_corrections`。"""
+    return {(TEAM_CODES[r["team"]], r["name"]): tuple(r["years"])
+            for r in _read_corrections(str(CORRECTIONS))["not_coaching"]}
+
+
+def corrections_for_pages() -> tuple[dict[str, Any], ...]:
+    """頁面用：校正檔故障時回空清單並記 log（頁面退回維基原列），⛔ 不連坐整頁。"""
+    try:
+        return load_corrections()
+    except HeadManagersError:
+        log.exception("總教練校正檔無法使用：%s 以前退回維基原列", WIKI_THROUGH_YEAR)
+        return ()
+
+
+def apply_corrections(rows: Iterable[Mapping[str, Any]],
+                      corrections: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """校正檔列出的（球隊, 姓名）整組換掉 ``rows`` 裡的同一人；其他列原樣、原順序。
+
+    整組替換而不是加減，重複讀取、重跑爬蟲結果都一樣。``rows`` 沒有的人不會因校正檔多出來。"""
+    fixed: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for c in corrections:
+        fixed.setdefault((c["team_code"], c["name"]), []).append(c)
+    out: list[dict[str, Any]] = []
+    done: set[tuple[str, str]] = set()
+    for r in rows:
+        key = (r["team_code"], r["name"])
+        if key not in fixed:
+            out.append(dict(r))
+        elif key not in done:
+            done.add(key)
+            out += [dict(c) for c in fixed[key]]
+    return out
+
+
 # =========================================================================== 任期切分（純函式）
 
 
@@ -233,14 +394,19 @@ def _win_pct(w: int, lo: int) -> float | None:
 
 def combine(team_code: str, wiki: Iterable[Mapping[str, Any]], stints: Iterable[Stint],
             *, era_name: str) -> list[dict[str, Any]]:
-    """2025 以前的維基列接上 2026 起的任期；同名且球季相連（2025→2026）才併成一列。
+    """2025 以前的列（維基，或人工校正）接上 2026 起的任期；同名且球季相連（2025→2026）才併成一列。
     2026 還沒帶過比賽 ⇒ 各自成列，⛔ 不相加。
 
     ``postseason`` 為 ``None``＝來源沒有這項資料（四隊含 2025 以前的列），⛔ 不補 0、不只給 2026 起的部分次數。
-    ``source``：``wiki``／``db``（本站逐場）／``mixed``（維基段＋本站 2026 起）。"""
-    rows = [{**r, "source": r.get("source", "wiki"), "not_yet_played": False,
-             "postseason": r["postseason"] if team_code in _WIKI_POSTSEASON_TEAMS else None}
-            for r in wiki]
+    ``source``：``wiki``／``corrected``（人工校正檔）／``db``（本站逐場，只有 2026 起）／``mixed``（2025 以前＋本站 2026 起）。
+    ``record_unverified``：場、勝、敗、和任一為空＝戰績無法確認，連同勝率五欄一律回空值（⛔ 不留剩下的數字），
+    頁面顯示「—」；⛔ 空值不當 0，接上 2026 也維持空值。"""
+    rows = []
+    for r in wiki:
+        unverified = None in (r["g"], r["w"], r["l"], r["ties"])
+        rows.append({**r, **(dict.fromkeys(("g", "w", "l", "ties", "win_pct")) if unverified else {}),
+                     "source": r.get("source", "wiki"), "not_yet_played": False, "record_unverified": unverified,
+                     "postseason": r["postseason"] if team_code in _WIKI_POSTSEASON_TEAMS else None})
     for s in stints:
         po = len(s.postseason_years)
         base = None
@@ -252,11 +418,12 @@ def combine(team_code: str, wiki: Iterable[Mapping[str, Any]], stints: Iterable[
                          "from_year": s.from_year, "to_year": s.to_year,
                          "g": s.w + s.l + s.t, "w": s.w, "l": s.l, "ties": s.t,
                          "win_pct": _win_pct(s.w, s.l), "postseason": po,
-                         "source": "db", "not_yet_played": s.not_yet_played})
+                         "source": "db", "not_yet_played": s.not_yet_played, "record_unverified": False})
             continue
-        w, lo, t = (base["w"] or 0) + s.w, (base["l"] or 0) + s.l, (base["ties"] or 0) + s.t
-        base.update(to_year=s.to_year, g=w + lo + t, w=w, l=lo, ties=t, win_pct=_win_pct(w, lo),
-                    source="db" if base["source"] == "db" else "mixed")
+        base.update(to_year=s.to_year, source="mixed")
+        if not base["record_unverified"]:
+            w, lo, t = base["w"] + s.w, base["l"] + s.l, base["ties"] + s.t
+            base.update(g=w + lo + t, w=w, l=lo, ties=t, win_pct=_win_pct(w, lo))
         if base["postseason"] is not None:
             base["postseason"] += po
     return rows
@@ -314,7 +481,7 @@ WHERE verification_status = 'verified' AND (franchise_code = %(team)s OR manager
 def _wiki_rows(cur, *, team: str | None = None, name: str | None = None) -> list[dict[str, Any]]:
     cur.execute(_WIKI_SQL, {"through": WIKI_THROUGH_YEAR, "team": team, "name": name})
     cols = [d.name for d in cur.description]
-    return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
+    return apply_corrections([dict(zip(cols, r, strict=True)) for r in cur.fetchall()], corrections_for_pages())
 
 
 def _not_needed_keys(cur, year: int, today: date) -> frozenset[season_close.GameKey]:
@@ -366,13 +533,10 @@ def _with_terms(cur, wiki: list[dict[str, Any]], terms: Sequence[Term], teams: s
     return sorted(rows, key=lambda r: r["from_year"])
 
 
-def team_eras(cur, team_code: str, *, recompute=None) -> list[dict[str, Any]]:
-    """球隊頁：該球團歷任總教練。``recompute(rows)``＝呼叫端對 2025 以前的列就地重算（接上 2026 之前）。"""
+def team_eras(cur, team_code: str) -> list[dict[str, Any]]:
+    """球隊頁：該球團歷任總教練。戰績與教練頁走同一條路，⛔ 不在球隊頁另外重算。"""
     terms = terms_for_pages()
-    wiki = _wiki_rows(cur, team=team_code)
-    if recompute:
-        recompute(wiki)
-    rows = _with_terms(cur, wiki, terms, {t.team_code for t in terms if t.team_code == team_code})
+    rows = _with_terms(cur, _wiki_rows(cur, team=team_code), terms, {t.team_code for t in terms if t.team_code == team_code})
     cur.execute(_TITLES_SQL, {"team": team_code, "name": None})
     count_championships(rows, cur.fetchall())
     return rows
@@ -393,3 +557,22 @@ def eras_for_name(cur, name: str) -> list[dict[str, Any]]:
 def is_listed(name: str) -> bool:
     """2026 起的名單裡有沒有這個人（新帥還沒進 ``cpbl.managers``／``cpbl.coaches`` 時，球員頁靠它判斷）。"""
     return any(t.name == name for t in terms_for_pages())
+
+
+def season_main_managers(cur, team_code: str) -> dict[int, str]:
+    """2026 起每一季帶最多場**已完成例行賽**的總教練（球風區塊的時間標記）；場數相同的季不入 dict＝不標。
+
+    只看名單與逐場歸屬，⛔ 不看球季是否進行中，也不用任期年份範圍或前一季推算。"""
+    terms = [t for t in terms_for_pages() if t.team_code == team_code]
+    if not terms:
+        return {}
+    games: dict[int, Counter[str]] = {}
+    for g in _team_games(cur, {team_code})[team_code]:
+        if g.kind_code == "A" and g.result and (name := manager_on(terms, team_code, g.game_date)):
+            games.setdefault(g.year, Counter())[name] += 1
+    out: dict[int, str] = {}
+    for year, counts in games.items():
+        (name, most), *rest = counts.most_common(2)
+        if not rest or rest[0][1] < most:
+            out[year] = name
+    return out

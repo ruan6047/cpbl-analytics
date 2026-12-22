@@ -125,7 +125,7 @@ export function CoachGrid({ coaches, color }: { coaches: Coach[]; color: string 
   );
 }
 
-// 歷任總教練（2025 以前維基百科；2026 起站方名單＋逐場計算，#476）
+// 歷任總教練（2025 以前維基百科＋人工校正 #494；2026 起站方名單＋逐場計算 #476）
 export function ManagersTable({ managers }: { managers: Manager[] }) {
   if (managers.length === 0) return null;
   return (
@@ -139,7 +139,7 @@ export function ManagersTable({ managers }: { managers: Manager[] }) {
         columns={[
           { header: "總教練", cell: (m) => <>{m.player_id ? <Link href={`/players/${m.player_id}`} className={ENTITY_LINK}>{m.name}</Link> : m.name}{m.era && <span className="ml-1.5 text-[10px] text-faint">{m.era}</span>}</>, nowrap: true, className: "font-sans" },
           { header: "任期", cell: (m) => (m.from === m.to ? m.from : `${m.from}–${m.to}`), nowrap: true, className: "text-muted" },
-          { header: "勝-和-敗", cell: (m) => <span>{managerRecordText({ w: m.w, t: m.t, l: m.l, notYetPlayed: m.not_yet_played })}{m.source === "db" && !m.not_yet_played && <span className="ml-1 text-[9px] text-up align-top">●</span>}</span>, nowrap: true },
+          { header: "勝-和-敗", cell: (m) => <span>{managerRecordText({ w: m.w, t: m.t, l: m.l, notYetPlayed: m.not_yet_played, unverified: m.record_unverified })}{m.source === "db" && !m.not_yet_played && <span className="ml-1 text-[9px] text-up align-top">●</span>}</span>, nowrap: true },
           { header: "勝率", cell: (m) => (m.win_pct == null ? "—" : m.win_pct.toFixed(3).replace(/^0\./, ".")), className: "text-accent" },
           { header: "季後賽", cell: (m) => managerPostseasonText(m.postseason), className: "text-muted" },
           { header: "總冠軍", cell: (m) => (m.championships ? <span className="text-up">{m.championships}</span> : "—") },
