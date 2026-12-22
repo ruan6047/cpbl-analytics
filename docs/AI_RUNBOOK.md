@@ -828,6 +828,21 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 | 賽況 | `/games/recent`、`/games/{sno}/live`（含 records/batter_avg/has_tracking/tracking） |
 | 紀錄室 | `/records`、`/records/championships`、`/records/postseason`、`/records/team` |
 
+### 本季 [current season]（#490）
+
+- **唯一規則在 `src/cpbl/api/season.py`**：一軍例行賽（`kind_code='A'`）某年的首場日到了（台北日期）才換到那一年；首場日＝該年
+  `game_date`／`orig_date` 中最早的一天。賽程匯入、熱身賽、二軍先開打都不會切換。⛔ API 與前端不得用今天的年份當本季。
+- **更新**：首場日由 `/api/info` 的背景重算每 60 秒讀進記憶體；每次請求只比對日期（不查庫），所以開幕日 00:00 直接切、不用重啟。
+- **使用**：端點預設值寫 `Query(default_factory=current_season)`（`tests/test_default_season_routes_490.py` 會擋 import 時固定的年份）；前端讀
+  `/api/v1/seasons` 的 `current_season`（`web/src/lib/season-scope.ts`），⛔ 不用 `years[0]`。
+- **指定 2026 的來源不隨本季變**：`rows.py` 對 2026 起的一軍一律讀 `*_current`，⛔ 新球季寫入不得清掉舊年份的列。
+- **切換後多久一致**：API 立即；server 頁下一次請求（快取鍵含本季，web 行程記 60 秒、台北換日即作廢）；瀏覽器取數的頁重新載入；
+  `/api/info` 約 60 秒；已開著的分頁不會自動變。當天才匯入或更正首場日時，API 與 web 各再加最多約 60 秒。
+- **故障行為**：讀不到庫 → 沿用上次的首場日；啟動後從未讀到（log「尚未讀到任何一軍首場日」）→ 台北 1–3 月取去年、4 月起取今年，讀到就改正；
+  同一行程只升不降。首場日前賽程沒進正式站 → 停在去年，匯入後約 60 秒自動切。
+- **延賽**：開幕日全延仍算已開幕。官方若在**開季前**宣布延後開幕，要在原定日前更正賽程列（含 `orig_date`），否則會在舊日期切換。
+- **開幕日檢查**：`/api/info` 的 `metrics.current_season` 與 `/api/v1/seasons` 的 `current_season` 都是新球季；戰績、排行在首場完賽前是空的，屬正常。
+
 ### 連續無自責分局數 contract（`/records/earned-run-free-streak`：端點已於 #443 下線，演算法由對帳腳本沿用）
 
 - **不是「連續無失分」**：失誤造成的非自責失分不中斷本指標。前端文案必須帶「自責」二字，
