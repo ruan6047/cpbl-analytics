@@ -475,13 +475,14 @@ def _run_lane(monkeypatch, base, season, career):
     monkeypatch.setattr(vps_season_splits, "_still_current", lambda expiry: None)
     monkeypatch.setattr(vps_season_splits, "career_base_fingerprint", lambda c: "anchor")
     monkeypatch.setattr(vps_season_splits, "_coverage", lambda c, year, kind: [(1, [], [], "v1")])
+    monkeypatch.setattr(vps_season_splits, "_games", lambda c, year, kind, observed: {})
     monkeypatch.setattr(vps_season_splits, "_keys", lambda c, table, year, kind: set())
     monkeypatch.setattr(vps_season_splits, "_finish", lambda run, c: built.append("commit"))
     monkeypatch.setattr(vps_season_splits, "read_counts",
                         lambda c, year, kinds: {None: base, 2027: season, 9999: career}[year])
     monkeypatch.setattr(splits_calc, "build_splits", lambda *a, **k: built.append("season") or {})
     monkeypatch.setattr(splits_calc, "build_career", lambda *a, **k: built.append("career") or {})
-    run = type("Run", (), {"detail": {}})()
+    run = type("Run", (), {"detail": {}, "retain_lock": False})()
     return vps_season_splits.execute(run, 2027, ("A",), "anchor", {}, None), built
 
 

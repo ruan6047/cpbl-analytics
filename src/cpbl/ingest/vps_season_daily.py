@@ -223,6 +223,19 @@ def execute(run, policy, ledger, save, *, weekly_games=None):
     return code or farm_final or sabr
 
 
+def _splits(run, policy, ledger, kinds, work, expiry):
+    """分項：當天有場次的賽別，加上本季已算過的賽別（內容沒變就不寫）。"""
+    if "splits" not in policy["daily"]:
+        return 0
+    from cpbl.ingest import vps_season_splits
+
+    memory = ledger.setdefault("splits",{})
+    scope = tuple(kind for kind in ("A","D") if any(game[1] == kind for game in work) or (kind in kinds and kind in memory))
+    result = vps_season_splits.execute(run,policy["year"],scope,policy["career_base_sha256"],memory,expiry)
+    memory.update({kind:item["basis"] for kind,item in result.items() if item["state"] == "verified"})
+    return 69 if any(item["state"] == "pending" for item in result.values()) else 0
+
+
 def _regular(run, policy, ledger, save, *, weekly_games=None):
     year = policy["year"]
     closures = season_close.league_closure(now=run.now,env={})
@@ -249,9 +262,15 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
     work = head + late
     if late:
         ledger["late_cursor"] = list(late[-1])
+    expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
     if not work:
-        run.detail.update(skipped=True, reason="no_recent_eligible_games")
-        return 0
+        # 沒有比賽的日子，已算過的場次仍可能更正日期、球場或主客隊。
+        code = _splits(run,policy,ledger,kinds,work,expiry)
+        if "splits_results" in run.detail:
+            save(ledger)
+        else:
+            run.detail.update(skipped=True, reason="no_recent_eligible_games")
+        return code
     missing_canonical=0
     if "canonical" in policy["daily"]:
         from cpbl.ingest import vps_stats_canonical
@@ -273,7 +292,6 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
     no_equipment = {name for name, value in last_observations.items()
         if value.get("tracking_equipment") == "unsupported" and value.get("raw_sha256")
         and value.get("game") == list(derived._key(year,name))}
-    expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
     www_pending=False
     if "www" in policy["daily"]:
         from cpbl.ingest import vps_pi_pipeline, vps_www_residual
@@ -364,22 +382,7 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         save(ledger)
         if any(item["state"].startswith("pending") for item in result.values()):
             code = 69
-    if "splits" in policy["daily"]:
-        from cpbl.ingest import vps_season_splits
-
-        try:
-            split=vps_season_splits.execute(run,year,tuple(k for k in ("A","D") if any(g[1]==k for g in work)),
-                                             policy["career_base_sha256"],ledger.get("splits",{}),expiry)
-            for kind,item in split.items():
-                if item["state"]=="verified":
-                    ledger.setdefault("splits",{})[kind]=item["basis"]
-            if any(item["state"]=="pending" for item in split.values()):
-                code=69
-                run.detail["splits_results"]=split
-        except ValueError as error:
-            if run.retain_lock:
-                raise
-            run.detail.setdefault("held_lanes",{})["splits"]=str(error)
-            code=69
+    if _splits(run,policy,ledger,kinds,work,expiry):
+        code=69
     save(ledger)
     return code or (69 if pending or missing_canonical or www_pending else 0)
