@@ -187,6 +187,25 @@ def test_postponed_opening_overwrites_the_original_dates(lane, capsys):
     assert rows == [(1, date(2027, 4, 20), "延賽", OPENING), (2, OPENING, None, None)]
 
 
+@pytest.mark.parametrize(("listed_as_delay", "first_day"), [(False, date(2027, 4, 20)), (True, OPENING)],
+                         ids=["dates-moved", "kept-as-delay"])
+def test_the_day_before_correction_moves_the_season_switch_only_without_a_delay_record(
+        lane, capsys, listed_as_delay, first_day):
+    """全站本季看 game_date 與 orig_date 的最早一天（#490）；官方保留延賽歷程時，自動更正擋不住原定日切換。"""
+    from cpbl.api import season
+
+    lane.features(_schedule())
+    assert lane.call("features-only", capsys)["exit_code"] == 0
+    lane.clock.at = datetime(2027, 3, 26, 10, 20, tzinfo=TZ)
+    moved = [{**game, "GameDate": "2027-04-20T18:35:00", "PreExeDate": "2027-04-20T18:35:00"} for game in _schedule()]
+    history = [{**game, "GameResult": "1"} for game in _schedule()] if listed_as_delay else []
+    lane.features([*history, *moved])
+    assert lane.call("features-only", capsys)["state"] == "published"
+    with db.conn() as c:
+        assert c.execute("SELECT min(game_date) FROM cpbl.games WHERE year=2027 AND kind_code='A'").fetchone()[0] == date(2027, 4, 20)
+        assert c.execute(season.OPENINGS_SQL).fetchone()[0]["2027"] == first_day.isoformat()
+
+
 def test_season_totals_receipt_unlocks_the_sabr_group(lane, capsys):
     before = _state(2026)
     lane.clock.at = datetime(2027, 3, 28, 10, 20, tzinfo=TZ)
