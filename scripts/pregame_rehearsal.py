@@ -161,6 +161,12 @@ def truncate(before: date, at: datetime) -> dict:
                    orig_date = CASE WHEN g.orig_date < %(before)s THEN g.orig_date END
              WHERE g.year = %(year)s AND g.orig_date IS NOT NULL AND g.game_date >= %(before)s""",
                                           {"year": YEAR, "before": before}).rowcount
+        # 勝率特徵本來就只用賽前資料；把界線後的場次標回未完賽，勝率端點才會當成未來場次。
+        c.execute("""
+            UPDATE cpbl.game_features f SET completed = false, home_win = NULL, game_date = g.game_date
+              FROM cpbl.games g
+             WHERE g.year = f.year AND g.kind_code = f.kind_code AND g.game_sno = f.game_sno
+               AND g.game_date >= %s""", (before,))
         for statement in _REBUILD_SEASON.split(";"):
             if statement.strip():
                 c.execute(statement, {"year": YEAR})
