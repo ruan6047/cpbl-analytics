@@ -534,8 +534,11 @@ export const api = {
       managers?: {
         era: string; name: string; from: number; to: number;
         w: number; l: number; t: number; win_pct: number | null;
-        postseason: number; championships: number; player_id?: string | null;
-        source?: "db" | "wiki";
+        /** null＝來源沒有這項資料（#476）。 */
+        postseason: number | null; championships: number; player_id?: string | null;
+        source?: "db" | "wiki" | "mixed";
+        /** 已登記、還沒帶過比賽（#476）。 */
+        not_yet_played?: boolean;
       }[];
       roster?: {
         first_batters: { player_id: string; name: string }[];

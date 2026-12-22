@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 
 from cpbl import farm_championships as farm_champs
-from cpbl import imports
+from cpbl import head_managers, imports
 from cpbl.api import staff_championships
 from cpbl.api.helpers import _dicts, _real_ip, _round
 from cpbl.api.matchup_teams import (
@@ -29,7 +29,7 @@ from cpbl.api.matchups import (
     sort_matchup_items,
 )
 from cpbl.api.response_cache import cached
-from cpbl.api.rows import _ERA_SPLIT, _MANAGER_ERAS_SQL, _POS_CANON, _batting_rows, _pitching_rows
+from cpbl.api.rows import _ERA_SPLIT, _POS_CANON, _batting_rows, _pitching_rows
 from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.franchises import franchise_of, franchise_prefixes
@@ -386,7 +386,8 @@ def player_career(player_id: str) -> dict:
                 "       EXISTS(SELECT 1 FROM cpbl.managers WHERE name=%s)",
                 (pname, pname),
             )
-            has_coach_records = any(cur.fetchone() or (False, False))
+            # 新帥可能還沒進 coaches／managers，只在站方名單裡（#476）
+            has_coach_records = any(cur.fetchone() or (False, False)) or head_managers.is_listed(pname)
 
             if has_coach_records:
                 cur.execute("SELECT count(*) FROM cpbl.players WHERE name = %s", (pname,))
@@ -402,8 +403,7 @@ def player_career(player_id: str) -> dict:
                 )
                 official_coach_tenures = _dicts(cur)
 
-                cur.execute(_MANAGER_ERAS_SQL, (pname,))
-                manager_stats = _dicts(cur)
+                manager_stats = head_managers.eras_for_name(cur, pname)
 
                 cur.execute(
                     "SELECT phase, league, team_raw, team_code, pos, from_year, to_year, needs_review "

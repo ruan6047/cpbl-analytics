@@ -329,12 +329,13 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 
 - **做什麼**：一軍收官判定 `status=decided`（看 status 不看 closed；#392 切回與 `CPBL_SEASON_CLOSE=open` 不影響）且 `cpbl.championships` 缺該年 ⇒ 補一列：
   冠軍＝收官判定、亞軍＝決勝場另一隊、franchise＝`franchise_of(冠軍)`、來源＝官方封王戰 box（`/box?year=Y&KindCode=C&gameSno=N`），直接 `verified`（需求方裁定 R1）。
-  奪冠總教練＝官網球隊頁現任一軍總教練（`cpbl.coaches`，`pos='一軍總教練'`），該隊該年恰 1 位才寫、來源記球隊頁；0 位或多位 ⇒ 不寫（裁定 R2）。
+  奪冠總教練＝站方總教練名單（`head_managers.json`，見下方〈總教練名單更新（#476）〉）中**封王那場比賽日期**的在任者；查無 ⇒ 不寫、隔天重試，名單讀不到 ⇒ 報錯且整筆不寫。
+  （#476 起取代原裁定 R2 的 `cpbl.coaches` 快照；2026 那列是舊程式寫的，`note` 仍是 `MANAGER_NOTE`，下方回復程序靠它辨識。）
   寫入一律 `ON CONFLICT (year) DO NOTHING`：⛔ 不覆蓋、不刪既有列；既有列冠軍與判定不符只記 warning（`present_conflict`）。實作：`src/cpbl/ingest/championships.py`。
 - **寫入者（新增）**：正式站 VPS 主機 timer `cpbl469-champion-autofill.timer`（每日 12:10 Asia/Taipei，`Persistent=true`）→
   `cpbl469-champion-autofill.service` → `docker exec prod_cpbl_api cpbl-champion-autofill`（unit 檔版本化在 `ops/vps/`）。
   首次安裝的首次執行由 WP3 執行者經 SSH 直接 `docker exec` 同一入口（下方步驟 4），之後由 timer 執行。
-  入口 ⛔ **不呼叫 `migrate()`**；補了列（`action=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
+  入口 ⛔ **不呼叫 `migrate()`**；有寫入（`action=inserted`，或冠軍列已在、只補上總教練的 `manager=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
   程式隨主站一般部署重建 `prod_cpbl_api` 送到，timer 裝一次即可、不分年份；**不屬 #393 lane**（不動 `/var/lib/cpbl393-*`、`cpbl393-*` timer），
   也不登記在 `scripts/schedule-registry.json`（該表只描述 Mac launchd，由 `scripts/schedule_watch.py` 以 plist 對帳，表達不了 VPS systemd）。
   另：`cpbl-refresh-recent` 內呼叫的 `build_championships()` 同樣先補列，補列失敗不連坐成員重建（回傳 `autofill.action="error"`）。
@@ -347,7 +348,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉由授權的 WP3 執行者逐步做、每步讀輸出判斷；⛔ 不跳步、⛔ 停下後不續做。
 - **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要改正式 `.env` 並重建 API 容器）。
 - **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝主站 submodule 指標部署回上一版（需求方授權）。
-- **已知限制**：總教練是現役快照，季中／季後換帥年會錯（需人改）；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
+- **已知限制**：名單沒在封王後下一次 12:10 補列**之前**更新並部署，就會寫進前任，之後只能人工改正式庫；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
 
 #### 首次安裝與回復程序（#469 WP3；需求方授權後由 WP3 執行者經 SSH 逐步執行）
 
@@ -590,6 +591,56 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
 
 timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自動補列。要停用：`systemctl disable --now cpbl469-champion-autofill.timer`（只擋後續觸發），或殺開關 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀不寫；需改正式 `.env` 並重建 API 容器，另需授權）。
 以後年份補錯時沒有不 migrate 的成員重建入口（規劃修訂 r3 K12）：停用後要人工刪列並另找重建方式，⛔ 不用 `cpbl-build-championships`。
+
+### 總教練名單更新（#476）：開季前與每次換帥，由需求方手動改一次
+
+- **為什麼手動**：2026 起誰在任只看 `src/cpbl/resources/head_managers.json`；戰績由 `cpbl.games` 逐場自動算（`src/cpbl/head_managers.py`），不用填。
+  2025 以前沿用 `cpbl.managers`（維基），⛔ 不再更新。影響頁面：球隊頁「歷任總教練」與「現役教練團」的總教練、教練個人頁、球員頁；另供 #469 奪冠總教練自動補列。
+- **不需要** SSH 或資料庫權限；需要本 repo 與主站 repo 的寫入權。
+
+**步驟**
+
+1. 在 GitHub 網頁編輯 `src/cpbl/resources/head_managers.json`：在清單**最後加一行**（前一行結尾補逗號），⛔ 不要改掉原本那行。選「開新分支並建立 PR」。
+
+   ```json
+   {"team": "富邦", "name": "新總教練姓名", "from": "2027-05-20"}
+   ```
+
+   - `team`：味全、兄弟、統一、富邦、樂天、台鋼。
+   - `name`：與球員資料同一寫法，不含空格。
+   - `from`：**新帥帶第一場比賽的日期**；那天的比賽全部算新帥（同日兩場由不同人帶時無法拆開）。休季先登記就填就任日。
+   - 代理也一樣加一行；原總教練回任時再加一行。
+2. 等 CI 綠後合併。填錯時 `api` 會紅在 `test_repo_list_is_valid`，訊息指出第幾筆、哪一欄。
+   擋得住：JSON 格式、隊名、日期格式、早於 2026-01-01、同隊日期沒有遞增、連續兩筆同名、少了某隊、改掉第一筆、姓名空白或含空格。**擋不住：姓名錯字、日期差幾天。**
+3. 更新主站指標並部署（可請 AI 代跑；**部署授權仍由需求方給**）。
+
+   ```bash
+   cd ~/Dev/PersonalWebsite && git pull --ff-only
+   git submodule update --init apps/subprojects/cpbl-analytics
+   git -C apps/subprojects/cpbl-analytics fetch origin main
+   # 先看這次會一起上線哪些變更；有需要先套 migration 或未授權部署的內容就停
+   git -C apps/subprojects/cpbl-analytics log --oneline HEAD..origin/main
+   git -C apps/subprojects/cpbl-analytics diff --stat HEAD origin/main -- migrations
+   ```
+
+   確認沒有上述內容後：
+
+   ```bash
+   cd ~/Dev/PersonalWebsite
+   git -C apps/subprojects/cpbl-analytics checkout --detach origin/main
+   git add apps/subprojects/cpbl-analytics
+   git commit -m "chore: bump cpbl-analytics for head manager update" && git push
+   ```
+
+4. 部署約 12 分鐘；球隊頁另有兩層各 600 秒快取，**部署完最多約 20 分鐘可見**（教練頁直接讀 API；球員頁有一層 API 快取）。開該隊球隊頁核對：姓名、任期年份、前任戰績沒有跑到新帥名下。
+
+**逐場怎麼算**：延賽算實際開打日；保留賽算**打完那天**的總教練；和局計入和局、不進勝率；季後賽不計入勝敗，只計「季後賽」次數。
+休季登記的新帥顯示隔年「尚未出賽」，上一季戰績留在前任；封王後沒打的備用場不算剩餘賽程，封王當天起就算休季。
+同一人離隊滿一整季再回來會分成兩列，同季被代理打斷仍是一列。休季回任的人先多一列隔年「尚未出賽」，開幕戰打完才與相連的上一段併成一列。
+
+**期限**：換帥若遇上封王，要在封王後下一次 12:10 自動補列**之前**部署，否則會寫進前任（`championship_managers` 自動流程不改既有列）。
+
+**名單故障時**：頁面退回只顯示 2025 以前並記 log（`cpbl.head_managers`），不會整頁失敗；自動補列退出碼 1、不寫，隔天重試。
 
 ### 開季切回（#392）：需求方手動一條指令切回賽季中
 

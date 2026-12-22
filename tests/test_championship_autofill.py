@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 
+from cpbl import head_managers as hm
 from cpbl import season_close as sc
 from cpbl.ingest import championships as ch
 from tests import test_season_close as real391
@@ -21,6 +22,13 @@ NOW = datetime(2026, 11, 29, 3, 10, tzinfo=UTC)
 REAL_MAJOR_2026 = real391.major(real391.major_games())
 # 決勝場 2026/C/6 的真實主客（tests/fixtures/ci_base/games.csv：主 味全 AAA011、客 中信兄弟 ACN011）。
 DECISIVE_ROW = ("AAA011", "ACN011")
+CLINCH_DATE = date(2026, 10, 26)  # 同一列的 game_date
+
+
+@pytest.fixture(autouse=True)
+def _repo_terms(monkeypatch):
+    """釘住 2026 名單：之後需求方更新 ``head_managers.json`` 不該讓這裡的 2026 案例變動。"""
+    monkeypatch.setattr(hm, "load_terms", lambda: (hm.Term("AAA011", "葉君璋", date(2026, 1, 1)),))
 
 
 def test_real_2026_sample_is_decided_for_wei_chuan():
@@ -38,9 +46,9 @@ class _Cur:
     """依 SQL 片段回應；記下每一句，讓測試看得到「寫了什麼／沒寫什麼」。"""
 
     def __init__(self, *, champion_row=None, manager_present=False, decisive=DECISIVE_ROW,
-                 coaches=("葉君璋",), played=DECISIVE_ROW):
+                 clinch_date=CLINCH_DATE, played=DECISIVE_ROW):
         self.champion_row, self.manager_present = champion_row, manager_present
-        self.decisive, self.coaches = decisive, list(coaches)
+        self.decisive, self.clinch_date = decisive, clinch_date
         self.played = set(played)  # 同年一軍例行賽（kind_code='A'）有出賽的隊碼
         self.sql: list[tuple[str, object]] = []
         self.rowcount = 0
@@ -59,10 +67,12 @@ class _Cur:
         elif "kind_code = 'A'" in sql and "FROM cpbl.games" in sql:
             assert isinstance(params, dict)
             self._all = [(c,) for c in params["codes"] if c in self.played]
+        elif "SELECT game_date FROM cpbl.games" in sql:
+            self._one = (self.clinch_date,) if self.clinch_date else None
         elif "FROM cpbl.games" in sql:
             self._one = self.decisive
         elif "FROM cpbl.coaches" in sql:
-            self._all = [(n,) for n in self.coaches]
+            raise AssertionError("⛔ 奪冠總教練不得再讀 cpbl.coaches（可能過期的快照，#476）")
 
     def fetchone(self):
         return self._one
@@ -91,7 +101,8 @@ def test_decided_and_missing_year_inserts_champion_and_manager():
     }
     [mgr] = cur.inserts("championship_managers")
     assert mgr["year"] == 2026 and mgr["manager_name"] == "葉君璋" and mgr["franchise"] == "AAA011"
-    assert mgr["source_url"] == "https://www.cpbl.com.tw/team/index?teamNo=AAA011"
+    assert mgr["source_url"] == ch.HEAD_MANAGERS_URL and mgr["note"] == ch.HEAD_MANAGERS_NOTE
+    assert ch.HEAD_MANAGERS_NOTE != ch.MANAGER_NOTE  # #469 回復程序靠舊 note 辨識 2026 那列
     assert mgr["verified_at"] == NOW
     # 只新增、不覆蓋：寫入一律 ON CONFLICT DO NOTHING，⛔ 不得有 UPDATE／DELETE。
     writes = [s for s, _ in cur.sql if not s.lstrip().startswith("SELECT")]
@@ -246,16 +257,85 @@ def test_historical_code_that_played_that_year_is_usable():
     assert out["action"] == "inserted" and out["runner_up_team_code"] == "ACC011"
 
 
-@pytest.mark.parametrize(("coaches", "state"), [((), "missing"), (("葉君璋", "代理某某"), "ambiguous")])
-def test_manager_written_only_when_exactly_one_head_coach(coaches, state):
-    """R2：官網球隊頁現任一軍總教練，該隊該年恰 1 位才寫；否則標缺（冠軍列照補）。"""
-    cur = _Cur(coaches=coaches)
+def _terms(monkeypatch, *terms):
+    monkeypatch.setattr(hm, "load_terms", lambda: tuple(hm.Term(*t) for t in terms))
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    (date(2026, 10, 26), "新帥"),   # 封王當天就任＝當天在任者
+    (date(2026, 10, 27), "葉君璋"),  # 封王隔天才換：仍是帶隊封王的人
+    (date(2026, 7, 1), "新帥"),     # 季中換帥年
+])
+def test_manager_is_whoever_was_in_charge_on_the_clinching_day(monkeypatch, change, expected):
+    _terms(monkeypatch, ("AAA011", "葉君璋", date(2026, 1, 1)), ("AAA011", "新帥", change))
+    cur = _Cur()
 
     out = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
 
-    assert out["action"] == "inserted" and out["manager"] == state
+    assert out["manager"] == "inserted"
+    assert [m["manager_name"] for m in cur.inserts("championship_managers")] == [expected]
+
+
+@pytest.mark.parametrize("case", ["team_not_listed", "clinch_date_missing"])
+def test_manager_not_found_writes_champion_only(monkeypatch, case):
+    if case == "team_not_listed":
+        _terms(monkeypatch, ("ACN011", "平野惠一", date(2026, 1, 1)))
+    cur = _Cur(clinch_date=None if case == "clinch_date_missing" else CLINCH_DATE)
+
+    out = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
+
+    assert out["action"] == "inserted" and out["manager"] == "missing"
     assert len(cur.inserts("championships")) == 1
     assert cur.inserts("championship_managers") == []
+
+
+def _broken_terms():
+    raise hm.HeadManagersError("broken")
+
+
+def test_autofill_reports_error_when_the_list_is_unreadable(monkeypatch):
+    """名單讀不到 ⇒ 報錯、整筆不提交，隔天重試；⛔ 不退回讀 ``cpbl.coaches``。"""
+    _fake_conn(monkeypatch, _Cur())
+    monkeypatch.setattr(hm, "load_terms", _broken_terms)
+
+    code, out = ch.run_champion_autofill(now=NOW, env={}, read_closure=lambda: REAL_MAJOR_2026)
+
+    assert code == 1
+    assert (out["action"], out["stage"], out["error"]) == ("error", "autofill", "HeadManagersError")
+
+
+def test_build_still_rebuilds_members_when_the_list_is_unreadable(monkeypatch):
+    cur = _Cur()
+    _fake_conn(monkeypatch, cur)
+    monkeypatch.setattr(hm, "load_terms", _broken_terms)
+
+    out = ch.build_championships(now=NOW, env={}, read_closure=lambda: REAL_MAJOR_2026)
+
+    assert out["autofill"]["action"] == "error" and out["autofill"]["error"] == "HeadManagersError"
+    assert any("TRUNCATE cpbl.championship_members" in s for s, _ in cur.sql)
+    assert cur.inserts("championships") == []
+
+
+def test_autofill_rebuilds_members_when_only_the_manager_is_backfilled(monkeypatch):
+    """冠軍列先寫、總教練隔天才補上：成員也要重建，否則球員頁少那一年。"""
+    cur = _Cur(champion_row=("AAA011", "AAA011"), manager_present=False)
+    _fake_conn(monkeypatch, cur)
+
+    code, out = ch.run_champion_autofill(now=NOW, env={}, read_closure=lambda: REAL_MAJOR_2026)
+
+    assert code == 0 and (out["action"], out["manager"]) == ("present", "inserted")
+    assert out["members"] == "rebuilt"
+    assert any("TRUNCATE cpbl.championship_members" in s for s, _ in cur.sql)
+
+
+def test_autofill_does_not_rebuild_members_when_nothing_was_written(monkeypatch):
+    cur = _Cur(champion_row=("AAA011", "AAA011"), manager_present=True)
+    _fake_conn(monkeypatch, cur)
+
+    code, out = ch.run_champion_autofill(now=NOW, env={}, read_closure=lambda: REAL_MAJOR_2026)
+
+    assert code == 0 and (out["action"], out["manager"]) == ("present", "present")
+    assert not any("TRUNCATE" in s for s, _ in cur.sql)
 
 
 def test_summary_carries_the_written_verified_at_for_rollback():
