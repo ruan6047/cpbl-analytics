@@ -50,6 +50,22 @@ def read_counts(c,year,kinds):
     return result
 
 
+def career_base_rolled(base,season,career):
+    """現有生涯列必須等於「基底」（剛結轉、本季還沒有列）或「基底＋當年當季列」。
+
+    兩者都不是，代表基底停在更早的球季：此時重算會讓中間那一季從生涯消失，而且不報錯。
+    """
+    for side in SPLIT_COLUMNS:
+        if career[side]==base[side]:
+            continue
+        combined=dict(base[side])
+        for key,row in season[side].items():
+            combined[key]=tuple(map(sum,zip(combined[key],row,strict=True))) if key in combined else row
+        if career[side]!=combined:
+            return False
+    return True
+
+
 def _coverage(c,year,kind):
     done=completed_games_sql_with_evidence("g")
     rows=c.execute(f"""
@@ -105,6 +121,9 @@ def execute(run,year,kinds,anchor,previous,expiry):
             # Daily game scope comes from the shared natural scheduler; compare after a successful
             # complete rebuild, and keep safety against an unexpected disappearing output row.
             if previous.get(kind)==digest:
+                continue
+            if not career_base_rolled(*(read_counts(c,y,(kind,)) for y in (None,year,CAREER))):
+                output[kind]={"state":"pending","reason":"derived_splits_career_base_not_rolled"}
                 continue
             checked=[(table,y) for table in KEYS for y in ((year,9999) if table.endswith("_splits") else (year,))]
             saved={(table,y):_keys(c,table,y,kind) for table,y in checked}

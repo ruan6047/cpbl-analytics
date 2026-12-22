@@ -1,4 +1,4 @@
-"""#478：生涯分項基底跨年結轉——判定、定點修正與寫入。
+"""#478：生涯分項基底跨年結轉——判定、定點修正、寫入與「未結轉就拒絕寫」的防護。
 
 情境用記憶體庫（``Store``）跑完整流程，球員代號與數字皆為假值；失敗時由 ``attempt`` 還原，等同交易回滾。
 檔尾的 PostgreSQL 測試需要 ``CPBL_ISOLATED_TEST_DSN``（未設即 skip；CI 提供），驗 SQL 與真正的重算函式。
@@ -423,6 +423,84 @@ def test_mismatch_not_caused_by_a_stale_row_blocks_the_correction():
     assert refused.reason == "mismatch_outside_stale_rows" and not changed
 
 
+# ------------------------------------------------------------------ lane 防護
+
+def _lane_view(store, kind):
+    pick = lambda rows: {side: {k: v for k, v in table.items() if k[0] == kind} for side, table in rows.items()}  # noqa: E731
+    return pick(store.base), pick(store.career)
+
+
+def _season_rows(store, kind):
+    return {side: {k: v for k, v in table.items() if k[0] == kind} for side, table in store.season.items()}
+
+
+NOTHING = {"batting": {}, "pitching": {}}
+
+
+def test_guard_refuses_the_new_season_until_the_base_is_rolled():
+    store = healthy()
+    for kind in "AD":
+        base, career = _lane_view(store, kind)
+        assert vps_season_splits.career_base_rolled(base, NOTHING, career) is False  # 2027 首批、忘了結轉
+        # 2026 當季列就是「當年」時可以重算。
+        assert vps_season_splits.career_base_rolled(base, _season_rows(store, kind), career) is True
+    cr.apply(store, 2026, CLOSED, digest(store))
+    for kind in "AD":
+        base, career = _lane_view(store, kind)
+        assert vps_season_splits.career_base_rolled(base, NOTHING, career) is True
+
+
+@pytest.mark.parametrize("side", ["batting", "pitching"])
+def test_guard_needs_both_sides(side):
+    store = healthy()
+    base, career = _lane_view(store, "A")
+    mixed = {**career, side: base[side]}  # 只有一側結轉過
+    assert vps_season_splits.career_base_rolled(mixed, NOTHING, career) is False
+
+
+class _Cursorless:
+    """只夠 ``execute`` 走到防護點的連線替身。"""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _run_lane(monkeypatch, base, season, career):
+    built = []
+    monkeypatch.setattr(vps_season_splits, "conn", _Cursorless)
+    monkeypatch.setattr(vps_season_splits, "_transaction", lambda c: None)
+    monkeypatch.setattr(vps_season_splits, "_still_current", lambda expiry: None)
+    monkeypatch.setattr(vps_season_splits, "career_base_fingerprint", lambda c: "anchor")
+    monkeypatch.setattr(vps_season_splits, "_coverage", lambda c, year, kind: [(1, [], [], "v1")])
+    monkeypatch.setattr(vps_season_splits, "_keys", lambda c, table, year, kind: set())
+    monkeypatch.setattr(vps_season_splits, "_finish", lambda run, c: built.append("commit"))
+    monkeypatch.setattr(vps_season_splits, "read_counts",
+                        lambda c, year, kinds: {None: base, 2027: season, 9999: career}[year])
+    monkeypatch.setattr(splits_calc, "build_splits", lambda *a, **k: built.append("season") or {})
+    monkeypatch.setattr(splits_calc, "build_career", lambda *a, **k: built.append("career") or {})
+    run = type("Run", (), {"detail": {}})()
+    return vps_season_splits.execute(run, 2027, ("A",), "anchor", {}, None), built
+
+
+def test_lane_leaves_an_unrolled_kind_pending_without_writing(monkeypatch):
+    store = healthy()
+    base, career = _lane_view(store, "A")
+    output, built = _run_lane(monkeypatch, base, NOTHING, career)
+    assert output == {"A": {"state": "pending", "reason": "derived_splits_career_base_not_rolled"}}
+    assert built == []
+
+
+def test_lane_recomputes_once_the_base_is_rolled(monkeypatch):
+    store = healthy()
+    cr.apply(store, 2026, CLOSED, digest(store))
+    base, career = _lane_view(store, "A")
+    output, built = _run_lane(monkeypatch, base, NOTHING, career)
+    assert output["A"]["state"] == "verified" and built == ["season", "career", "commit"]
+
+
 # ------------------------------------------------------------------ PostgreSQL：SQL 與真正的重算函式
 
 
@@ -512,6 +590,9 @@ def test_postgres_fix_then_rollover_then_repeat(isolated_db, monkeypatch, capsys
 
     code, report = _cli(monkeypatch, capsys, "plan", *season)
     assert (code, report["state"]) == (0, "ready")
+    with db.conn() as c:  # 未結轉：2027 沒有任何列時，兩式都不成立
+        assert not vps_season_splits.career_base_rolled(
+            *(vps_season_splits.read_counts(c, year, ("D",)) for year in (None, 2027, 9999)))
     code, rolled = _cli(monkeypatch, capsys, "apply", *season, "--expect", report["digest"])
     assert (code, rolled["state"]) == (0, "rolled")
     assert {side: _rows(query) for side, query in CAREER_ROWS.items()} == before
@@ -520,6 +601,8 @@ def test_postgres_fix_then_rollover_then_repeat(isolated_db, monkeypatch, capsys
     assert _rows("SELECT acnt, plate_appearances FROM cpbl.batting_splits_career_base WHERE kind_code = 'C'") == [("P1", 3)]
     with db.conn() as c:
         assert vps_season_splits.career_base_fingerprint(c) == rolled["career_base_sha256"]
+        assert vps_season_splits.career_base_rolled(
+            *(vps_season_splits.read_counts(c, year, ("D",)) for year in (None, 2027, 9999)))
     code, again = _cli(monkeypatch, capsys, "apply", *season, "--expect", report["digest"])
     assert (code, again["state"], again["career_base_sha256"]) == (0, "already_rolled", rolled["career_base_sha256"])
 
