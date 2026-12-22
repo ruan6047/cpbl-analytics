@@ -83,6 +83,10 @@ def _spans(rows, name=None) -> list[tuple]:
 
 @pytest.mark.parametrize(("team", "name"), list(EXPECTED))
 def test_three_endpoints_agree_on_2026(db, team, name):
+    _assert_three_endpoints(team, name)
+
+
+def _assert_three_endpoints(team: str, name: str) -> None:
     team_rows = [r for r in _team(team)["managers"] if r["name"] == name]
     coach_rows = [r for r in people.coach_profile(name)["manager_eras"] if r["team_code"] == team]
 
@@ -164,6 +168,62 @@ def test_coach_card_lists_the_manager_without_a_coaches_snapshot(db):
     assert [(c["pos"], c["name"], c["uniform_no"]) for c in _team("AEO011")["coaches"]] == [
         ("一軍總教練", "後藤光尊", None)]
     assert _team("AEM011")["coaches"] == []
+
+
+@pytest.mark.parametrize(("today", "first_season"), [
+    (date(2026, 10, 25), 2026),  # 3 勝 2 敗：10/27 的第 7 戰還可能打
+    (date(2026, 10, 26), 2027), (date(2026, 10, 27), 2027), (date(2026, 10, 28), 2027),
+])
+def test_unneeded_final_game_does_not_keep_the_season_open(db, monkeypatch, today, first_season):
+    """真 SQL＋真的收官判定：封王後沒打的 2026/C/7 不算剩餘賽程，10/27 就任的新帥當天就是 2027。"""
+    monkeypatch.setattr(hm, "taipei_today", lambda: today)
+    monkeypatch.setattr(hm, "load_terms", lambda: (*TERMS_2026, hm.Term("AAA011", "測試新帥", date(2026, 10, 27))))
+
+    [row] = [r for r in _team("AAA011")["managers"] if r["name"] == "測試新帥"]
+
+    assert (row["from"], row["to"], row["g"], row["not_yet_played"]) == (first_season, first_season, 0, True)
+    [era] = people.coach_profile("測試新帥")["manager_eras"]
+    assert (era["from_year"], era["g"], era["not_yet_played"]) == (first_season, 0, True)
+
+
+def test_returning_manager_gets_a_separate_unplayed_row(db, monkeypatch):
+    """帶過部分 2026 的人休季回任：三個端點都多一列 2027「尚未出賽」，2019–2026 只算他自己帶的場次。"""
+    monkeypatch.setattr(hm, "taipei_today", lambda: date(2026, 12, 2))
+    monkeypatch.setattr(hm, "load_terms", lambda: (*TERMS_2026, hm.Term("AAA011", "代理", date(2026, 9, 1)),
+                                                   hm.Term("AAA011", "葉君璋", date(2026, 12, 1))))
+
+    page = {name: _spans(_team("AAA011")["managers"], name) for name in ("葉君璋", "代理")}
+    eras = people.coach_profile("葉君璋")["manager_eras"]
+
+    before, waiting = page["葉君璋"]
+    [interim] = page["代理"]
+    assert before[:2] == (2019, 2026) and waiting == (2027, 2027, 0, 0, 0)
+    assert tuple(a + b for a, b in zip(before[2:], interim[2:], strict=True)) == EXPECTED["AAA011", "葉君璋"][0][2:]
+    assert [r["not_yet_played"] for r in eras if r["team_code"] == "AAA011"] == [False, True]
+    assert _spans([r for r in eras if r["team_code"] == "AAA011"]) == page["葉君璋"]
+    assert players.player_career.__wrapped__(PLAYER_IDS["葉君璋"])["manager_stats"] == eras
+
+
+@pytest.mark.parametrize(("team", "name"), [k for k in EXPECTED if k[1] != "後藤光尊"])
+def test_wiki_rows_with_2026_already_included_are_not_double_counted(db, team, name):
+    """既有維基列已把 2026 整季併進合計：三個端點仍等於規劃 §2.4，2026 只算一次。"""
+    y26 = teams._franchise_year_record(db.cursor(), team)[2026]
+    db.execute("UPDATE cpbl.managers SET to_year = 2026, w = w + %s, l = l + %s, t = t + %s, g = g + %s "
+               "WHERE team_code = %s AND name = %s AND to_year >= 2023",
+               (y26["w"], y26["l"], y26["t"], sum(y26.values()), team, name))
+
+    _assert_three_endpoints(team, name)
+
+
+def test_unrecoverable_wiki_total_is_unknown_on_every_page(db):
+    """合計對不上 ⇒ 三個端點都沒有數字（null），2026 自成一列；⛔ 球隊頁不得自己用重算補回來。"""
+    db.execute("UPDATE cpbl.managers SET to_year = 2026, w = w + 200 WHERE team_code = 'AAA011' AND name = '葉君璋'")
+
+    expected = [(2019, 2025, None, None, None), (2026, 2026, 67, 53, 0)]
+    assert _spans(_team("AAA011")["managers"], "葉君璋") == expected
+    eras = people.coach_profile("葉君璋")["manager_eras"]
+    assert _spans([r for r in eras if r["team_code"] == "AAA011"]) == expected
+    assert players.player_career.__wrapped__(PLAYER_IDS["葉君璋"])["manager_stats"] == eras
 
 
 def test_unreadable_list_keeps_the_pages_up(db, monkeypatch):

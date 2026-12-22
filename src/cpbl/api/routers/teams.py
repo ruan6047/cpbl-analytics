@@ -72,7 +72,7 @@ def _recompute_solo_years(cur, fc: str, rows: list[dict]) -> None:
     fyr = _franchise_year_record(cur, fc, "A")
     for m in rows:
         yrs = range(m["from_year"], m["to_year"] + 1)
-        if any(year_count[y] != 1 for y in yrs):
+        if m["w"] is None or any(year_count[y] != 1 for y in yrs):  # None＝合計拆不出來（settle_wiki），各頁一致不顯示
             continue
         w, lo, t = (sum(fyr.get(y, {}).get(k, 0) for y in yrs) for k in ("w", "l", "t"))
         if w + lo > 0:  # 有 DB 一軍資料才覆寫（早年無 games 不動）
