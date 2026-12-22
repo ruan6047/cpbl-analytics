@@ -5,7 +5,7 @@
 「前端實際帶的參數」兩種（web/src/app/teams/[code]/page.tsx、web/src/lib/api.ts），兩者的快取鍵不同。
 
 ⛔ 只放 :func:`cpbl.api.response_cache.cached` 已裝的端點；即時端點不在這裡（排除理由見該模組）。
-本季改變時（開幕日 00:00）由 :class:`cpbl.api.response_cache.Refresher` 解除舊鍵釘選並重跑一次本清單（#490）。
+本季改變時（開幕日 00:00）由 :class:`cpbl.api.response_cache.Refresher` 清空快取並重跑一次本清單（#490）。
 清單在背景執行緒依序執行，任何一項失敗只記 log（fail-open）。
 """
 

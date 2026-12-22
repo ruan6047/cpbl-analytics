@@ -8,7 +8,10 @@
 - 各年首場日放在行程記憶體，由 ``/api/info`` 的背景重算每 60 秒順便更新（``routers/info.py``）。
   :func:`current_season` 只讀記憶體、每次呼叫都比對當下的台北日期，所以開幕日 00:00 直接切換，不用重啟。
 - ⛔ :func:`current_season` 不得做 I/O：它是 ``Query(default_factory=...)``，FastAPI 在 event loop 執行緒呼叫。
-- 同一行程內只升不降；資料庫讀不到時沿用上一次讀到的首場日。
+- 不跳回：開幕日當天（含）以後讀到的賽程仍寫著已開幕，本行程就鎖定那一年，之後延賽也不降。⛔ 不得在
+  :func:`current_season` 裡鎖：開幕日 00:00 比對的可能是午夜前讀的舊賽程；若原定日前已改期，下一次讀取
+  （約 60 秒）要能改正回去年。
+- 資料庫讀不到時沿用上一次讀到的首場日，照樣比對日期（會切換，但未鎖定）。
 - 從未讀到任何首場日（啟動後庫一直不可達、空庫）：1–3 月取去年、4–12 月取今年。這個值不鎖定，讀到就改正。
 """
 
@@ -39,7 +42,7 @@ SELECT jsonb_object_agg(year, first_day) FROM (
 
 _lock = threading.Lock()
 _openings: dict[int, date] = {}
-_floor: int | None = None  # 本行程已判定過的最大本季（只升不降）
+_floor: int | None = None  # 已由「開幕日當天以後的讀取」確認的最大本季（只升不降）
 _fallback_logged = False
 
 
@@ -63,7 +66,8 @@ def refresh(scalar: Callable[..., Any]) -> bool:
 
     永不拋錯：失敗、空結果或形狀不對時保留上一次的值並回 False。
     """
-    global _openings
+    global _openings, _floor
+    today = _today()  # 取在查詢之前：跨過 00:00 的讀取算前一天，寧可晚一輪才鎖定
     try:
         found = _parse(scalar(OPENINGS_SQL))
     except Exception as exc:  # noqa: BLE001 — /api/info 契約：這個查詢失敗不得影響其他 metrics
@@ -73,19 +77,20 @@ def refresh(scalar: Callable[..., Any]) -> bool:
         return False
     with _lock:
         _openings = found
+        confirmed = season_on(found, today)
+        if confirmed is not None:
+            _floor = confirmed if _floor is None else max(_floor, confirmed)
     return True
 
 
 def current_season() -> int:
     """現在的本季。⛔ 不做 I/O、不拋錯。"""
-    global _floor, _fallback_logged
+    global _fallback_logged
     today = _today()
     with _lock:
-        season = season_on(_openings, today)
-        if season is not None:
-            _floor = season if _floor is None else max(_floor, season)
-        if _floor is not None:
-            return _floor
+        known = [y for y in (season_on(_openings, today), _floor) if y is not None]
+        if known:
+            return max(known)
         first_fallback, _fallback_logged = not _fallback_logged, True
     fallback = today.year if today.month >= 4 else today.year - 1
     if first_fallback:

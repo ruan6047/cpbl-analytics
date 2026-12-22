@@ -132,13 +132,16 @@ class Refresher:
 
     def roll_season(self, prewarm: Callable[[threading.Event], object] | None,
                     stop: threading.Event) -> bool:
-        """本季改變就解除舊鍵釘選並重跑預熱（#490）；沒變回 False。舊鍵之後照一般規則淘汰。"""
+        """本季改變就清空快取並重跑預熱（#490）；沒變回 False。
+
+        鍵含本季，舊鍵本來就不會再被讀到。⛔ 不能只解除釘選：改期更正會讓本季由新年份改回舊年份，
+        留著的舊鍵可能已被背景以新年份重算過。"""
         season = current_season()
         if season == self._season:
             return False
         log.warning("cache: 本季 %s → %s，重跑預熱", self._season, season)
         self._season = season
-        self._cache.unpin_all()
+        self._cache.clear()
         if prewarm is not None:
             prewarm(stop)
         return True

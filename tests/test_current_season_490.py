@@ -61,13 +61,49 @@ def test_fallback_is_not_locked_in(monkeypatch) -> None:
 
 
 def test_never_goes_back_within_the_process(monkeypatch) -> None:
-    """開幕日全延、列上又沒留原定日：同一行程仍維持 2027。"""
+    """開幕日全延、列上又沒留原定日：開幕日當天讀過賽程（正式每 60 秒一次）的行程仍維持 2027。"""
     _load(JSON_BOTH)
     _set_today(monkeypatch, D(2027, 3, 27))
     assert season.current_season() == 2027
+    _load(JSON_BOTH)
     _load({"2026": "2026-03-28", "2027": "2027-03-30"})
     _set_today(monkeypatch, D(2027, 3, 28))
     assert season.current_season() == 2027
+
+
+def test_opening_day_read_locks_even_without_requests(monkeypatch) -> None:
+    """開幕日當天讀到的賽程就算數，不必剛好有請求進來。"""
+    _set_today(monkeypatch, D(2027, 3, 27))
+    _load(JSON_BOTH)
+    _load({"2026": "2026-03-28", "2027": "2027-03-30"})
+    assert season.current_season() == 2027
+
+
+def test_reschedule_before_the_old_opening_day_is_not_locked_out(monkeypatch) -> None:
+    """審核 r1 F1：原定日前已改期並移除原定日，但 00:00 時記憶體還是舊的；下一次讀到新日期就要改正。"""
+    _set_today(monkeypatch, D(2027, 3, 26))
+    _load(JSON_BOTH)
+    assert season.current_season() == 2026
+    _set_today(monkeypatch, D(2027, 3, 27))
+    season.current_season()  # 改期後第一次重讀之前的請求
+    _load({"2026": "2026-03-28", "2027": "2027-04-02"})
+    assert season.current_season() == 2026
+    _set_today(monkeypatch, D(2027, 4, 2))
+    assert season.current_season() == 2027
+
+
+def test_read_started_before_midnight_does_not_lock(monkeypatch) -> None:
+    """讀取跨過 00:00：查到的可能是午夜前的賽程，不能當成「開幕日當天仍是這天」。"""
+    _set_today(monkeypatch, D(2027, 3, 26))
+
+    def scalar(sql, params=()):
+        _set_today(monkeypatch, D(2027, 3, 27))
+        return JSON_BOTH
+
+    season.refresh(scalar)
+    season.current_season()
+    _load({"2026": "2026-03-28", "2027": "2027-04-02"})
+    assert season.current_season() == 2026
 
 
 def test_today_is_the_taipei_date(monkeypatch) -> None:
@@ -226,7 +262,28 @@ def test_refresher_rolls_prewarm_to_the_new_season(monkeypatch) -> None:
     _set_today(monkeypatch, D(2027, 3, 27))
     assert r.roll_season(warm, stop) is True
     assert runs == [2026, 2027]
-    assert {k: e.pinned for k, e in cache._data.items()} == {("k", 2026): False, ("k", 2027): True}
+    assert {k: e.pinned for k, e in cache._data.items()} == {("k", 2027): True}
+
+
+def test_season_correction_does_not_serve_content_computed_in_the_wrong_season(monkeypatch) -> None:
+    """F1 連帶：短暫切到 2027 時，背景會用 2027 重算 2026 的鍵；改回 2026 後不得再拿到那份內容。"""
+    r = response_cache.Refresher(response_cache.CACHE)
+    stop = threading.Event()
+
+    @response_cache.cached
+    def no_season_param() -> int:
+        return season.current_season()
+
+    _set_today(monkeypatch, D(2027, 3, 26))
+    _load(JSON_BOTH)
+    r.roll_season(None, stop)
+    assert no_season_param() == 2026
+    _set_today(monkeypatch, D(2027, 3, 27))
+    r.roll_season(None, stop)
+    for key in list(response_cache.CACHE._data):
+        response_cache.CACHE.refresh_key(key)
+    _load({"2026": "2026-03-28", "2027": "2027-04-02"})
+    assert no_season_param() == 2026
 
 
 def test_prewarm_jobs_use_the_season_at_call_time(monkeypatch) -> None:
