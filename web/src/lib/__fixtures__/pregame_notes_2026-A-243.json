@@ -1,0 +1,2351 @@
+{
+ "season": 2026,
+ "kind_code": "A",
+ "game_sno": 243,
+ "applicable": true,
+ "current": {
+  "version": 2,
+  "target_game_date": "2026-08-05",
+  "scheduled_start_at": "2026-08-05T18:35:00+08:00",
+  "published_at": "2026-08-05T12:05:00+08:00",
+  "payload": {
+   "game": {
+    "year": 2026,
+    "game_sno": 243,
+    "game_date": "2026-08-05",
+    "kind_code": "A"
+   },
+   "gaps": [],
+   "rules": {
+    "form": {
+     "games": 10,
+     "limit": 3,
+     "min_pa": 25,
+     "ops_gap": 0.25,
+     "season_min_pa": 100
+    },
+    "bullpen": {
+     "days": 7,
+     "policy_version": "playoffs-policy/v2.0-proposed"
+    },
+    "matchup": {
+     "clear_gate": 0.75,
+     "woba_version": "woba_generic_v1",
+     "coverage_gate": 0.6,
+     "credibility_gate": 0.6,
+     "min_opportunities": 10
+    },
+    "version": "pregame-rules/v1",
+    "candidates": {
+     "team_games": 5
+    }
+   },
+   "teams": [
+    {
+     "form": {
+      "items": [
+       {
+        "name": "林政華",
+        "recent": {
+         "h": 13,
+         "ab": 32,
+         "hr": 0,
+         "pa": 39,
+         "ops": 0.924,
+         "games": 10
+        },
+        "season": {
+         "h": 41,
+         "ab": 163,
+         "hr": 2,
+         "pa": 192,
+         "ops": 0.647,
+         "games": 55
+        },
+        "direction": "up",
+        "player_id": "0000006235"
+       },
+       {
+        "name": "李勛傑",
+        "recent": {
+         "h": 4,
+         "ab": 25,
+         "hr": 0,
+         "pa": 27,
+         "ops": 0.422,
+         "games": 10
+        },
+        "season": {
+         "h": 42,
+         "ab": 182,
+         "hr": 5,
+         "pa": 208,
+         "ops": 0.68,
+         "games": 61
+        },
+        "direction": "down",
+        "player_id": "0000007076"
+       }
+      ],
+      "early_season": false
+     },
+     "side": "away",
+     "record": {
+      "l": 41,
+      "w": 36,
+      "form": "6-4"
+     },
+     "bullpen": [
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 47,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "高",
+        "level": "high",
+        "complete": true,
+        "triggers": [
+         {
+          "value": 47,
+          "metric": "P1",
+          "threshold": 30
+         },
+         {
+          "value": 47,
+          "metric": "S2",
+          "threshold": 45
+         }
+        ],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "邱緯綸",
+       "holds": 0,
+       "saves": 0,
+       "player_id": "0000006855"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 25,
+          "complete": true,
+          "appearances": 1
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 2,
+        "last_pitch_date": "2026-08-02",
+        "rest_unknown_reason": null
+       },
+       "name": "呂詠臻",
+       "holds": 2,
+       "saves": 0,
+       "player_id": "0000005372"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 21,
+          "complete": true,
+          "appearances": 1
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 2,
+        "last_pitch_date": "2026-08-02",
+        "rest_unknown_reason": null
+       },
+       "name": "賴胤豪",
+       "holds": 1,
+       "saves": 0,
+       "player_id": "0000007073"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 13,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "舒治浩",
+       "holds": 3,
+       "saves": 0,
+       "player_id": "0000006857"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 12,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "李柏毓",
+       "holds": 0,
+       "saves": 0,
+       "player_id": "0000007615"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 10,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "王志煊",
+       "holds": 8,
+       "saves": 0,
+       "player_id": "0000006228"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 3,
+        "last_pitch_date": "2026-08-01",
+        "rest_unknown_reason": null
+       },
+       "name": "陳冠宇",
+       "holds": 16,
+       "saves": 6,
+       "player_id": "0000000941"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 3,
+        "last_pitch_date": "2026-08-01",
+        "rest_unknown_reason": null
+       },
+       "name": "莊昕諺",
+       "holds": 8,
+       "saves": 2,
+       "player_id": "0000005509"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 3,
+        "last_pitch_date": "2026-08-01",
+        "rest_unknown_reason": null
+       },
+       "name": "蘇俊璋",
+       "holds": 12,
+       "saves": 0,
+       "player_id": "0000005558"
+      }
+     ],
+     "team_code": "AJL011",
+     "team_name": "樂天桃猿",
+     "candidates": [
+      {
+       "name": "梁家榮",
+       "player_id": "0000000132"
+      },
+      {
+       "name": "林子偉",
+       "player_id": "0000001618"
+      },
+      {
+       "name": "林立",
+       "player_id": "0000002286"
+      },
+      {
+       "name": "林智平",
+       "player_id": "0000003345"
+      },
+      {
+       "name": "林泓育",
+       "player_id": "0000003467"
+      },
+      {
+       "name": "余德龍",
+       "player_id": "0000003563"
+      },
+      {
+       "name": "嚴宏鈞",
+       "player_id": "0000004032"
+      },
+      {
+       "name": "陳晨威",
+       "player_id": "0000004633"
+      },
+      {
+       "name": "林政華",
+       "player_id": "0000006235"
+      },
+      {
+       "name": "馬傑森",
+       "player_id": "0000006240"
+      },
+      {
+       "name": "宋嘉翔",
+       "player_id": "0000006854"
+      },
+      {
+       "name": "李勛傑",
+       "player_id": "0000007076"
+      },
+      {
+       "name": "張趙紘",
+       "player_id": "0000007312"
+      },
+      {
+       "name": "許賀捷",
+       "player_id": "0000007589"
+      },
+      {
+       "name": "威克",
+       "player_id": "0000007822"
+      }
+     ],
+     "data_through": {
+      "game_sno": 241,
+      "game_date": "2026-08-04"
+     }
+    },
+    {
+     "form": {
+      "items": [
+       {
+        "name": "魔鷹",
+        "recent": {
+         "h": 16,
+         "ab": 37,
+         "hr": 4,
+         "pa": 44,
+         "ops": 1.342,
+         "games": 10
+        },
+        "season": {
+         "h": 84,
+         "ab": 284,
+         "hr": 14,
+         "pa": 324,
+         "ops": 0.906,
+         "games": 76
+        },
+        "direction": "up",
+        "player_id": "0000007239"
+       }
+      ],
+      "early_season": false
+     },
+     "side": "home",
+     "record": {
+      "l": 38,
+      "w": 40,
+      "form": "4-6"
+     },
+     "bullpen": [
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 43,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "高",
+        "level": "high",
+        "complete": true,
+        "triggers": [
+         {
+          "value": 43,
+          "metric": "P1",
+          "threshold": 30
+         }
+        ],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "陳正毅",
+       "holds": 0,
+       "saves": 0,
+       "player_id": "0000006771"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 17,
+          "complete": true,
+          "appearances": 1
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 21,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "中",
+        "level": "medium",
+        "complete": true,
+        "triggers": [
+         {
+          "value": 21,
+          "metric": "P1",
+          "threshold": 15
+         }
+        ],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "陳宇宏",
+       "holds": 2,
+       "saves": 0,
+       "player_id": "0000006833"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 16,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "中",
+        "level": "medium",
+        "complete": true,
+        "triggers": [
+         {
+          "value": 16,
+          "metric": "P1",
+          "threshold": 15
+         }
+        ],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "許峻暘",
+       "holds": 4,
+       "saves": 0,
+       "player_id": "0000005285"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 17,
+          "complete": true,
+          "appearances": 1
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 2,
+        "last_pitch_date": "2026-08-02",
+        "rest_unknown_reason": null
+       },
+       "name": "李欣穎",
+       "holds": 4,
+       "saves": 1,
+       "player_id": "0000006918"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 14,
+          "complete": true,
+          "appearances": 1
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 0,
+        "last_pitch_date": "2026-08-04",
+        "rest_unknown_reason": null
+       },
+       "name": "黃群",
+       "holds": 9,
+       "saves": 3,
+       "player_id": "0000006982"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 14,
+          "complete": true,
+          "appearances": 1
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 2,
+        "last_pitch_date": "2026-08-02",
+        "rest_unknown_reason": null
+       },
+       "name": "韋宏亮",
+       "holds": 1,
+       "saves": 0,
+       "player_id": "0000007580"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 3,
+        "last_pitch_date": "2026-08-01",
+        "rest_unknown_reason": null
+       },
+       "name": "王躍霖",
+       "holds": 6,
+       "saves": 0,
+       "player_id": "0000001390"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 4,
+        "last_pitch_date": "2026-07-31",
+        "rest_unknown_reason": null
+       },
+       "name": "賴智垣",
+       "holds": 1,
+       "saves": 0,
+       "player_id": "0000002272"
+      },
+      {
+       "load": {
+        "days": [
+         {
+          "date": "2026-08-02",
+          "offset": 3,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-03",
+          "offset": 2,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         },
+         {
+          "date": "2026-08-04",
+          "offset": 1,
+          "pitches": 0,
+          "complete": true,
+          "appearances": 0
+         }
+        ],
+        "label": "低",
+        "level": "low",
+        "complete": true,
+        "triggers": [],
+        "incomplete": [],
+        "unattributed": [],
+        "full_rest_days": 4,
+        "last_pitch_date": "2026-07-31",
+        "rest_unknown_reason": null
+       },
+       "name": "陳柏清",
+       "holds": 17,
+       "saves": 2,
+       "player_id": "0000006832"
+      }
+     ],
+     "team_code": "AKP011",
+     "team_name": "台鋼雄鷹",
+     "candidates": [
+      {
+       "name": "陳文杰",
+       "player_id": "0000000772"
+      },
+      {
+       "name": "王柏融",
+       "player_id": "0000000935"
+      },
+      {
+       "name": "劉時豪",
+       "player_id": "0000001258"
+      },
+      {
+       "name": "郭阜林",
+       "player_id": "0000001291"
+      },
+      {
+       "name": "藍寅倫",
+       "player_id": "0000003533"
+      },
+      {
+       "name": "吳念庭",
+       "player_id": "0000003649"
+      },
+      {
+       "name": "湯家豪",
+       "player_id": "0000005333"
+      },
+      {
+       "name": "王博玄",
+       "player_id": "0000005340"
+      },
+      {
+       "name": "曾子祐",
+       "player_id": "0000006927"
+      },
+      {
+       "name": "林家鋐",
+       "player_id": "0000006928"
+      },
+      {
+       "name": "紀慶然",
+       "player_id": "0000006929"
+      },
+      {
+       "name": "黃劼希",
+       "player_id": "0000006931"
+      },
+      {
+       "name": "陳世嘉",
+       "player_id": "0000007064"
+      },
+      {
+       "name": "魔鷹",
+       "player_id": "0000007239"
+      },
+      {
+       "name": "曾昱磬",
+       "player_id": "0000007301"
+      },
+      {
+       "name": "宋柏翰",
+       "player_id": "0000007302"
+      },
+      {
+       "name": "顏采丞",
+       "player_id": "0000007629"
+      }
+     ],
+     "data_through": {
+      "game_sno": 241,
+      "game_date": "2026-08-04"
+     }
+    }
+   ],
+   "schema": "pregame-watch/v1",
+   "sources": {
+    "schedule_hash": "e7657c5944ac99702800c1006e0c080edd4d404e8c7a0ebff1d5c8e883add1cf",
+    "last_refresh_at": null,
+    "schedule_seen_at": "2026-08-05T10:10:12.705192+08:00",
+    "matchups_updated_at": "2026-10-07T12:19:51.938239+08:00",
+    "pitching_flags_fetched_at": "2026-10-26T13:15:07.633958+08:00"
+   },
+   "matchups": [
+    {
+     "items": [
+      {
+       "name": "陳文杰",
+       "tier": "weak",
+       "favors": "hitter",
+       "expected": 0.302,
+       "observed": 0.599,
+       "player_id": "0000000772",
+       "credibility": 0.6865,
+       "delta_shrunk": 0.0122,
+       "opportunities": 16,
+       "plate_appearances": 17
+      }
+     ],
+     "reason": null,
+     "pitcher": {
+      "name": "陳克羿",
+      "text": "陳克羿",
+      "status": "announced",
+      "player_id": "0000004624",
+      "classification": "announced"
+     },
+     "pitcher_coverage": 0.9076,
+     "pitcher_team_code": "AJL011",
+     "opponent_team_code": "AKP011"
+    },
+    {
+     "items": [
+      {
+       "name": "林立",
+       "tier": "clear",
+       "favors": "hitter",
+       "expected": 0.403,
+       "observed": 0.624,
+       "player_id": "0000002286",
+       "credibility": 0.9311,
+       "delta_shrunk": 0.0348,
+       "opportunities": 71,
+       "plate_appearances": 72
+      },
+      {
+       "name": "林泓育",
+       "tier": "clear",
+       "favors": "hitter",
+       "expected": 0.395,
+       "observed": 0.475,
+       "player_id": "0000003467",
+       "credibility": 0.7724,
+       "delta_shrunk": 0.0169,
+       "opportunities": 102,
+       "plate_appearances": 102
+      },
+      {
+       "name": "陳晨威",
+       "tier": "weak",
+       "favors": "pitcher",
+       "expected": 0.354,
+       "observed": 0.265,
+       "player_id": "0000004633",
+       "credibility": 0.7112,
+       "delta_shrunk": -0.0132,
+       "opportunities": 65,
+       "plate_appearances": 66
+      },
+      {
+       "name": "梁家榮",
+       "tier": "weak",
+       "favors": "pitcher",
+       "expected": 0.351,
+       "observed": 0.258,
+       "player_id": "0000000132",
+       "credibility": 0.615,
+       "delta_shrunk": -0.0072,
+       "opportunities": 31,
+       "plate_appearances": 31
+      }
+     ],
+     "reason": null,
+     "pitcher": {
+      "name": "江承諺",
+      "text": "江承諺",
+      "status": "announced",
+      "player_id": "0000002679",
+      "classification": "announced"
+     },
+     "pitcher_coverage": 0.6385,
+     "pitcher_team_code": "AKP011",
+     "opponent_team_code": "AJL011"
+    }
+   ],
+   "rehearsal": true,
+   "data_through": "2026-08-04",
+   "win_probability": null
+  }
+ },
+ "earlier": [
+  {
+   "version": 1,
+   "target_game_date": "2026-08-05",
+   "scheduled_start_at": "2026-08-05T18:35:00+08:00",
+   "published_at": "2026-08-05T09:35:00+08:00",
+   "payload": {
+    "game": {
+     "year": 2026,
+     "game_sno": 243,
+     "game_date": "2026-08-05",
+     "kind_code": "A"
+    },
+    "gaps": [],
+    "rules": {
+     "form": {
+      "games": 10,
+      "limit": 3,
+      "min_pa": 25,
+      "ops_gap": 0.25,
+      "season_min_pa": 100
+     },
+     "bullpen": {
+      "days": 7,
+      "policy_version": "playoffs-policy/v2.0-proposed"
+     },
+     "matchup": {
+      "clear_gate": 0.75,
+      "woba_version": "woba_generic_v1",
+      "coverage_gate": 0.6,
+      "credibility_gate": 0.6,
+      "min_opportunities": 10
+     },
+     "version": "pregame-rules/v1",
+     "candidates": {
+      "team_games": 5
+     }
+    },
+    "teams": [
+     {
+      "form": {
+       "items": [
+        {
+         "name": "林政華",
+         "recent": {
+          "h": 13,
+          "ab": 32,
+          "hr": 0,
+          "pa": 39,
+          "ops": 0.924,
+          "games": 10
+         },
+         "season": {
+          "h": 41,
+          "ab": 163,
+          "hr": 2,
+          "pa": 192,
+          "ops": 0.647,
+          "games": 55
+         },
+         "direction": "up",
+         "player_id": "0000006235"
+        },
+        {
+         "name": "李勛傑",
+         "recent": {
+          "h": 4,
+          "ab": 25,
+          "hr": 0,
+          "pa": 27,
+          "ops": 0.422,
+          "games": 10
+         },
+         "season": {
+          "h": 42,
+          "ab": 182,
+          "hr": 5,
+          "pa": 208,
+          "ops": 0.68,
+          "games": 61
+         },
+         "direction": "down",
+         "player_id": "0000007076"
+        }
+       ],
+       "early_season": false
+      },
+      "side": "away",
+      "record": {
+       "l": 41,
+       "w": 36,
+       "form": "6-4"
+      },
+      "bullpen": [
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 47,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "高",
+         "level": "high",
+         "complete": true,
+         "triggers": [
+          {
+           "value": 47,
+           "metric": "P1",
+           "threshold": 30
+          },
+          {
+           "value": 47,
+           "metric": "S2",
+           "threshold": 45
+          }
+         ],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "邱緯綸",
+        "holds": 0,
+        "saves": 0,
+        "player_id": "0000006855"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 25,
+           "complete": true,
+           "appearances": 1
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 2,
+         "last_pitch_date": "2026-08-02",
+         "rest_unknown_reason": null
+        },
+        "name": "呂詠臻",
+        "holds": 2,
+        "saves": 0,
+        "player_id": "0000005372"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 21,
+           "complete": true,
+           "appearances": 1
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 2,
+         "last_pitch_date": "2026-08-02",
+         "rest_unknown_reason": null
+        },
+        "name": "賴胤豪",
+        "holds": 1,
+        "saves": 0,
+        "player_id": "0000007073"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 13,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "舒治浩",
+        "holds": 3,
+        "saves": 0,
+        "player_id": "0000006857"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 12,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "李柏毓",
+        "holds": 0,
+        "saves": 0,
+        "player_id": "0000007615"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 10,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "王志煊",
+        "holds": 8,
+        "saves": 0,
+        "player_id": "0000006228"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 3,
+         "last_pitch_date": "2026-08-01",
+         "rest_unknown_reason": null
+        },
+        "name": "陳冠宇",
+        "holds": 16,
+        "saves": 6,
+        "player_id": "0000000941"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 3,
+         "last_pitch_date": "2026-08-01",
+         "rest_unknown_reason": null
+        },
+        "name": "莊昕諺",
+        "holds": 8,
+        "saves": 2,
+        "player_id": "0000005509"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 3,
+         "last_pitch_date": "2026-08-01",
+         "rest_unknown_reason": null
+        },
+        "name": "蘇俊璋",
+        "holds": 12,
+        "saves": 0,
+        "player_id": "0000005558"
+       }
+      ],
+      "team_code": "AJL011",
+      "team_name": "樂天桃猿",
+      "candidates": [
+       {
+        "name": "梁家榮",
+        "player_id": "0000000132"
+       },
+       {
+        "name": "林子偉",
+        "player_id": "0000001618"
+       },
+       {
+        "name": "林立",
+        "player_id": "0000002286"
+       },
+       {
+        "name": "林智平",
+        "player_id": "0000003345"
+       },
+       {
+        "name": "林泓育",
+        "player_id": "0000003467"
+       },
+       {
+        "name": "余德龍",
+        "player_id": "0000003563"
+       },
+       {
+        "name": "嚴宏鈞",
+        "player_id": "0000004032"
+       },
+       {
+        "name": "陳晨威",
+        "player_id": "0000004633"
+       },
+       {
+        "name": "林政華",
+        "player_id": "0000006235"
+       },
+       {
+        "name": "馬傑森",
+        "player_id": "0000006240"
+       },
+       {
+        "name": "宋嘉翔",
+        "player_id": "0000006854"
+       },
+       {
+        "name": "李勛傑",
+        "player_id": "0000007076"
+       },
+       {
+        "name": "張趙紘",
+        "player_id": "0000007312"
+       },
+       {
+        "name": "許賀捷",
+        "player_id": "0000007589"
+       },
+       {
+        "name": "威克",
+        "player_id": "0000007822"
+       }
+      ],
+      "data_through": {
+       "game_sno": 241,
+       "game_date": "2026-08-04"
+      }
+     },
+     {
+      "form": {
+       "items": [
+        {
+         "name": "魔鷹",
+         "recent": {
+          "h": 16,
+          "ab": 37,
+          "hr": 4,
+          "pa": 44,
+          "ops": 1.342,
+          "games": 10
+         },
+         "season": {
+          "h": 84,
+          "ab": 284,
+          "hr": 14,
+          "pa": 324,
+          "ops": 0.906,
+          "games": 76
+         },
+         "direction": "up",
+         "player_id": "0000007239"
+        }
+       ],
+       "early_season": false
+      },
+      "side": "home",
+      "record": {
+       "l": 38,
+       "w": 40,
+       "form": "4-6"
+      },
+      "bullpen": [
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 43,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "高",
+         "level": "high",
+         "complete": true,
+         "triggers": [
+          {
+           "value": 43,
+           "metric": "P1",
+           "threshold": 30
+          }
+         ],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "陳正毅",
+        "holds": 0,
+        "saves": 0,
+        "player_id": "0000006771"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 17,
+           "complete": true,
+           "appearances": 1
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 21,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "中",
+         "level": "medium",
+         "complete": true,
+         "triggers": [
+          {
+           "value": 21,
+           "metric": "P1",
+           "threshold": 15
+          }
+         ],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "陳宇宏",
+        "holds": 2,
+        "saves": 0,
+        "player_id": "0000006833"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 16,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "中",
+         "level": "medium",
+         "complete": true,
+         "triggers": [
+          {
+           "value": 16,
+           "metric": "P1",
+           "threshold": 15
+          }
+         ],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "許峻暘",
+        "holds": 4,
+        "saves": 0,
+        "player_id": "0000005285"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 17,
+           "complete": true,
+           "appearances": 1
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 2,
+         "last_pitch_date": "2026-08-02",
+         "rest_unknown_reason": null
+        },
+        "name": "李欣穎",
+        "holds": 4,
+        "saves": 1,
+        "player_id": "0000006918"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 14,
+           "complete": true,
+           "appearances": 1
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 0,
+         "last_pitch_date": "2026-08-04",
+         "rest_unknown_reason": null
+        },
+        "name": "黃群",
+        "holds": 9,
+        "saves": 3,
+        "player_id": "0000006982"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 14,
+           "complete": true,
+           "appearances": 1
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 2,
+         "last_pitch_date": "2026-08-02",
+         "rest_unknown_reason": null
+        },
+        "name": "韋宏亮",
+        "holds": 1,
+        "saves": 0,
+        "player_id": "0000007580"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 3,
+         "last_pitch_date": "2026-08-01",
+         "rest_unknown_reason": null
+        },
+        "name": "王躍霖",
+        "holds": 6,
+        "saves": 0,
+        "player_id": "0000001390"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 4,
+         "last_pitch_date": "2026-07-31",
+         "rest_unknown_reason": null
+        },
+        "name": "賴智垣",
+        "holds": 1,
+        "saves": 0,
+        "player_id": "0000002272"
+       },
+       {
+        "load": {
+         "days": [
+          {
+           "date": "2026-08-02",
+           "offset": 3,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-03",
+           "offset": 2,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          },
+          {
+           "date": "2026-08-04",
+           "offset": 1,
+           "pitches": 0,
+           "complete": true,
+           "appearances": 0
+          }
+         ],
+         "label": "低",
+         "level": "low",
+         "complete": true,
+         "triggers": [],
+         "incomplete": [],
+         "unattributed": [],
+         "full_rest_days": 4,
+         "last_pitch_date": "2026-07-31",
+         "rest_unknown_reason": null
+        },
+        "name": "陳柏清",
+        "holds": 17,
+        "saves": 2,
+        "player_id": "0000006832"
+       }
+      ],
+      "team_code": "AKP011",
+      "team_name": "台鋼雄鷹",
+      "candidates": [
+       {
+        "name": "陳文杰",
+        "player_id": "0000000772"
+       },
+       {
+        "name": "王柏融",
+        "player_id": "0000000935"
+       },
+       {
+        "name": "劉時豪",
+        "player_id": "0000001258"
+       },
+       {
+        "name": "郭阜林",
+        "player_id": "0000001291"
+       },
+       {
+        "name": "藍寅倫",
+        "player_id": "0000003533"
+       },
+       {
+        "name": "吳念庭",
+        "player_id": "0000003649"
+       },
+       {
+        "name": "湯家豪",
+        "player_id": "0000005333"
+       },
+       {
+        "name": "王博玄",
+        "player_id": "0000005340"
+       },
+       {
+        "name": "曾子祐",
+        "player_id": "0000006927"
+       },
+       {
+        "name": "林家鋐",
+        "player_id": "0000006928"
+       },
+       {
+        "name": "紀慶然",
+        "player_id": "0000006929"
+       },
+       {
+        "name": "黃劼希",
+        "player_id": "0000006931"
+       },
+       {
+        "name": "陳世嘉",
+        "player_id": "0000007064"
+       },
+       {
+        "name": "魔鷹",
+        "player_id": "0000007239"
+       },
+       {
+        "name": "曾昱磬",
+        "player_id": "0000007301"
+       },
+       {
+        "name": "宋柏翰",
+        "player_id": "0000007302"
+       },
+       {
+        "name": "顏采丞",
+        "player_id": "0000007629"
+       }
+      ],
+      "data_through": {
+       "game_sno": 241,
+       "game_date": "2026-08-04"
+      }
+     }
+    ],
+    "schema": "pregame-watch/v1",
+    "sources": {
+     "schedule_hash": "2811fa09e89cffb17e4cbc447b090155c04fc6057288d01156be4d91e8f38393",
+     "last_refresh_at": null,
+     "schedule_seen_at": "2026-08-03T11:29:29.761036+08:00",
+     "matchups_updated_at": "2026-10-07T12:19:51.938239+08:00",
+     "pitching_flags_fetched_at": "2026-10-26T13:15:07.633958+08:00"
+    },
+    "matchups": [
+     {
+      "items": [],
+      "reason": "starter_pending",
+      "pitcher": {
+       "name": null,
+       "text": "待公告",
+       "status": "pending",
+       "player_id": null,
+       "classification": "pending"
+      },
+      "pitcher_coverage": null,
+      "pitcher_team_code": "AJL011",
+      "opponent_team_code": "AKP011"
+     },
+     {
+      "items": [],
+      "reason": "starter_pending",
+      "pitcher": {
+       "name": null,
+       "text": "待公告",
+       "status": "pending",
+       "player_id": null,
+       "classification": "pending"
+      },
+      "pitcher_coverage": null,
+      "pitcher_team_code": "AKP011",
+      "opponent_team_code": "AJL011"
+     }
+    ],
+    "rehearsal": true,
+    "data_through": "2026-08-04",
+    "win_probability": null
+   }
+  }
+ ],
+ "lineup": {
+  "status": "announced",
+  "source": "box",
+  "player_ids": [
+   "0000000132",
+   "0000000772",
+   "0000000935",
+   "0000001258",
+   "0000001618",
+   "0000002286",
+   "0000003467",
+   "0000003649",
+   "0000004032",
+   "0000005340",
+   "0000006235",
+   "0000006240",
+   "0000006927",
+   "0000007076",
+   "0000007239",
+   "0000007301",
+   "0000007302",
+   "0000007822"
+  ]
+ },
+ "results": {
+  "hitters": {
+   "0000006235": {
+    "pa": 5,
+    "ab": 4,
+    "h": 0,
+    "hr": 0,
+    "bb": 0,
+    "hbp": 0
+   },
+   "0000007076": {
+    "pa": 4,
+    "ab": 3,
+    "h": 3,
+    "hr": 1,
+    "bb": 1,
+    "hbp": 0
+   },
+   "0000007239": {
+    "pa": 5,
+    "ab": 5,
+    "h": 1,
+    "hr": 0,
+    "bb": 0,
+    "hbp": 0
+   }
+  },
+  "pitchers": {
+   "0000001390": {
+    "pitches": 12,
+    "outs": 3,
+    "er": 1,
+    "started": false
+   },
+   "0000005372": {
+    "pitches": 14,
+    "outs": 3,
+    "er": 0,
+    "started": false
+   },
+   "0000005509": {
+    "pitches": 20,
+    "outs": 4,
+    "er": 0,
+    "started": false
+   },
+   "0000005558": {
+    "pitches": 20,
+    "outs": 2,
+    "er": 3,
+    "started": false
+   },
+   "0000006228": {
+    "pitches": 5,
+    "outs": 0,
+    "er": 0,
+    "started": false
+   },
+   "0000006832": {
+    "pitches": 9,
+    "outs": 4,
+    "er": 0,
+    "started": false
+   },
+   "0000006982": {
+    "pitches": 7,
+    "outs": 3,
+    "er": 0,
+    "started": false
+   },
+   "0000007073": {
+    "pitches": 22,
+    "outs": 3,
+    "er": 0,
+    "started": false
+   },
+   "0000007580": {
+    "pitches": 21,
+    "outs": 2,
+    "er": 2,
+    "started": false
+   }
+  },
+  "matchups_available": true,
+  "matchups": [
+   {
+    "pitcher_id": "0000002679",
+    "hitter_id": "0000000132",
+    "outcomes": [
+     "一壘安打",
+     "飛球接殺"
+    ]
+   },
+   {
+    "pitcher_id": "0000002679",
+    "hitter_id": "0000002286",
+    "outcomes": [
+     "刺殺",
+     "刺殺",
+     "刺殺"
+    ]
+   },
+   {
+    "pitcher_id": "0000002679",
+    "hitter_id": "0000003467",
+    "outcomes": [
+     "三振",
+     "飛球接殺",
+     "三振"
+    ]
+   },
+   {
+    "pitcher_id": "0000004624",
+    "hitter_id": "0000000772",
+    "outcomes": [
+     "野手接球觸殺",
+     "觸身死球"
+    ]
+   }
+  ]
+ }
+}

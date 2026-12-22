@@ -189,6 +189,7 @@ export const METHODOLOGY_CONTENT: Record<MethodologySection, MethodologyEntry> =
     limits: [
       "高 credibility 表示「方向可信」，不表示差異巨大；樣本數、覆蓋率與 credibility 一律隨數字揭露。",
       "描述的是已發生的對戰史；投打互剋是否延續到未來，本站不做此宣稱。",
+      "單場頁的賽前看點用同一套算法，但門檻放寬到 0.60、且至少 10 打席，0.60–0.75 之間標「線索弱」。兩處名單可能不同，原因有二：「對戰」頁每個方向最多列 3 組、賽前看點全列；賽前看點是發布當時的數字，不再變動，「對戰」頁會隨賽後資料更新。",
     ],
     version:
       "方法版 woba_generic_v1；於 API 請求時即時計算，無離線 artifact——資料不足時端點如實回覆原因。",
