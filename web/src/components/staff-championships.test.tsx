@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { dots } from "../../test/markup.ts";
 import {
   StaffChampionshipTag,
   StaffChampionshipsSection,
@@ -38,14 +39,17 @@ test("tag counts distinct years and stays separate from 總冠軍", () => {
   assert.equal(renderToStaticMarkup(<StaffChampionshipTag data={null} />), "");
 });
 
+// 說明收進標題旁的圖標（#498）：平常是資訊圖標，有年份缺名單才換成驚嘆號。
+const sectionDots = (d: StaffChampionships) =>
+  dots(renderToStaticMarkup(<StaffChampionshipsSection data={d} heading={<h2>教練團奪冠</h2>} />));
+
 test("section shows row, level, title, sources and through-year note", () => {
   const t = text(<StaffChampionshipsSection data={DATA} heading={<h2>教練團奪冠</h2>} />);
   assert.match(t, /教練團奪冠/);
   assert.match(t, /2023 味全龍 一軍 打擊教練 台灣棒球維基館 中文維基百科/);
-  assert.match(t, /不計入總冠軍次數/);
-  assert.match(t, /資料截至 2025 年/);
   assert.doesNotMatch(t, /單一來源/);
-  assert.doesNotMatch(t, /沒有教練團名單/);
+  assert.deepEqual(sectionDots(DATA), [{ kind: "info", label: "教練團奪冠說明",
+    text: "教練團身分，不計入總冠軍次數。 資料到 2025 年，名單可能不完整。" }]);
 });
 
 test("single source flagged and missing years listed", () => {
@@ -57,7 +61,8 @@ test("single source flagged and missing years listed", () => {
   const t = text(<StaffChampionshipsSection data={d} heading={<h2>h</h2>} />);
   assert.match(t, /單一來源/);
   assert.match(t, /一軍 — 台灣棒球維基館/);
-  assert.match(t, /以下冠軍隊年來源沒有教練團名單：1994/);
+  assert.deepEqual(sectionDots(d), [{ kind: "limited", label: "教練團奪冠說明，數據有限",
+    text: "1994 年找不到教練團名單。 教練團身分，不計入總冠軍次數。 資料到 2025 年，名單可能不完整。" }]);
 });
 
 test("year column is sticky on wide-table scroll (UI_UX_SYSTEM §1-6, §7)", () => {

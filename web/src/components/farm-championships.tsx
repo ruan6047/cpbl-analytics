@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { DataTable, type Column } from "@/components/table";
 import { Tooltip } from "@/components/tooltip";
-import { TeamLogo } from "@/components/ui";
+import { InfoDot, TeamLogo } from "@/components/ui";
 
 export type FarmChampionshipSeason = {
   year: number;
@@ -122,10 +122,10 @@ export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsRespon
             封王戰 box score
           </a>
           {r.source_check.status === "pending" && (
-            <span title="來源網址尚未逐頁開啟核對" className={CHIP}>未開啟核對</span>
+            <span className={CHIP}>待核對</span>
           )}
           {r.source_check.status === "unavailable" && (
-            <span title="官網頁面已開啟但取不到內容" className={CHIP}>官網取不到</span>
+            <span className={CHIP}>官網取不到</span>
           )}
           {r.name_sources.length > 0 && (
             <span title={r.name_sources.map((n) => n.note ?? "").filter(Boolean).join("；") || undefined}
@@ -142,13 +142,13 @@ export function FarmChampionshipsTable({ data }: { data: FarmChampionshipsRespon
   ];
   return (
     <>
+      {/* 「賽制未經官方核對」是 #471 裁定要標示的短標，留在畫面；其餘說明收進圖標（#498） */}
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span>{data.format_note}</span>
+        <InfoDot label="二軍總冠軍說明" content={["二軍冠軍不計入一軍次數。", "冠軍依實際勝場認定；總教練和隊名來自台灣棒球維基館。"]} />
+        {data.undecided_years.length > 0 && <span>{data.undecided_years.join("、")} 年系列尚未分出勝負。</span>}
+      </div>
       <DataTable columns={cols} rows={data.seasons} rowKey={(r) => r.year} dense />
-      <p className="mt-2 text-[11px] text-faint">
-        二軍總冠軍賽逐年冠軍，{data.format_note}（各年幾戰幾勝未找到官方來源，冠軍依實際勝場）；
-        二軍冠軍不計入一軍隊史與個人總冠軍次數。2005–2007 代訓藍隊由多隊代訓球員合組；
-        2020 味全龍、2023 台鋼雄鷹當年只打二軍、未分一二軍。總教練與當年隊名取自台灣棒球維基館（非官方）。
-        {data.undecided_years.length > 0 && ` ${data.undecided_years.join("、")} 年系列尚未分出勝負。`}
-      </p>
     </>
   );
 }
@@ -182,12 +182,12 @@ export function CoachFarmChampionshipsSection({ data, heading }: {
   ];
   return (
     <section className="mb-8">
-      {heading}
+      <div className="mb-3 flex items-center gap-2">
+        {heading}
+        <InfoDot label="二軍總教練奪冠說明" content="二軍總教練身分，不計入一軍總冠軍次數。" />
+      </div>
       <p className="mb-2 text-sm font-semibold text-ink">二軍總冠軍 ×{data.count}</p>
       <DataTable columns={cols} rows={data.items} rowKey={(r) => r.year} dense />
-      <p className="mt-2 text-xs text-faint">
-        以二軍冠軍隊總教練身分奪冠，不計入一軍總冠軍次數；來源：台灣棒球維基館（非官方）。
-      </p>
     </section>
   );
 }

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clientGet } from "@/lib/client";
-import { Card, EmptyState, Eyebrow, StatTile, TeamLogo } from "@/components/ui";
+import { Card, EmptyState, Eyebrow, InfoDot, StatTile, TeamLogo, dotNotes } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { managerPostseasonText, managerRecordText } from "@/lib/manager-record";
 import { CoachFarmChampionshipsSection, type CoachFarmChampionships } from "@/components/farm-championships";
@@ -81,8 +81,7 @@ function CoachView({ d }: { d: CoachData }) {
         <span className="flex items-center gap-1.5">
           {r.pos}
           {r.needs_review && (
-            <span title="來源未經生日核對，可能為同名者資料"
-              className="rounded bg-surface-2 px-1 py-0.5 text-[10px] font-semibold text-faint">待查</span>
+            <span className="rounded bg-surface-2 px-1 py-0.5 text-[10px] font-semibold text-faint">待查</span>
           )}
         </span>
       ),
@@ -105,6 +104,7 @@ function CoachView({ d }: { d: CoachData }) {
       <header className="mb-6">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[24px] font-bold leading-tight tracking-[0.04em] text-ink md:text-[26px]">{d.name}</h1>
+          {d.player_ambiguous && <InfoDot label="球員資料說明" content="有多位同名球員，所以沒有連到球員資料。" />}
           {cur && (
             <span className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-semibold text-muted">
               <TeamLogo code={cur.team_code} name={cur.team_name} size={15} decorative />{cur.year} {cur.pos}
@@ -114,9 +114,6 @@ function CoachView({ d }: { d: CoachData }) {
             <Link href={`/players/${d.player_id}`} className="text-xs text-accent hover:underline">球員時期資料 →</Link>
           )}
         </div>
-        {d.player_ambiguous && (
-          <p className="mt-1.5 text-xs text-faint">（有多位同名球員，暫不歸戶球員資料）</p>
-        )}
       </header>
       {d.manager_eras.length > 0 && (
         <section className="mb-8">
@@ -125,18 +122,18 @@ function CoachView({ d }: { d: CoachData }) {
         </section>
       )}
       <CoachFarmChampionshipsSection data={d.farm_championships}
-        heading={<Eyebrow className="mb-3">二軍總冠軍（總教練）</Eyebrow>} />
+        heading={<Eyebrow>二軍總冠軍（總教練）</Eyebrow>} />
       <StaffChampionshipsSection data={d.staff_championships}
-        heading={<Eyebrow className="mb-3">教練團奪冠</Eyebrow>} />
+        heading={<Eyebrow>教練團奪冠</Eyebrow>} />
       <section className="mb-8">
-        <Eyebrow className="mb-3">生涯歷程</Eyebrow>
+        <div className="mb-3 flex items-center gap-2">
+          <Eyebrow>生涯歷程</Eyebrow>
+          {historyNeedsReview && (
+            <InfoDot kind="limited" label="生涯歷程說明" content="標「待查」的經歷還沒核對生日，可能是同名的人。" />
+          )}
+        </div>
         <DataTable columns={cols} rows={d.history} rowKey={(r, i) => `${r.from_year}-${r.to_year}-${r.team_raw}-${i}`} dense
           emptyText="無生涯歷程紀錄" />
-        {historyNeedsReview && (
-          <p className="mt-2 text-xs text-faint">
-            標「待查」的列來自台灣棒球維基館，未能以出生日期核對身分（同名者可能混入），尚待人工複查。
-          </p>
-        )}
       </section>
     </div>
   );
@@ -176,7 +173,6 @@ function UmpireView({ d }: { d: UmpData }) {
           <h1 className="text-[24px] font-bold leading-tight tracking-[0.04em] text-ink md:text-[26px]">{d.name}</h1>
           <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-semibold text-muted">裁判 · {d.season} 球季</span>
         </div>
-        <p className="mt-1.5 text-sm text-muted">好壞球判決分布為描述性推算（TrackMan 逐球），僅涵蓋有設備場次；非評判、非官方。</p>
       </header>
       <section className="mb-8 grid gap-4 lg:grid-cols-2">
         <Card>
@@ -186,21 +182,21 @@ function UmpireView({ d }: { d: UmpData }) {
           </div>
         </Card>
         <Card>
-          <Eyebrow className="mb-3">主審判決分布 <span className="font-normal normal-case text-faint">（{tracked} 場追蹤 · {dist.called} 球）</span></Eyebrow>
+          <div className="mb-3 flex items-center gap-2">
+            <Eyebrow>主審判決分布 <span className="font-normal normal-case text-faint">（{tracked} 場追蹤 · {dist.called} 球）</span></Eyebrow>
+            <InfoDot label="主審判決分布說明" {...dotNotes(
+              ["由逐球追蹤推算，非官方，也不評判判決對錯。只算有設備的場次。"],
+              [tracked > 0 && tracked < 5 && `只有 ${tracked} 場有追蹤資料，看個大概就好。`],
+            )} />
+          </div>
           {tracked > 0 ? (
-            <>
-              <div className="grid grid-cols-3 gap-2">
-                <StatTile label="判決球數" value={String(dist.called)} />
-                <StatTile label="判好球" value={String(dist.called_strikes)} />
-                <StatTile label="判壞球" value={String(dist.called_balls)} />
-              </div>
-              <p className="mt-2 text-[11px] text-faint">
-                中性計數（僅有 TrackMan 設備的場次），非準確率、非評判。
-                {tracked < 5 && ` 追蹤樣本僅 ${tracked} 場，涵蓋有限。`}
-              </p>
-            </>
+            <div className="grid grid-cols-3 gap-2">
+              <StatTile label="判決球數" value={String(dist.called)} />
+              <StatTile label="判好球" value={String(dist.called_strikes)} />
+              <StatTile label="判壞球" value={String(dist.called_balls)} />
+            </div>
           ) : (
-            <EmptyState>本季無 TrackMan 追蹤場次，無判決分布資料。</EmptyState>
+            <EmptyState>本季沒有逐球追蹤場次。</EmptyState>
           )}
         </Card>
       </section>
@@ -233,7 +229,7 @@ export default function PersonPage() {
     }
   }, [kind, decoded]);
 
-  if (err) return <EmptyState>查無此人（kind 僅支援 coach / umpire）。</EmptyState>;
+  if (err) return <EmptyState>查無此人。</EmptyState>;
   if (kind === "coach" && coach) {
     // #470：有教練團奪冠紀錄者（含退役純教練）也顯示個人頁；入口維持不變（D1）。
     // API 只回不屬於任何球員頁的列（已歸到球員頁者在此為 null），故此條件不會開啟有球員頁者的教練頁。
@@ -245,7 +241,7 @@ export default function PersonPage() {
   }
   if (kind === "umpire" && ump) {
     const hasAny = Object.values(ump.positions).some((v) => Number(v) > 0);
-    if (!hasAny) return <EmptyState>查無此裁判（本季無執法紀錄）。</EmptyState>;
+    if (!hasAny) return <EmptyState>查無此裁判。</EmptyState>;
     return <UmpireView d={ump} />;
   }
   return <EmptyState>載入中…</EmptyState>;

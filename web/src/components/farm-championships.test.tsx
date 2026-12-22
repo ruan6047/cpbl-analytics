@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { dots, plain, visibleMarkup } from "../../test/markup.ts";
 import {
   CoachFarmChampionshipsSection,
   FarmChampionshipTag,
@@ -53,7 +54,9 @@ test("records table lists champion, runner-up, series score with ties, manager o
   for (const s of DATA.seasons) assert.ok(html.includes(`href="${s.source_url.replace(/&/g, "&amp;")}"`), String(s.year));
   // 賽制標示與「二軍冠軍不計入一軍」說明（2020 味全龍是一軍隊碼，避免誤讀）
   assert.match(t, /賽制未經官方核對/);
-  assert.match(t, /不計入一軍/);
+  assert.match(plain(visibleMarkup(html)), /賽制未經官方核對/);
+  assert.deepEqual(dots(html), [{ kind: "info", label: "二軍總冠軍說明",
+    text: "二軍冠軍不計入一軍次數。 冠軍依實際勝場認定；總教練和隊名來自台灣棒球維基館。" }]);
   // 成員：有名單顯示人數、沒有顯示待確認
   assert.match(t, /31 人/);
 });
@@ -103,6 +106,7 @@ test("coach section lists manager years with sources", () => {
       { year: 2011, team_code: "AJK022", team_name: "Lamigo二軍", sources: [TW] },
     ] }} />);
   assert.match(t, /二軍總冠軍 ×2/);
+  assert.match(t, /二軍總教練身分，不計入一軍總冠軍次數。/);
   assert.match(t, /2015 .*Lamigo二軍.*台灣棒球維基館/);
   assert.equal(renderToStaticMarkup(<CoachFarmChampionshipsSection heading={null} data={null} />), "");
 });
