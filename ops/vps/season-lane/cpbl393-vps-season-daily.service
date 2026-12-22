@@ -1,7 +1,6 @@
 [Unit]
 Description=CPBL VPS approved daily PostgreSQL derived and Stats scalar lane
 After=docker.service
-ConditionPathExists=/var/lib/cpbl393-scoped-publish/enabled/daily-pitches-vps-2026-writer-go
 ConditionPathExists=/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/daily-approved.json
 
 [Service]

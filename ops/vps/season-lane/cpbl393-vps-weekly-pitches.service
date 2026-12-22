@@ -1,7 +1,6 @@
 [Unit]
-Description=CPBL VPS A/D weekly Stats pitches, approved 2026 scope only
+Description=CPBL VPS A/D weekly Stats pitches, approved season scope only
 After=docker.service
-ConditionPathExists=/var/lib/cpbl393-scoped-publish/enabled/weekly-pitches-vps-2026-writer-go
 ConditionPathExists=/var/lib/cpbl393-scoped-publish/weekly-pitches-vps/approved.json
 
 [Service]

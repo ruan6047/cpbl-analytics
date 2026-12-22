@@ -12,8 +12,9 @@ from zoneinfo import ZoneInfo
 ROOT = Path("/var/lib/cpbl393-scoped-publish")
 BASE = ROOT / "weekly-pitches-vps"
 TZ = ZoneInfo("Asia/Taipei")
-IDENTITY = {"weekly": ("weekly-pitches-vps-2026-writer-go","approved.json","vps-season-weekly"),
-            "daily": ("daily-pitches-vps-2026-writer-go","daily-approved.json","vps-season-daily")}
+# 啟用檔名帶年份、內容的 year 也要相符：只有「台北今年」核准的檔能啟動，舊年度的檔留在原地也無效。
+IDENTITY = {"weekly": ("weekly-pitches-vps-{year}-writer-go","approved.json","vps-season-weekly"),
+            "daily": ("daily-pitches-vps-{year}-writer-go","daily-approved.json","vps-season-daily")}
 
 
 def sealed(path, mode, group):
@@ -27,11 +28,12 @@ def sealed(path, mode, group):
 def launch(lane):
     if os.getuid()!=0 or lane not in (*IDENTITY,"box"):
         raise ValueError("season_actor")
+    year=datetime.now(TZ).year
     if lane=="box":
-        gate=ROOT/"enabled/www-box-2026-writer-go"
-        if datetime.now(TZ).year!=2026 or not os.path.lexists(gate):
+        gate=ROOT/f"enabled/www-box-{year}-writer-go"
+        if not os.path.lexists(gate):
             return {"lane":lane,"state":"held_no_policy"}
-        if json.loads(sealed(gate,0o600,0))!={"version":1,"scope":"vps-season-box","year":2026}:
+        if json.loads(sealed(gate,0o600,0))!={"version":1,"scope":"vps-season-box","year":year}:
             raise ValueError("season_gate_binding")
         base_cmd=("/usr/bin/docker","compose","--project-name","cpbl393-scoped-publish","--env-file",
                   str(BASE/"weekly-pitches.env"),"-f",str(ROOT/"compose.yml"),"-f",str(BASE/"compose.season-box.yml"),
@@ -39,13 +41,13 @@ def launch(lane):
                   "--name","cpbl393-vps-season-box-once","publish")
         os.execve(base_cmd[0],base_cmd,{"PATH":"/usr/bin:/bin","LANG":"C","LC_ALL":"C"})
     gate_name,card_name,job=IDENTITY[lane]
-    gate,card=ROOT/"enabled"/gate_name,BASE/card_name
-    if datetime.now(TZ).year!=2026 or not os.path.lexists(gate) or not os.path.lexists(card):
+    gate,card=ROOT/"enabled"/gate_name.format(year=year),BASE/card_name
+    if not os.path.lexists(gate) or not os.path.lexists(card):
         return {"lane":lane,"state":"held_no_policy"}
     body=sealed(card,0o440,999)
     hashvalue=hashlib.sha256(body).hexdigest()
     binding=json.loads(sealed(gate,0o600,0))
-    if binding!={"version":1,"scope":job,"year":2026,"policy_sha256":hashvalue}:
+    if binding!={"version":1,"scope":job,"year":year,"policy_sha256":hashvalue}:
         raise ValueError("season_gate_binding")
     policy=json.loads(body)
     config=("-f",str(BASE/"compose.season-models.yml")) if lane=="daily" and "labels" in policy.get("daily",[]) else ()
