@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 import { TableSkeleton } from "@/components/ui";
+import { FALLBACK_SEASON } from "@/components/matchups/controls";
 import { api } from "@/lib/api";
 import { settle } from "@/lib/fetch-result";
-import { seasonOrFallback, seasonScope } from "@/lib/season-scope";
+import { seasonScope } from "@/lib/season-scope";
 import MatchupsClient from "./matchups-client";
 
 export const metadata = { title: "投打對決" };
@@ -15,7 +16,7 @@ export default async function MatchupsPage() {
   const { currentYear } = seasonScope(await settle(api.seasons("A")), undefined);
   return (
     <Suspense fallback={<TableSkeleton rows={6} cols={5} />}>
-      <MatchupsClient currentSeason={seasonOrFallback(currentYear)} />
+      <MatchupsClient currentSeason={currentYear ?? FALLBACK_SEASON} />
     </Suspense>
   );
 }

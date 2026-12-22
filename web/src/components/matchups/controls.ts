@@ -11,6 +11,9 @@ export const MIN_YEAR = 1990;
  *  1 月到開幕前會預設成還沒有資料的球季（#490）。 */
 export const defaultYearRange = (currentSeason: number) => ({ fromYear: currentSeason - 1, toYear: currentSeason });
 
+/** 取不到本季時的年度（#490 規劃 §7）。⛔ 不改成依日期推定：賽程還沒匯入時會露出未開季的年份。 */
+export const FALLBACK_SEASON = 2026;
+
 export type MatchupControls = {
   kind: Kind;
   scope: Scope;
@@ -33,7 +36,7 @@ export const DEFAULT_CONTROLS: MatchupControls = {
   kind: "A",
   scope: "season",
   // 只有 scope=range 才用；球員頁沒有這個範圍，/matchups 會以 API 的本季覆寫。
-  ...defaultYearRange(2026),
+  ...defaultYearRange(FALLBACK_SEASON),
   team: null,
   opp: null,
   pick: false,

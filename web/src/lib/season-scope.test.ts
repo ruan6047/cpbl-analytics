@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { seasonOrFallback, seasonScope } from "./season-scope.ts";
+import { seasonScope } from "./season-scope.ts";
 
 const ok = <T,>(data: T) => ({ ok: true as const, data });
 
@@ -36,12 +36,4 @@ test("清單取不到：本季未知，未指定年份時省略 season", () => {
 test("空清單又沒有本季：本季未知，不拿主機年份冒充", () => {
   const s = seasonScope(ok({ years: [] }), undefined);
   assert.deepEqual([s.currentYear, s.selectedYear, s.yearsFailed], [null, null, false]);
-});
-
-test("季後賽與對戰頁：有本季就用本季；取不到時台北 1–3 月取去年、4 月起取今年", () => {
-  const jan = new Date("2027-01-15T12:00:00+08:00");
-  assert.equal(seasonOrFallback(2026, jan), 2026);
-  assert.equal(seasonOrFallback(null, jan), 2026);
-  assert.equal(seasonOrFallback(null, new Date("2027-03-31T23:59:59+08:00")), 2026);
-  assert.equal(seasonOrFallback(null, new Date("2027-04-01T00:00:00+08:00")), 2027);
 });

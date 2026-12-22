@@ -1,5 +1,4 @@
 import type { Fetched } from "./fetch-result.ts";
-import { taipeiDate } from "./taipei-date.ts";
 
 /** 年度清單（`/api/v1/seasons`）結果 → 頁面的年度脈絡（#441）。
  *
@@ -39,12 +38,4 @@ export function seasonScope(yearsR: Fetched<SeasonsPayload>, yearParam: string |
     years: [], yearsFailed: !yearsR.ok, currentYear: null, selectedYear: explicit,
     isCurrentYear: explicit == null, currentKnown: explicit == null,
   };
-}
-
-/** 一定要有年份才能取數的頁面（季後賽、對戰年度範圍）用：API 取不到本季時依日期推定，與後端從未讀到
- *  首場日時同一規則（台北 1–3 月取去年、4 月起取今年）。⛔ 取得到本季時不得使用。 */
-export function seasonOrFallback(current: number | null, now: Date | number = Date.now()): number {
-  if (current != null) return current;
-  const [year, month] = taipeiDate(now).split("-").map(Number);
-  return month >= 4 ? year : year - 1;
 }
