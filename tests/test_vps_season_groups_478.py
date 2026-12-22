@@ -19,7 +19,10 @@ from cpbl.ingest import vps_farm_final as farm
 from cpbl.ingest import vps_season_daily as daily
 from cpbl.ingest import vps_season_pipeline as pipeline
 from cpbl.ingest import vps_season_sabr as lane_sabr
+from tests import test_vps_splits_correction_478 as season_data
+from tests.season_clock_478 import Clock, install
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
+from tests.test_vps_season_clock_478 import _official
 
 TZ = ZoneInfo("Asia/Taipei")
 YEAR = 2027
@@ -91,16 +94,22 @@ def test_farm_final_needs_stats_permission(monkeypatch, tmp_path):
 # ─────────────────────────────── SABR
 
 def _receipt(root, *, as_of="2027-04-05", state="published", tables=("batting_current", "pitching_current"), year=YEAR,
-             name="r1"):
+             name="r1", rows=None):
     directory = root / "daily-current-published"
     directory.mkdir(exist_ok=True)
     (directory / f"{name}.json").write_text(json.dumps({
-        "version": 1, "state": state, "request": {"year": year, "as_of": as_of, "tables": list(tables)}}))
+        "version": 1, "state": state, "rows": dict.fromkeys(tables, 9) if rows is None else rows,
+        "request": {"year": year, "as_of": as_of, "tables": list(tables)}}))
 
 
 @pytest.mark.parametrize(("change", "ready"), [
     ({}, True),
-    ({"state": "no_observations"}, True),
+    ({"state": "no_observations", "rows": {"batting_current": 0, "pitching_current": 0}}, False),
+    ({"state": "no_observations"}, False),
+    ({"rows": {"batting_current": 9, "pitching_current": 0}}, False),      # 有發布，但其中一張表是空的
+    ({"rows": {"batting_current": 0, "pitching_current": 9}}, False),
+    ({"rows": {"batting_current": 9}}, False),
+    ({"rows": {}}, False),
     ({"as_of": "2027-04-04"}, False),            # 比賽當天早上那份：不含當晚的成績
     ({"tables": ("batting_current",)}, False),
     ({"year": 2026}, False),
@@ -121,9 +130,9 @@ def test_missing_or_broken_receipts_mean_not_ready(tmp_path):
 
 @pytest.fixture
 def sabr_inputs(monkeypatch, tmp_path):
-    state = {"games": [(1, date(YEAR, 4, 3)), (2, date(YEAR, 4, 4))], "livelog": [1, 2], "basis": "b1", "built": [],
+    state = {"games": [(1, date(YEAR, 4, 3)), (2, date(YEAR, 4, 4))], "livelog": [1, 2], "basis": "b1", "built": [], "behind": {},
              "result": {"errors": [], "completed_games": 2}}
-    monkeypatch.setattr(lane_sabr, "_inputs", lambda _y: (state["games"], state["livelog"], state["basis"]))
+    monkeypatch.setattr(lane_sabr, "_inputs", lambda _y: (state["games"], state["livelog"], state["behind"], state["basis"]))
     monkeypatch.setattr(lane_sabr.sabr, "build_current_season", lambda y: state["built"].append(y) or state["result"])
     _receipt(tmp_path)
     return state
@@ -143,11 +152,49 @@ def test_sabr_builds_once_per_input_change(sabr_inputs, tmp_path):
 @pytest.mark.parametrize(("change", "reason"), [
     ({"livelog": [1]}, "derived_sabr_livelog_coverage"),
     ({"games": [(1, date(YEAR, 4, 4)), (2, date(YEAR, 4, 5))]}, "derived_sabr_season_totals_pending"),
+    ({"behind": {"pitching_current": 1}}, "derived_sabr_season_totals_incomplete"),
 ])
 def test_sabr_waits_instead_of_writing_partial_values(sabr_inputs, tmp_path, change, reason):
     sabr_inputs.update(change)
     got = lane_sabr.execute(_run(tmp_path), YEAR, {}, datetime.now(TZ) + timedelta(minutes=5))
     assert (got["state"], got["reason"], sabr_inputs["built"]) == ("pending", reason, [])
+
+
+def _totals(**changes):
+    """一場一軍比賽：兩隊各一名打者（另一名只上場守備）、各一名投手；當季投打表與它一致，再套用改動。"""
+    with db.conn() as c:
+        season_data._insert(c, "games", year=YEAR, kind_code="A", game_season_code="1", game_sno=1, game_date=date(YEAR, 4, 4),
+                            home_team_code="H", away_team_code="V", home_score=1, away_score=2)
+        _official(c, YEAR, "A", 1, date(YEAR, 4, 4))
+        for sno, side in ((1, "1"), (1, "2")):
+            for name, pa in ((f"B{side}", 4), (f"F{side}", 0)):
+                season_data._insert(c, "batting_gamelog", year=YEAR, kind_code="A", game_sno=sno, hitter_acnt=name,
+                                    visiting_home_type=side, plate_appearances=pa)
+            season_data._insert(c, "pitching_gamelog", year=YEAR, kind_code="A", game_sno=sno, pitcher_acnt=f"P{side}",
+                                visiting_home_type=side, plate_appearances=30)
+        totals = {("batting_current", "B1"): 4, ("batting_current", "B2"): 4,
+                  ("pitching_current", "P1"): 30, ("pitching_current", "P2"): 30, **changes.get("rows", {})}
+        for (table, player), pa in totals.items():
+            if pa is not None:
+                season_data._insert(c, table, year=changes.get("year", YEAR), player_id=player, pa=pa)
+
+
+@pytest.mark.parametrize(("changes", "behind"), [
+    ({}, {}),
+    ({"rows": {("batting_current", "B1"): 5}}, {}),                                   # 當天早上又多一場也可以
+    ({"rows": {("pitching_current", "P2"): None}}, {"pitching_current": 1}),          # 少一隊的投手
+    ({"rows": {("batting_current", "B2"): 3}}, {"batting_current": 1}),               # 那一隊停在前一天的累計
+    ({"rows": {("batting_current", name): None for name in ("B1", "B2")}}, {"batting_current": 2}),
+    ({"year": YEAR - 1}, {"batting_current": 2, "pitching_current": 2}),              # 只有去年的列
+], ids=["complete", "ahead", "missing-player", "stale-player", "empty-table", "last-year"])
+def test_season_totals_must_cover_every_player_who_has_played(isolated_db, monkeypatch, changes, behind):  # noqa: F811
+    pool = install(monkeypatch, isolated_db, Clock(datetime(YEAR, 4, 5, 11, tzinfo=TZ)))
+    try:
+        _totals(**changes)
+        games, _, found, _ = lane_sabr._inputs(YEAR)
+        assert (games, found) == ([(1, date(YEAR, 4, 4))], behind)
+    finally:
+        pool.close()
 
 
 def test_sabr_builder_errors_stay_pending_and_retry(sabr_inputs, tmp_path):

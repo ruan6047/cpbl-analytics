@@ -219,6 +219,16 @@ def test_season_totals_receipt_unlocks_the_sabr_group(lane, capsys):
     assert lane.call("daily-current-only", capsys)["state"] == "already_published"
 
 
+@pytest.mark.parametrize(("empty", "state"), [(("batting_current", "pitching_current"), "no_observations"),
+                                              (("pitching_current",), "published"), (("batting_current",), "published")])
+def test_an_empty_table_never_unlocks_the_sabr_group(lane, capsys, empty, state):
+    """發布端收到空表照樣成功、照樣留收據；那不是資料到齊。"""
+    lane.clock.at = datetime(2027, 3, 28, 10, 20, tzinfo=TZ)
+    lane.scoped("daily-current", {name: [] if name in empty else rows for name, rows in _totals().items()})
+    assert lane.call("daily-current-only", capsys)["state"] == state
+    assert not vps_season_sabr.totals_published(lane.root, 2027, OPENING)
+
+
 def test_farm_results_reach_the_games_table(lane, capsys):
     before = _state(2026)
     lane.clock.at = datetime(2027, 3, 10, 10, 20, tzinfo=TZ)
