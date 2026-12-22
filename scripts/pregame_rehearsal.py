@@ -30,6 +30,7 @@ import psycopg
 from psycopg import conninfo, sql
 
 from cpbl import db
+from cpbl.api import season
 from cpbl.api.helpers import OFFICIAL_SCHEDULE_ORDER_BY
 from cpbl.config import settings
 from cpbl.features import outcome as outcome_features
@@ -183,6 +184,7 @@ def truncate(before: date, at: datetime) -> dict:
 
 
 def publish(at: datetime, probability_url: str | None) -> tuple[int, dict]:
+    season._today = lambda: at.astimezone(TPE).date()  # 本季也跟著演練時鐘，不取執行演練那天的日期
     fetch = (lambda: publisher.fetch_win_probabilities(probability_url)) if probability_url else dict
     return publisher.run_publish(env={}, rehearsal=publisher.Rehearsal(at), live_started=lambda _t: False,
                                  fetch_probabilities=fetch)

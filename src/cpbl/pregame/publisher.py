@@ -6,8 +6,10 @@
   一定標 ``rehearsal: true``，而且只接受本機、庫名含 ``rehearsal`` 的連線。API 不顯示這種列。
 - 先做輕量檢查（官方賽程、先發、勝率、輸入指紋），內容沒變就不載入對決母體。
 - 寫入交易內重查選場、先發與 live 開打訊號（含同隊同日的另一場），和算內容時不同就不寫；同一次執行內只重算一次。
-- 對決母體的上界是本季（``cpbl.api.season``，與 ``/matchups`` 相同），不是目標場的球季。本程式是獨立行程，選到場次後要自己
-  讀一次各年首場日。兩者只在開幕戰開打前不同，那時新球季還沒有官方成績，內容一樣。
+- 對決母體的上界是本季（``cpbl.api.season``，與 ``/matchups`` 相同），不是目標場的球季。兩者在開幕戰開打前不同；當季表那時就
+  可能已有新球季的列，換季前後的內容會不一樣，所以本季是輸入指紋的一部分。
+- 本程式是獨立行程，選到場次後自己讀一次各年首場日並取定本季，整次執行都用它。讀不到就不能確認本季：⛔ 不用依日期推定的
+  年份發布，該發的場記 ``season_unknown``、退出碼 1，下一輪再試。
 - ⛔ 不呼叫 ``migrate()``、不爬官網、不補發已知開打的比賽。
 - 已知限制四項（R3-1 至 R3-4），需求方接受、不改行為：https://github.com/ruan6047/cpbl-analytics/issues/396#issuecomment-7966061863。
   R3-1 在 ``reader._same_day_games``、R3-2 在 ``rules.freeze_instant``、R3-3 在 :func:`_any_live_started`、
@@ -159,9 +161,10 @@ def _unchanged_since(cur: Any, target: dict, starters: list[dict], *, now: datet
             and reader.read_starters(cur, fresh) == starters and not _any_live_started(fresh, live_started))
 
 
-def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fingerprint: Callable[[Any, int], str],
-                 probabilities: Callable[[], dict], live_started: Callable[[dict], bool]) -> dict:
-    """算一場並在內容改變時寫入一版。
+def _publish_one(target: dict, *, now: datetime, this_season: int | None, rehearsal: Rehearsal | None,
+                 fingerprint: Callable[[Any, int], str], probabilities: Callable[[], dict],
+                 live_started: Callable[[dict], bool]) -> dict:
+    """算一場並在內容改變時寫入一版。``this_season``＝這次執行取定的本季；None＝讀不到首場日，該發的場改記錯誤。
 
     已知限制 R3-4（需求方接受，https://github.com/ruan6047/cpbl-analytics/issues/396#issuecomment-7966061863）：對決母體在同一次
     執行內有快取，重算時指紋會重讀、母體不會。第一次計算後季表或生涯對戰剛好更新，又因賽程或先發變動而重算，存下的
@@ -186,17 +189,23 @@ def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fi
         gate = rules.publish_gate(now=now, start=target["freeze"], has_gaps=may_wait and bool(gaps))
         if gate != "publish":
             return {**out, "action": gate, "gaps": len(gaps)}
+        if this_season is None:
+            log.error("場號 %s 不發布：讀不到各年首場日，無法確認本季", target["game_sno"])
+            return {**out, "action": "error", "error": "season_unknown"}
         # 這一輪讀不到勝率而最新一版有：比對時沿用那一版的，免得一時讀不到就多出兩版。
         compared = probability or (saved["win_probability"] if saved else None)
-        inputs = [rules.rules_manifest(), starters, gaps, fingerprint(cur, target["year"])]
+        inputs = [rules.rules_manifest(), this_season, starters, gaps, fingerprint(cur, target["year"])]
 
         def mark(p: dict | None) -> str:
-            """指紋＝規則＋先發＋缺口＋輸入表內容＋顯示用勝率；和最新一版相同就不重算（例外見 R3-4）。"""
+            """指紋＝規則＋本季＋先發＋缺口＋輸入表內容＋顯示用勝率；和最新一版相同就不重算（例外見 R3-4）。"""
             return _digest([*inputs, rules.shown_probability(p)])
 
         if saved and saved["input_fingerprint"] == mark(compared):
             return {**out, "action": "unchanged", "version": saved["version"]}
         content = reader.read_content(cur, target, prior, starters)
+        # 共用的母體載入自己取本季，不收參數。本季只升不降，算完仍相同就證明母體用的是同一季；剛好跨過開幕日 00:00 就不寫。
+        if season.current_season() != this_season:
+            return {**out, "action": "season_changed"}
         sources = reader.read_sources(cur, target)
     payload = {"schema": rules.SCHEMA, "rules": rules.rules_manifest(), **content, "win_probability": probability}
     if rehearsal is not None:
@@ -238,8 +247,7 @@ def run_publish(*, env: Mapping[str, str] | None = None, rehearsal: Rehearsal | 
     for s in skipped:
         log.info("略過 %s 場號 %s：%s", s["game_date"], s["game_sno"], s["reason"])
 
-    # 讀不到時 current_season() 依日期推定，1–3 月會退回去年。這時分不出新球季開打了沒，和場次不同季的就不發，等下一輪。
-    openings_known = season.refresh(_read_scalar) if targets else True
+    this_season = season.current_season() if targets and season.refresh(_read_scalar) else None
 
     marks: dict[int, str] = {}
     fetched: list[dict] = []
@@ -255,7 +263,7 @@ def run_publish(*, env: Mapping[str, str] | None = None, rehearsal: Rehearsal | 
         return fetched[0]
 
     def publish(target: dict) -> dict:
-        return _publish_one(target, now=now, rehearsal=rehearsal, fingerprint=fingerprint,
+        return _publish_one(target, now=now, this_season=this_season, rehearsal=rehearsal, fingerprint=fingerprint,
                             probabilities=probabilities, live_started=live_started or _live_started)
 
     def publish_with_one_retry(target: dict) -> dict:
@@ -271,21 +279,15 @@ def run_publish(*, env: Mapping[str, str] | None = None, rehearsal: Rehearsal | 
                      if (t["year"], t["game_sno"]) == (target["year"], target["game_sno"])]
         return {**(publish(fresh[0]) if fresh else out), "changed_before_write": True}
 
-    games, failed = [], False
+    games = []
     for target in targets:
-        if not openings_known and season.current_season() != target["year"]:
-            log.error("場號 %s 不發布：讀不到各年首場日，無法確定本季", target["game_sno"])
-            failed = True
-            games.append({"game_sno": target["game_sno"], "game_date": target["game_date"].isoformat(),
-                          "action": "error", "error": "season_unknown"})
-            continue
         try:
             games.append(publish_with_one_retry(target))
         except Exception as exc:  # noqa: BLE001 — 單場失敗記錄後繼續；整體退出碼為 1
             log.exception("賽前看點場號 %s 失敗", target["game_sno"])
-            failed = True
             games.append({"game_sno": target["game_sno"], "game_date": target["game_date"].isoformat(),
                           "action": "error", "error": type(exc).__name__})
+    failed = any(g["action"] == "error" for g in games)
     published = sum(g["action"] == "published" for g in games)
     action = "error" if failed else "published" if published else "unchanged" if games else "no_target"
     return int(failed), {"action": action, "published": published, "games": games, "skipped": skipped}
