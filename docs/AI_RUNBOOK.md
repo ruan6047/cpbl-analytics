@@ -666,7 +666,42 @@ timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自�
 同時要更新 `tests/test_head_manager_corrections.py` 的 `CORRECTED`（逐列對照表）與 `NOT_COACHING`。
 「維基現有列」指 `tests/fixtures/managers_wiki_through_2025.json`（檢查器測試與下面的比對腳本共用）；重跑維基爬蟲後若列有增減，要一起更新。
 
-**上線前後比對**（⛔ 只核對 2025 以前與 2026；2027 起的球季要人工核對，見下方。只做 HTTP GET，每輪約 84 次；球隊頁有快取，部署後等 20 分鐘再抓）：
+**上線前後比對**
+
+**適用條件（先看這個）**：部署前、部署後兩份存檔都沒有 2027 起的任期、戰績或球季，才能用這支腳本。
+任一份有，`check` 與 `diff` 的結果都不能採信，不論回 0 或非 0，也不論結束訊息寫什麼，一律改人工核對（需求方裁定，見 #494）。
+原因：腳本的說明與結束訊息寫「之後的球季不核對」，但真的停在 2026 的只有球風標記與「該有的列都在」這兩項；兩頁、前後、加總與勝率仍拿整列去比，跨年任期的合計也拆不出 2026 以前的部分。所以正常的 2027 變動會回 1，2027 的錯誤也可能回 0。
+
+兩份都抓完後，先判斷有沒有 2027 起的內容：
+
+```bash
+uv run python - <部署前目錄> <部署後目錄> <<'PY'
+import json, sys
+from pathlib import Path
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+for d in map(Path, sys.argv[1:]):
+    teams = {p.stem[-6:]: read(p)["managers"] for p in d.glob("players-*.json")}
+    styles = {p.stem[-6:]: read(p)["seasons"] for p in d.glob("style-*.json")}
+    names = {m["name"] for rows in teams.values() for m in rows}
+    coaches = {n: read(d / "coach" / f"{n}.json")["manager_eras"] for n in names}
+    if len(teams) != 6 or len(styles) != 6 or not all([*teams.values(), *styles.values(), *coaches.values()]):
+        sys.exit(f"{d}：存檔不完整，不能判斷")
+    found = [f"球隊頁 {t} {m['name']} {m['from']}–{m['to']}" for t, rows in teams.items() for m in rows if m["to"] >= 2027]
+    found += [f"教練頁 {e['team_code']} {n} {e['from_year']}–{e['to_year']}" for n, rows in coaches.items() for e in rows if e["to_year"] >= 2027]
+    found += [f"球風 {t} {s['year']}" for t, rows in styles.items() for s in rows if s["year"] >= 2027]
+    print(f"{d}：球隊頁 {sum(map(len, teams.values()))} 列、教練頁 {sum(map(len, coaches.values()))} 列、"
+          f"球風 {sum(map(len, styles.values()))} 季；2027 起的內容：{len(found)} 筆", *found, sep="\n  ")
+PY
+```
+
+- 兩份都印「2027 起的內容：0 筆」才往下跑 `check`、`diff`。只要一份不是 0 筆，就照下面「人工核對」做。
+- 印「存檔不完整」或出現錯誤訊息，表示無法判斷，要重抓到新目錄。
+- 新帥在休季登記後會顯示隔年「尚未出賽」，所以 2027 開打前也可能已經有 2027 的任期。
+
+**抓取與比對**（只做 HTTP GET，每輪約 84 次；球隊頁有快取，部署後等 20 分鐘再抓）：
 
 ```bash
 uv run python scripts/compare_head_managers.py fetch <部署前目錄>     # 部署前
@@ -675,14 +710,21 @@ uv run python scripts/compare_head_managers.py check <部署後目錄>     # 部
 uv run python scripts/compare_head_managers.py diff <部署前目錄> <部署後目錄>   # 只有校正檔列的人可以變；會再做一次 check
 ```
 
-`rc=0` 的意思（`check`、`diff` 都要是 0），範圍只到 2026：
+`rc=0` 的意思（`check`、`diff` 都要是 0；只在上面的適用條件成立時有效）：
 
 - `check`：六隊都有資料，2025 以前該有的列都在，每隊 2026 年最後一任有到 2026 的任期，任期沒有重複列；兩頁的年份、場、勝、敗、和、勝率、季後賽、總冠軍、無法確認、尚未出賽這幾欄相同；勝敗和相加等於場數、勝率與勝敗相符，無法確認的列五欄全空；任期不含沒執教的年份；2025 以前各段冠軍數與 migration 054 相同；球風 2025 以前與研究判定相同；2026 六隊都有這一季，標的是該季帶過比賽的人。那一季只有一位總教練時不能沒有標記。
 - `diff`：上面全部，加上校正檔沒列的人前後完全相同、列到的人年份、戰績與季後賽和校正檔相同、各人冠軍數總和不變、球風 2025 以前不變。
 - **不包含**：數字是否符合史實（沒校正的列只比前後與加總）；上面沒列的欄位（例：時期名稱、資料來源、球員連結）；2026 的戰績數字；2026 的冠軍歸屬（只查最多多一座）。
 - **2026 同一季有兩位以上總教練**：會印「請人工核對」，標其中任一人或不標都算 `rc=0`。要用 `head_managers.json` 的到任日與當季已完賽例行賽逐場數各人場次，確認標的是帶最多場的人，場數相同不標。
-- **2027 起的球季不核對**：整季不見、沒有標記、標錯人、冠軍數多算，`rc` 都還是 0。要人工核對：每隊球風有沒有那一季、標記是不是帶最多場的人（數法同上）、兩頁任期與戰績。開季初球風資料還沒齊時，網站會先不顯示那一季，屬正常。
-- `rc=1` 有不符；`rc=2` 存檔缺隊、缺檔、有重複列或格式不符，要重抓到新目錄。部署前那一份跑 `check` 出現不符是正常的。
+- `rc=1` 有不符，逐列印出；部署前那一份跑 `check` 出現不符是正常的。`rc=2` 存檔缺隊、缺檔、有重複列或格式不符，要重抓到新目錄；指令參數打錯、repo 內的校正檔或名單不合格式也是 2，這兩種重抓沒有用。
+
+**人工核對**（任一份存檔有 2027 起的內容時，取代 `check` 與 `diff`；逐列看兩份存檔並回報）：
+
+- 任期與戰績：上面 `check`、`diff` 兩點列的每一項都自己看。校正檔的人要與校正檔相同；其他人 2026 以前結束的列，前後要完全相同。
+- 仍在任、合計含 2027 的列：前後的場、勝、敗、和差多少，要等於兩次抓取之間該隊完賽的例行賽；兩頁要相同，加總與勝率要對。
+- 2027 起的新任期：姓名、球隊、起始年與 `head_managers.json` 相符（休季登記的從隔年算）；還沒帶過比賽的是 0 場、「尚未出賽」。
+- 總冠軍數：2025 以前對 migration 054；2026 起看當年冠軍隊與封王當天的總教練。同一人拆成多段時，各段分開看。
+- 球風：2025 以前前後相同；2026 起逐隊逐季看有沒有那一季、標的是不是帶最多場例行賽的人（數法同上面「2026 同一季有兩位以上總教練」）。開季初球風資料還沒齊時，網站會先不顯示那一季，屬正常。
 
 **校正檔故障時**：頁面退回維基原列（會露出舊錯）並記 log（`cpbl.head_managers`），不會整頁失敗。
 
