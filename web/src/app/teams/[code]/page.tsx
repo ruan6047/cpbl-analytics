@@ -8,7 +8,8 @@ import type { Metadata } from "next";
 import { RosterBoard, type RosterGroup } from "@/components/roster-board";
 import { api } from "@/lib/api";
 import { dataOf, notFoundResult, settle, unavailableCopy } from "@/lib/fetch-result";
-import { isCurrentTeam, nameMeta, teamColor, teamName3 } from "@/lib/teams";
+import { isActiveTeam, teamSeasonYears } from "@/lib/team-season";
+import { nameMeta, teamColor, teamName3 } from "@/lib/teams";
 import { streakZh } from "@/lib/team-streak";
 import { CoachGrid, GROUPS, ManagersTable, RetiredNumbers, RosterChips, RosterTable, f2, f3 } from "./parts";
 import { TeamFocusSection } from "./focus-section";
@@ -84,8 +85,8 @@ export default async function TeamPage({ params, searchParams }: {
   // 已解散球隊不在現役 standings，但仍有 franchise 隊史；只有「當季戰績成功且查無此隊」加上
   // 「隊史成功且為空（或明確 404）」才是不存在的證據（D2）。⛔ API 故障不轉 404。
   if (currentStdR.ok && !team && (erasR.ok ? erasR.data.eras.length === 0 : notFoundResult(erasR))) notFound();
-  // 現役與否：當季戰績成功時以它為準；取不到時以既有靜態隊碼表判斷（不據此推任何戰績）。
-  const isActive = !!team || (!currentStdR.ok && isCurrentTeam(code));
+  // 現役與否：開幕日當天本季戰績榜是空的，不在榜上不等於已解散（#490，判準見 team-season.ts；不據此推任何戰績）。
+  const isActive = isActiveTeam(code, { inStandings: !!team, standingsOk: currentStdR.ok });
 
   const yearTeam = yearStd?.items.find((t) => t.team_code === code);   // 賽季 tab 該年度隊資料
   const coaches = roster?.coaches ?? [];
@@ -98,11 +99,10 @@ export default async function TeamPage({ params, searchParams }: {
   // 攻守概覽三範圍走同一 gamelog+games 聚合路徑（/api/v1/season/team-split）；名次同範圍內比。
   const teamN = split?.scopes[0]?.teams.length ?? 0;
   const derNow = der?.items.find((d) => d.year === (year ?? split?.season));
-  // 年度選擇器可選年：2018–當季 ∩ 該 franchise 活躍年（依 eras 區間；含改名/回歸空窗）。降冪＝當季在前。
+  // 年度選擇器可選年：2018–當季 ∩ 該 franchise 活躍年（依 eras 區間；含改名/回歸空窗）；現役隊一律含當季。降冪＝當季在前。
   // 當季或隊史取不到時無從列出（不憑空補年份），選擇器不顯示。
   const availableYears = season != null && eras
-    ? Array.from({ length: season - MIN_SPLIT_YEAR + 1 }, (_, i) => season - i)
-      .filter((y) => eraList.some((e) => y >= e.from && y <= e.to))
+    ? teamSeasonYears(eraList, season, MIN_SPLIT_YEAR, isActive)
     : [];
 
   // 歷史/已解散隊：以隊名取 era-correct 隊色(如 三商虎 水藍)；現役 fallback 到 franchise 色。
@@ -513,6 +513,9 @@ export default async function TeamPage({ params, searchParams }: {
                   <span><b className="mr-1 font-[family-name:var(--font-wide)] text-lg font-extrabold text-ink [font-stretch:80%]">{f3(team.win_pct)}</b>勝率</span>
                   <span><b className="mr-1 font-[family-name:var(--font-wide)] text-lg font-extrabold text-ink [font-stretch:80%]">{team.gb && team.gb > 0 ? String(team.gb) : "—"}</b>勝差</span>
                 </>
+              ) : isActive && currentStdR.ok ? (
+                // 現役隊、戰績讀取成功但本季還沒有這隊的列（開幕日到首場戰績進站前，#490）：是沒有資料，不是讀取失敗。
+                <span>{season} 球季尚無戰績</span>
               ) : isActive ? (
                 // 現役隊但當季戰績取不到（#441）：身分照常，戰績數字就地標示。
                 <span role="alert" data-source-unavailable="當季戰績" className="text-down">{unavailableCopy("當季戰績")}</span>
