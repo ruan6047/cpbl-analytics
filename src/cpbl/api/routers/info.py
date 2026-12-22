@@ -18,7 +18,7 @@ from typing import Any
 
 from fastapi import APIRouter, Response
 
-from cpbl.api.helpers import DEFAULT_SEASON
+from cpbl.api import season as season_rule
 from cpbl.api.pool_yield import wait_until_idle
 from cpbl.completion import TAIPEI_TODAY_SQL, completed_games_sql_with_evidence
 from cpbl.config import settings
@@ -100,7 +100,9 @@ def _collect(scalar: Scalar, metrics: dict[str, Any]) -> str:
     """算一輪 metrics 填進 ``metrics``、回傳 status；DB 錯誤往外拋（由 :func:`_compute` 轉成
     maintenance，已填的 metrics 照帶——與舊版「部分失敗仍回已算出的值」相同）。"""
     status = "running"
-    season = DEFAULT_SEASON
+    # #490：順便更新各年首場日（同一條連線多一個查詢；失敗只記 log、沿用上次結果）。
+    season_rule.refresh(scalar)
+    season = season_rule.current_season()
     # 證據感知判準：0:0 真和局需外部證據才算完成（DATA-TIE-REMEDY1）
     completed_sql = completed_games_sql_with_evidence("games")
     games = scalar("SELECT count(*) FROM cpbl.games") or 0

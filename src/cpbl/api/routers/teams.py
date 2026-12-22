@@ -5,10 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from cpbl import head_managers
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts
+from cpbl.api.helpers import _dicts
 from cpbl.api.response_cache import cached
 from cpbl.api.routers.venues import _NORM_VENUE
 from cpbl.api.rows import _ERA_SPLIT
+from cpbl.api.season import current_season
 from cpbl.api.team_hotzone import hot_zone
 from cpbl.api.team_records import upcoming_records
 from cpbl.api.team_style import team_style_payload
@@ -292,7 +293,7 @@ def team_players(code: str) -> dict:
             for c in coaches:
                 c["player_id"] = pid_of.get(c["name"])
         # 現役名單：一軍 current + 二軍 D-gamelog（022 farm 代碼）。已解散隊自然回空。
-        yr = DEFAULT_SEASON
+        yr = current_season()
         cur.execute("SELECT player_id, name FROM cpbl.batting_current WHERE team_code=%s AND year=%s "
                     "ORDER BY name", (code, yr))
         first_batters = [{"player_id": p, "name": n} for p, n in cur.fetchall()]
@@ -370,7 +371,7 @@ _VENUES_DIM_SQL = f"""
 
 
 @router.get("/api/v1/venues")
-def venues_dim(season: int = Query(DEFAULT_SEASON)) -> dict:
+def venues_dim(season: int = Query(default_factory=current_season)) -> dict:
     """球場維度：場地材質/室內/城市/容量 + 官網規格（座席/外野距離呎/大螢幕/地址）
     + 本季一軍使用統計（場次/場均觀眾/主隊）與歷年首末使用年。"""
     with conn() as c:
@@ -382,7 +383,7 @@ def venues_dim(season: int = Query(DEFAULT_SEASON)) -> dict:
 @router.get("/api/v1/special-records")
 @cached
 def special_records_endpoint(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A"),
 ) -> dict:
     """各隊特殊戰績（即時從逐場 + 逐局算）：場地/比分型/賽況軌跡/終局/賽程/對手先發/系列賽。"""
@@ -416,7 +417,7 @@ def team_style(code: str) -> dict:
 
 @router.get("/api/v1/teams/{code}/hot-zone")
 @cached
-def team_hot_zone(code: str, season: int = Query(DEFAULT_SEASON)) -> dict:
+def team_hot_zone(code: str, season: int = Query(default_factory=current_season)) -> dict:
     """球隊頁「近日焦點」素材 2：近期球員熱區——擊球品質（打者）＋投球宰制力（投手）。
 
     取代 UX-TEAM-FOCUS2 的 OPS 熱區（過程型指標，小樣本下仍有訊號）。口徑、
@@ -428,7 +429,7 @@ def team_hot_zone(code: str, season: int = Query(DEFAULT_SEASON)) -> dict:
 
 @router.get("/api/v1/teams/{code}/upcoming-records")
 @cached
-def team_upcoming_records(code: str, season: int = Query(DEFAULT_SEASON)) -> dict:
+def team_upcoming_records(code: str, season: int = Query(default_factory=current_season)) -> dict:
     """球隊頁「近日焦點」素材 3：即將挑戰的紀錄——生涯里程碑＋進行中連續安打＋
     隊史紀錄（僅計數型、含本季；連續型不做）。範圍限定一軍現役名單。口徑與退化語意見
     `cpbl.api.team_records` docstring（UX-TEAM-RECORDS1 需求方定案，不得自行更動）。

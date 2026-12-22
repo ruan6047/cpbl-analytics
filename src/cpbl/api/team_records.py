@@ -75,7 +75,6 @@
 
 from __future__ import annotations
 
-from cpbl.api.helpers import DEFAULT_SEASON
 from cpbl.api.routers.players import (
     _career_batting_per_year,
     _career_pitching_per_year,
@@ -223,7 +222,7 @@ def _pitcher_milestones(
     return out
 
 
-def _franchise_batting_totals(cur, prefixes: list[str], season: int = DEFAULT_SEASON) -> dict[str, dict]:
+def _franchise_batting_totals(cur, prefixes: list[str], season: int) -> dict[str, dict]:
     """franchise 歷來成員「上季結束時」的累計（僅 `*_seasons`，不含本季 gamelog）。
 
     2026-07-28 需求方修正：這個查詢**不再是顯示用的隊史紀錄**（原版把它當顯示值
@@ -242,7 +241,7 @@ def _franchise_batting_totals(cur, prefixes: list[str], season: int = DEFAULT_SE
     }
 
 
-def _franchise_pitching_totals(cur, prefixes: list[str], season: int = DEFAULT_SEASON) -> dict[str, dict]:
+def _franchise_pitching_totals(cur, prefixes: list[str], season: int) -> dict[str, dict]:
     """franchise 歷來成員「上季結束時」的累計（僅 `*_seasons`）。同上，只是基準，非顯示值。"""
     cur.execute(
         "SELECT ps.player_id, max(p.name), sum(ps.so), "
@@ -430,7 +429,7 @@ def _franchise_records(
     return [r for r in out if not (r["state"] == "approaching" and r["stat"] in refreshed_stats)]
 
 
-def upcoming_records(code: str, season: int = DEFAULT_SEASON) -> dict:
+def upcoming_records(code: str, season: int) -> dict:
     """球隊頁「即將挑戰的紀錄」：生涯里程碑 + 進行中連續安打 + 隊史紀錄（計數型，含本季）。"""
     with conn() as c:
         cur = c.cursor()

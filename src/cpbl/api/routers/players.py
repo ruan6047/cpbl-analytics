@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from cpbl import farm_championships as farm_champs
 from cpbl import head_managers, imports
 from cpbl.api import staff_championships
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts, _real_ip, _round
+from cpbl.api.helpers import _dicts, _real_ip, _round
 from cpbl.api.matchup_teams import (
     annotate_career_opponent_teams,
     career_team_evidence,
@@ -30,6 +30,7 @@ from cpbl.api.matchups import (
 )
 from cpbl.api.response_cache import cached
 from cpbl.api.rows import _ERA_SPLIT, _POS_CANON, _batting_rows, _pitching_rows
+from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.franchises import franchise_of, franchise_prefixes
 from cpbl.models.matchup_insights import (
@@ -589,7 +590,7 @@ def _search_roster(cur, role: str, season: int, q: str | None, limit: int) -> li
 
 @router.get("/api/v1/players/roster")
 def roster(
-    season: int = Query(DEFAULT_SEASON, ge=1990),
+    season: int = Query(default_factory=current_season, ge=1990),
     role: str | None = Query(None, pattern="^(batting|pitching)$"),
     q: str | None = Query(None, min_length=1, max_length=50),
     limit: int = Query(20, ge=1, le=100),
@@ -672,7 +673,7 @@ def matchups(
     pitcher: str = Query(..., description="投手 player_id"),
     kind_code: str | None = Query(None, pattern="^(A|C|E)$"),
     scope: str = Query("career", pattern="^(career|season|range)$"),
-    season: int = Query(DEFAULT_SEASON, ge=1990),
+    season: int = Query(default_factory=current_season, ge=1990),
     from_year: int | None = Query(None, ge=1990),
     to_year: int | None = Query(None, ge=1990),
 ) -> dict:
@@ -744,7 +745,7 @@ def matchups(
 
 
 @router.get("/api/v1/players/{player_id}/traits")
-def player_traits(player_id: str, season: int = Query(DEFAULT_SEASON),
+def player_traits(player_id: str, season: int = Query(default_factory=current_season),
                   role: str = Query("batting", pattern="^(batting|pitching)$")) -> dict:
     """選手特性（livelog 推算）：P/PA 耗球、滾飛比、方向傾向、兩好球後表現 + 聯盟均值。"""
     with conn() as c:
@@ -809,7 +810,7 @@ def _traits_shape(me: dict | None, lg, season: int, role: str) -> dict:
 def player_vs_team(
     player_id: str,
     role: str = Query("batting", pattern="^(batting|pitching)$"),
-    year: int = Query(DEFAULT_SEASON),
+    year: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|D)$"),
 ) -> dict:
     """選手對戰各隊成績。role=batting/pitching；kind_code=A/D（D 為重算解鎖，
@@ -873,7 +874,7 @@ def _merge_splits(rows: list[dict], role: str) -> list[dict]:
 def player_splits(
     player_id: str,
     role: str = Query("batting", pattern="^(batting|pitching)$"),
-    year: int = Query(DEFAULT_SEASON),
+    year: int = Query(default_factory=current_season),
     kind_code: str = Query("A", description="賽別，可逗號多選如 A,C,E（多選時加總計數並重算比率）"),
 ) -> dict:
     """選手分項成績（主客/左右/壘上/局數/月份…）。year=9999 為生涯累計；
@@ -895,7 +896,7 @@ def player_splits(
 
 @router.get("/api/v1/players/{player_id}/profile")
 @cached
-def player_profile(player_id: str, season: int = Query(DEFAULT_SEASON)) -> dict:
+def player_profile(player_id: str, season: int = Query(default_factory=current_season)) -> dict:
     """球員基本資料 + 角色（本季是否登錄為打者/投手），供個人頁標頭。"""
     with conn() as c:
         cur = c.cursor()
@@ -1017,7 +1018,7 @@ def player_matchups(
     role: str = Query("batting", pattern="^(batting|pitching)$"),
     kind_code: str = Query("A", pattern="^(A|C|E)$"),
     scope: str = Query("career", pattern="^(career|season|range)$"),
-    season: int = Query(DEFAULT_SEASON, ge=1990),
+    season: int = Query(default_factory=current_season, ge=1990),
     from_year: int | None = Query(None, ge=1990),
     to_year: int | None = Query(None, ge=1990),
     opponent_team: str | None = Query(None, min_length=3, max_length=6),
@@ -1119,7 +1120,7 @@ def player_matchup_insights(
     role: str = Query("batting", pattern="^(batting|pitching)$"),
     kind_code: str = Query("A", pattern="^(A|C|E)$"),
     scope: str = Query("career", pattern="^(career|season|range)$"),
-    season: int = Query(DEFAULT_SEASON, ge=1990),
+    season: int = Query(default_factory=current_season, ge=1990),
     from_year: int | None = Query(None, ge=1990),
     to_year: int | None = Query(None, ge=1990),
     opponent_team: str | None = Query(None, min_length=3, max_length=6),
@@ -1419,7 +1420,7 @@ def _farm_season(player_id: str, season: int) -> dict:
 
 
 @router.get("/api/v1/players/{player_id}/season")
-def player_season(player_id: str, season: int = Query(DEFAULT_SEASON),
+def player_season(player_id: str, season: int = Query(default_factory=current_season),
                   kind: str = Query("A", pattern="^(A|D)$")) -> dict:
     """球員本季成績（kind=A 一軍 batting_current/pitching_current；kind=D 二軍 gamelog 彙整）。
     供個人頁成績卡；二軍選手預設採計二軍、可切換看一軍。
@@ -1523,7 +1524,7 @@ def _fielding_league(cur: Any, season: int, kind_code: str) -> dict[str, dict[st
 
 
 @router.get("/api/v1/players/{player_id}/fielding")
-def player_fielding(player_id: str, season: int = Query(DEFAULT_SEASON),
+def player_fielding(player_id: str, season: int = Query(default_factory=current_season),
                     scope: str = Query("season", pattern="^(season|career)$"),
                     kind_code: str = Query("A", pattern="^(A|D)$")) -> dict:
     """球員守備逐守位。scope=season 本季(fielding_current，依 kind_code 分一/二軍)；career 生涯

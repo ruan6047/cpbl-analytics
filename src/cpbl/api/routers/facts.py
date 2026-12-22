@@ -18,8 +18,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from cpbl.api.coalesce import coalesced
-from cpbl.api.helpers import DEFAULT_SEASON
 from cpbl.api.live_cache import get_public_live_snapshot
+from cpbl.api.season import current_season
 from cpbl.models.pa_facts import build_game_facts, cache_directive
 
 router = APIRouter()
@@ -29,7 +29,7 @@ router = APIRouter()
 def game_facts(
     response: Response,
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D|F)$"),
 ) -> dict:
     """單場打席事實流：每打席＝局面狀態＋官方結果＋ΔRE24（打者觀點，正＝對打擊方有利）。

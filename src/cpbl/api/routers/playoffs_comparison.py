@@ -12,7 +12,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON
+from cpbl.api.season import current_season
 from cpbl.db import conn
 
 router = APIRouter()
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 @router.get("/api/v1/playoffs/comparison")
 def playoffs_comparison(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     series: str = Query(..., pattern="^(E|C)$"),
 ) -> dict:
     from cpbl.api.live_cache import get_public_live_snapshot

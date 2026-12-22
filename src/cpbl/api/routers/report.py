@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON
+from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.reports import official_population
 from cpbl.reports.assembler import build_report, report_anchor
@@ -16,7 +16,7 @@ router = APIRouter()
 @router.get("/api/v1/games/{game_sno}/report")
 def game_report(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query(..., pattern="^(E|C)$"),
     next_kind: str | None = Query(None, pattern="^(E|C)$"),
     next_sno: int | None = Query(None, ge=1),
@@ -47,7 +47,7 @@ def game_report(
 @router.get("/api/v1/games/{game_sno}/report-anchor")
 def game_report_anchor(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query(..., pattern="^(E|C)$"),
 ) -> dict:
     """Y 觀戰報告只取截至場 X 身分；Y 是否為下一場仍由網頁 journey 與第二讀核對。"""

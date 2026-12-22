@@ -4,6 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { api } from "./api.ts";
 import { setSharedCacheForTest } from "./api-cache.ts";
 import { memorySharedCache } from "./api-cache.testkit.ts";
+import { resetCacheSeasonForTest, setCacheSeasonForTest } from "./current-season.ts";
 
 // #237 方案 A：當季已公告季後時，季後摘要與 calendar 不走跨請求快取（no-store）。
 // 其他呼叫（歷史年份、二軍）依原 120 秒跨請求共用成功資料（#441 規劃 v2：成功共享、失敗不共享、live 語意保留）。
@@ -18,15 +19,16 @@ function stubFetch() {
   calls = [];
   globalThis.fetch = (async (url: string, init: Call["init"]) => {
     calls.push({ url: String(url), init });
-    return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response("{}", { status: 200, headers: { "Content-Type": "application/json", "X-Cpbl-Season": "2026" } });
   }) as typeof fetch;
 }
 
 let shared = memorySharedCache();
-beforeEach(() => { shared = memorySharedCache(); setSharedCacheForTest(shared.impl); });
+beforeEach(() => { shared = memorySharedCache(); setSharedCacheForTest(shared.impl); setCacheSeasonForTest("2026"); });
 afterEach(() => {
   globalThis.fetch = realFetch;
   setSharedCacheForTest(null);
+  resetCacheSeasonForTest();
 });
 
 test("live：季後摘要與 calendar 不進共享快取（每次都取），網址與原本相同", async () => {

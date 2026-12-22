@@ -6,9 +6,10 @@ import logging
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON, _ip_disp
+from cpbl.api.helpers import _ip_disp
 from cpbl.api.response_cache import cached
 from cpbl.api.rows import _batting_rows, _pitching_rows, _primary_positions
+from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.franchises import franchise_of
@@ -108,7 +109,7 @@ def records(kind_code: str = Query("A"), limit: int = Query(5, ge=1, le=50)) -> 
                 f"       rank() OVER (ORDER BY c.v DESC) rk FROM c "
                 f"       JOIN cpbl.players p ON p.id=c.player_id WHERE c.v > 0) "
                 f"SELECT * FROM r WHERE rk <= %(n)s ORDER BY rk, name")
-            cur.execute(sql, {"n": lim, "y": DEFAULT_SEASON})
+            cur.execute(sql, {"n": lim, "y": current_season()})
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
 
@@ -127,7 +128,7 @@ def records(kind_code: str = Query("A"), limit: int = Query(5, ge=1, le=50)) -> 
                      rank() OVER (ORDER BY c.outs DESC) AS rk
               FROM c JOIN cpbl.players p ON p.id = c.player_id WHERE c.outs > 0)
             SELECT * FROM r WHERE rk <= %(n)s ORDER BY rk, name
-        """, {"n": limit, "y": DEFAULT_SEASON})
+        """, {"n": limit, "y": current_season()})
         ipcols = [d[0] for d in cur.description]
         ip_rows = []
         for row in cur.fetchall():
@@ -278,7 +279,7 @@ def championships(limit: int = Query(10, ge=1, le=50)) -> dict:
                      rank() OVER (ORDER BY m.titles DESC) AS rk
               FROM m JOIN cpbl.players p ON p.id = m.player_id)
             SELECT * FROM r WHERE rk <= %(n)s ORDER BY rk, name
-        """, {"n": limit, "y": DEFAULT_SEASON})
+        """, {"n": limit, "y": current_season()})
         cols = [d[0] for d in cur.description]
         out["player_ranking"] = [dict(zip(cols, r, strict=False)) for r in cur.fetchall()]
 
@@ -464,7 +465,7 @@ def team_records() -> dict:
 @router.get("/api/v1/season/batting-leaders")
 @cached
 def batting_leaders(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     sort: str = Query("ops", pattern="^(ops|avg|obp|slg|hr|rbi|r|h|sb|bb|so)$"),
     min_pa: int = Query(30, ge=0, description="最低打席（排行用；0=全名單）"),
     limit: int = Query(50, ge=1, le=500),
@@ -505,7 +506,7 @@ def batting_leaders(
 @router.get("/api/v1/season/pitching-leaders")
 @cached
 def pitching_leaders(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     sort: str = Query("era", pattern="^(era|whip|w|sv|hld|k9|gs|ip)$"),
     min_ip: float = Query(20, ge=0, description="最低投球局數"),
     limit: int = Query(50, ge=1, le=500),
@@ -545,7 +546,7 @@ def pitching_leaders(
 @router.get("/api/v1/season/fielding")
 @cached
 def fielding(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     pos: str | None = Query(None, description="守備位置；省略則全部"),
     sort: str = Query("tc", pattern="^(tc|po|a|e|dp|fpct|g)$"),
     limit: int = Query(60, ge=1, le=1000),

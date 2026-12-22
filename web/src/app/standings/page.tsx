@@ -472,7 +472,7 @@ export default async function Standings({ searchParams }: { searchParams: Promis
     const summaryR = await settle(api.postseasonSummary(scope.selectedYear ?? undefined, kind, { live: true }));
     const year = scope.selectedYear ?? (summaryR.ok ? summaryR.data.season : null);
     return <div><header className="mb-4"><SectionTitle as="h1" date={year ?? undefined}>季後賽戰績</SectionTitle></header>
-      <StandingsNav kind={kind} years={years} selectedYear={year ?? 0} seg={segCode} segs={segTabs}>
+      <StandingsNav kind={kind} years={years} selectedYear={year ?? 0} currentYear={currentYear} seg={segCode} segs={segTabs}>
         {summaryR.ok && year != null
           ? <StandingsSeries year={year} context={summaryR.data.series_context} />
           : <SourceUnavailable label="季後賽系列" className="py-8" />}
@@ -641,7 +641,7 @@ export default async function Standings({ searchParams }: { searchParams: Promis
       {/* 一體式多軸導覽欄（§4.3 A2）：seg 主分頁帶＋kind/year 情境 controls（同列靠右；窄螢幕另列帶下方），
           以下內容接在同色 TabPanel 裡。
           特殊戰績（場地/比分型/逆轉/再見…）已移出：per-team 版見各隊球隊頁。 */}
-      <StandingsNav kind={kind} years={years} selectedYear={selectedYear ?? season ?? 0} seg={segCode} segs={segTabs}>
+      <StandingsNav kind={kind} years={years} selectedYear={selectedYear ?? season ?? 0} currentYear={currentYear} seg={segCode} segs={segTabs}>
 
       {/* 季後總覽的補充來源（#441）：月曆只供「本站賽果紀錄至」與單場連結、daily 只供官方賽程異動。 */}
       {isPostseason && journey && !calendarR.ok && <SourceUnavailable label="季後場次補充（賽果紀錄至、單場連結）" className="py-2" />}

@@ -73,7 +73,7 @@ export default async function BattersPage({ searchParams }: { searchParams: Prom
         </p>
       </header>
 
-      <RankNav role="batting" view={view} kind={kind} years={years} selectedYear={selectedYear}>
+      <RankNav role="batting" view={view} kind={kind} years={years} selectedYear={selectedYear} currentYear={scope.currentYear}>
 
       {!leadersR.ok ? (
         <SourceUnavailable label={view === "awards" ? "獎項排行榜" : "打者排行"} className="py-8" />

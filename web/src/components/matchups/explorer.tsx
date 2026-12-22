@@ -22,7 +22,6 @@ import {
   type SortKey,
 } from "./api";
 import {
-  CURRENT_YEAR,
   MIN_YEAR,
   visibleOpponentFranchises,
   type ControlsPatch,
@@ -36,7 +35,6 @@ import SearchCombobox, { type ComboHit } from "./search-combobox";
 import { rowFranchises } from "./team-affiliation";
 import { MainTabs, TabPanel, mainTabId } from "@/components/hierarchical-tabs";
 
-const YEARS = Array.from({ length: CURRENT_YEAR - MIN_YEAR + 1 }, (_, i) => CURRENT_YEAR - i);
 const PREVIEW_ROWS = 30;
 
 /** 單組對決的兩個檢視：歷史實績（官網彙總）與 pa_sim 模擬（UX-PA-SIM-MATCHUP1）。 */
@@ -79,6 +77,7 @@ export default function MatchupExplorer({
   hideScopeControl = false,
   enablePaSim = false,
   chrome = "card",
+  currentSeason,
 }: {
   /** 主角球員；空字串＝尚未選定（/matchups 首開），只顯示控制列與提示。 */
   pid: string;
@@ -99,9 +98,13 @@ export default function MatchupExplorer({
   /** 查詢列外殼：card（預設；球員頁）或 bar（/matchups：融入 StickyNavBar 導覽欄，
       §4.3 Phase 4；行動端不 sticky 避免高卡吃視口）。 */
   chrome?: "card" | "bar";
+  /** API 的本季＝年度選單上限；host 不提供「指定年度範圍」時免傳。 */
+  currentSeason?: number;
 }) {
   const { kind, scope, fromYear, toYear, team, opp, pick, sort, order } = controls;
   const headingId = useId();
+  const maxYear = currentSeason ?? toYear;
+  const years = Array.from({ length: maxYear - MIN_YEAR + 1 }, (_, i) => maxYear - i);
 
   const query: MatchupQuery = useMemo(
     () => ({ role, kind, scope, fromYear: scope === "range" ? fromYear : null, toYear: scope === "range" ? toYear : null }),
@@ -335,7 +338,7 @@ export default function MatchupExplorer({
                     onPatch({ fromYear: v, toYear: Math.max(v, toYear) });
                   }}
                 >
-                  {YEARS.map((y) => (
+                  {years.map((y) => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>
@@ -349,7 +352,7 @@ export default function MatchupExplorer({
                     onPatch({ toYear: v, fromYear: Math.min(v, fromYear) });
                   }}
                 >
-                  {YEARS.map((y) => (
+                  {years.map((y) => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>
