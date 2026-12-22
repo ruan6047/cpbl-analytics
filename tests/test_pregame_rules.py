@@ -206,11 +206,14 @@ def _payload(**over):
     return base | over
 
 
-def test_hash_ignores_timestamps_and_probability_but_not_content():
+def test_hash_ignores_timestamps_but_not_content_or_the_shown_probability():
     base = rules.content_hash(_payload())
     assert len(base) == 64
     assert rules.content_hash(_payload(sources={"matchups_updated_at": "y"}, input_fingerprint="f2",
-                                       win_probability=None)) == base
+                                       win_probability={"home_win_probability": 0.504, "signals": {}})) == base
+    for shown in (None, {"home_win_probability": 0.51}, {"home_win_probability": 0.5, "model_version": "m2"},
+                  {"home_win_probability": 0.5, "degradation": "stale"}):
+        assert rules.content_hash(_payload(win_probability=shown)) != base
     assert rules.content_hash(_payload(teams=[{"team_code": "ACN011"}])) != base
     assert rules.content_hash(_payload(gaps=[{"game_sno": 1}])) != base
     assert rules.content_hash(_payload(rules={"version": "next"})) != base
@@ -249,14 +252,57 @@ def test_start_time_is_read_as_taipei():
 START = datetime(2026, 8, 5, 18, 35, tzinfo=TPE)
 
 
-@pytest.mark.parametrize(("before", "gaps", "expected"), [
-    (timedelta(hours=36, seconds=1), False, "too_early"),
-    (timedelta(hours=36), False, "publish"),
-    (timedelta(minutes=121), True, "waiting"),
-    (timedelta(minutes=120), True, "publish"),
-    (timedelta(seconds=1), True, "publish"),
-    (timedelta(0), False, "started"),
-    (-timedelta(hours=1), False, "started"),
+@pytest.mark.parametrize(("now", "gaps", "expected"), [
+    (START - timedelta(hours=36, seconds=1), False, "too_early"),
+    (START - timedelta(hours=36), False, "publish"),
+    (START.replace(hour=11, minute=59), True, "waiting"),
+    (START.replace(hour=12, minute=0), True, "publish"),
+    (START.replace(hour=11, minute=59), False, "publish"),
+    (START - timedelta(seconds=1), True, "publish"),
+    (START, False, "started"),
+    (START + timedelta(hours=1), False, "started"),
 ])
-def test_publish_gate(before, gaps, expected):
-    assert rules.publish_gate(now=START - before, start=START, has_gaps=gaps) == expected
+def test_publish_gate(now, gaps, expected):
+    assert rules.publish_gate(now=now, start=START, has_gaps=gaps) == expected
+
+
+def test_every_start_time_publishes_two_hours_ahead_on_the_timer():
+    """缺口一直補不齊時，每小時 05、35 分的觸發在每一種開賽時刻都要早兩小時以上、且不晚於 12:05 發出首版。"""
+    ticks = [START.replace(hour=h, minute=m) for h in range(24) for m in (5, 35)]
+    late = {}
+    for m in range(12 * 60 + 5, 19 * 60 + 6, 5):
+        start = START.replace(hour=m // 60, minute=m % 60)
+        first = next(t for t in ticks if rules.publish_gate(now=t, start=start, has_gaps=True) == "publish")
+        if start - first < timedelta(hours=2) or first > START.replace(hour=12, minute=5):
+            late[f"{start:%H:%M}"] = f"{first:%H:%M}"
+    assert late == {}
+
+
+# —— 凍結時刻 ————————————————————————————————————————————————
+
+
+def _revision(at, fetched, *, seen=None, day=date(2026, 8, 5)):
+    return {"raw_game_date": day, "pre_exe_date": f"{day}T{at}", "fetched_at": fetched, "last_seen_at": seen or fetched}
+
+
+_MIDNIGHT = datetime(2026, 8, 5, tzinfo=TPE)
+
+
+@pytest.mark.parametrize(("rows", "expected"), [
+    ([_revision("18:35:00", _MIDNIGHT - timedelta(days=3))], "18:35"),
+    # 賽日當天延後：凍結在原定時刻。
+    ([_revision("19:05:00", _MIDNIGHT + timedelta(hours=18)), _revision("18:35:00", _MIDNIGHT - timedelta(days=3))], "18:35"),
+    # 賽日當天提前：用新的。
+    ([_revision("17:05:00", _MIDNIGHT + timedelta(hours=9)), _revision("18:35:00", _MIDNIGHT - timedelta(days=3))], "17:05"),
+    # 賽日之前就改好的舊時刻不算。
+    ([_revision("18:35:00", _MIDNIGHT - timedelta(seconds=1)), _revision("17:05:00", _MIDNIGHT - timedelta(days=3))], "18:35"),
+    ([_revision("18:35:00", _MIDNIGHT), _revision("17:05:00", _MIDNIGHT - timedelta(days=3))], "17:05"),
+    # 別的比賽日、時刻不明的列都不算；一個都沒有就是 None。
+    ([_revision("18:35:00", _MIDNIGHT), _revision("17:05:00", _MIDNIGHT + timedelta(hours=1), day=date(2026, 8, 4)),
+      _revision("00:00:00", _MIDNIGHT + timedelta(hours=1))], "18:35"),
+    ([_revision("00:00:00", _MIDNIGHT)], None),
+    ([], None),
+])
+def test_freeze_instant_is_the_earliest_start_still_in_force_on_game_day(rows, expected):
+    got = rules.freeze_instant(rows, date(2026, 8, 5))
+    assert (got and f"{got:%H:%M}") == expected

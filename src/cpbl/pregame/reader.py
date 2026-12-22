@@ -1,8 +1,9 @@
 """賽前看點發布端的唯讀查詢（#396；只 SELECT，呼叫端已開好 REPEATABLE READ READ ONLY 交易）。
 
 截止條件：本模組所有比賽資料都以 ``game_date < target_date`` 為界（同日雙重賽的第二場也不含第一場），
-⛔ 不依賴「現在庫裡剛好還沒有」。唯一沒有日期欄的來源是生涯對戰與球季總表——正式發布讀的是當下現況，
-本來就是賽前資料；歷史演練必須先把這幾張表截到該日（``scripts/pregame_rehearsal.py``）。
+⛔ 不依賴「現在庫裡剛好還沒有」。唯一沒有日期欄的來源是生涯對戰、球季總表與勝率——正式發布讀的是當下現況，
+而同隊同日較早一場開打時第二場就凍結，所以讀到的一定是第一場之前的資料；歷史演練必須先把這幾張表截到該日
+（``scripts/pregame_rehearsal.py``）。
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from cpbl.api.helpers import OFFICIAL_SCHEDULE_ORDER_BY, _dicts, official_status
 from cpbl.api.matchups import load_insight_universe
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.coverage import taipei_date
-from cpbl.models.as_of import team_records_as_of
+from cpbl.models.as_of import accumulate_records
 from cpbl.models.matchup_insights import evaluate_pairs
 from cpbl.playoffs import watch_reader as wr
 from cpbl.playoffs.watch_rules import Appearance, bullpen_load
@@ -28,7 +29,12 @@ LOAD_KINDS = ("A", "D")
 #: 生涯對戰母體（與 ``/matchups`` 的 career 範圍相同）。
 _CAREER = 9999
 
-_DONE = completed_games_sql_with_evidence("g", "%(as_of)s")
+#: 官方目前標「保留」（中止、還沒續完）。
+_SUSPENDED = f"""COALESCE((SELECT r.raw_game_result FROM cpbl.game_schedule_status_revisions r
+             WHERE r.year = g.year AND r.kind_code = g.kind_code AND r.game_sno = g.game_sno
+             ORDER BY {OFFICIAL_SCHEDULE_ORDER_BY} LIMIT 1), '') = '2'"""
+#: 共用完成判定會把保留賽的部分比分當成結果（續賽日公布前比賽日仍是原日期），這裡另外排除。
+_DONE = f"""({completed_games_sql_with_evidence("g", "%(as_of)s")} AND NOT {_SUSPENDED})"""
 #: 選場用同一套完成判定，日期界線刻意放到選場上限：保留賽帶著部分比分改排到明天，也算已開打。
 _PLAYED = completed_games_sql_with_evidence("g", "%(hi)s")
 
@@ -58,8 +64,16 @@ _SCHEDULE_SQL = f"""
      ORDER BY {OFFICIAL_SCHEDULE_ORDER_BY}
 """
 
+# 同隊同日的其他場；續賽日已公布的保留賽在原日期也打過，一樣算。
+_SAME_DAY_SQL = """
+    SELECT g.game_sno FROM cpbl.games g
+     WHERE g.year = %(year)s AND g.kind_code = 'A' AND g.game_sno <> %(sno)s
+       AND (g.game_date = %(target)s OR (g.delay_kind = '保留' AND g.orig_date = %(target)s))
+       AND (g.away_team_code = ANY(%(teams)s) OR g.home_team_code = ANY(%(teams)s))
+"""
+
 _PRIOR_SQL = f"""
-    SELECT g.game_sno, g.game_date, g.away_team_code, g.home_team_code,
+    SELECT g.game_sno, g.game_date, g.away_team_code, g.home_team_code, g.away_score, g.home_score,
            COALESCE({_DONE}, FALSE) AS completed, s.raw_game_result,
            (SELECT count(DISTINCT p.visiting_home_type) FROM cpbl.pitching_gamelog p
              WHERE p.year = g.year AND p.kind_code = g.kind_code AND p.game_sno = g.game_sno) = 2
@@ -146,16 +160,36 @@ def _index(rows: Iterable[tuple]) -> dict:
 # —— 選場 ————————————————————————————————————————————————————
 
 
+def _official_rows(cur, year: int, kind: str, sno: int) -> list[dict]:
+    cur.execute(_SCHEDULE_SQL, {"year": year, "kind": kind, "sno": sno})
+    return _dicts(cur)
+
+
+def _earlier_game_freezes(cur, game: dict) -> list[datetime | None]:
+    """同隊同日其他場的凍結時刻（時刻不明＝None）；官方標延賽的那天沒打，不計。"""
+    cur.execute(_SAME_DAY_SQL, _params(game, sno=game["game_sno"]))
+    out = []
+    for (sno,) in cur.fetchall():
+        rows = _official_rows(cur, game["year"], game["kind_code"], sno)
+        if official_status(rows)[0] != "postponed":
+            out.append(rules.freeze_instant(rows, game["game_date"]))
+    return out
+
+
 def read_targets(cur, now: datetime) -> tuple[list[dict], list[dict]]:
-    """→ (可發布的候選場, 略過的場與原因)。只做輕量查詢；時間窗與開賽與否由 ``rules.publish_gate`` 判。"""
+    """→ (可發布的候選場, 略過的場與原因)。只做輕量查詢；時間窗與開賽與否由 ``rules.publish_gate`` 判。
+
+    ``start``＝官方目前的開賽時刻（只保存）；``freeze``＝凍結時刻，發布與寫入都以它為界：這一場當天有效過的
+    最早開賽時刻，與同隊同日其他場的凍結時刻，取最早的一個。
+    """
     today = taipei_date(now)
     cur.execute(_TARGET_SQL, {"lo": today, "hi": today + timedelta(days=2)})
     targets, skipped = [], []
     for g in _dicts(cur):
-        key = {"year": g["year"], "kind": g["kind_code"], "sno": g["game_sno"]}
-        cur.execute(_SCHEDULE_SQL, key)
-        status, row = official_status(_dicts(cur))
+        rows = _official_rows(cur, g["year"], g["kind_code"], g["game_sno"])
+        status, row = official_status(rows)
         start = rules.start_instant((row or {}).get("pre_exe_date"))
+        freezes: list[datetime | None] = []
         reason = None
         if g["played"]:
             reason = "already_played"
@@ -170,10 +204,14 @@ def read_targets(cur, now: datetime) -> tuple[list[dict], list[dict]]:
             reason = "schedule_mismatch"
         elif start is None or start.date() != g["game_date"]:
             reason = "start_time_unknown"
+        else:
+            freezes = [rules.freeze_instant(rows, g["game_date"]), *_earlier_game_freezes(cur, g)]
+            if None in freezes:
+                reason = "earlier_game_time_unknown"
         if reason or row is None:
             skipped.append({"game_sno": g["game_sno"], "game_date": g["game_date"].isoformat(), "reason": reason})
             continue
-        targets.append({**g, "start": start, "schedule_hash": row["payload_hash"],
+        targets.append({**g, "start": start, "freeze": min(f for f in freezes if f), "schedule_hash": row["payload_hash"],
                         "schedule_seen_at": row["last_seen_at"]})
     return targets, skipped
 
@@ -209,7 +247,8 @@ def read_fingerprint(cur, year: int) -> str:
 
 
 def latest_version(cur, target: dict) -> dict | None:
-    cur.execute("""SELECT version, target_game_date, content_hash, payload->>'input_fingerprint' AS input_fingerprint
+    cur.execute("""SELECT version, target_game_date, content_hash, payload->>'input_fingerprint' AS input_fingerprint,
+                          payload->'win_probability' AS win_probability
                      FROM cpbl.pregame_snapshots
                     WHERE year = %s AND kind_code = %s AND game_sno = %s ORDER BY version DESC LIMIT 1""",
                 (target["year"], KIND, target["game_sno"]))
@@ -304,8 +343,7 @@ def _rained_out(cur, game: dict) -> bool:
     """
     if game["completed"] or game["box_away"] or game["box_home"]:
         return False
-    cur.execute(_SCHEDULE_SQL, {"year": game["year"], "kind": game["kind_code"], "sno": game["game_sno"]})
-    return official_status(_dicts(cur))[0] == "postponed"
+    return official_status(_official_rows(cur, game["year"], game["kind_code"], game["game_sno"]))[0] == "postponed"
 
 
 def _before(a: Appearance, day: date) -> bool:
@@ -377,8 +415,9 @@ def read_content(cur, target: dict, prior: Sequence[dict], starters: Sequence[di
     hitters = read_hitters(cur, target, prior)
     snapshot_names = {p: rows[-1]["hitter_name"] for members in hitters.values() for p, rows in members.items()}
     names = snapshot_names | read_names(cur, target["year"], snapshot_names)
-    # 場號給 0：同日雙重賽的第一場也不計，和其他欄位同一個截止點。
-    records = team_records_as_of(cur, target["year"], KIND, target["game_date"], 0, teams, include_game=False)
+    # 與其他欄位同一批已完賽比賽：同日雙重賽的第一場、還沒續完的保留賽都不計。
+    records = accumulate_records([(g["home_team_code"], g["away_team_code"], g["home_score"], g["away_score"])
+                                  for g in prior if g["completed"]], teams)
     bullpens = read_bullpens(cur, target)
     out_teams = []
     for side, code in zip(("away", "home"), teams, strict=True):

@@ -12,7 +12,8 @@
 不顯示這種列（只有本工具的 ``serve`` 行程會顯示）。⛔ 不得把演練列匯出到任何同步路徑。
 
 截斷做的事：比賽日在界線當天或之後的比賽還原成未開打；延賽場還原成當時官方賽程上的日期；官方賽程修訂只留
-當時已抓到的列；生涯對戰扣掉界線之後的打席；球季總表改用截至前一天的逐場累計。無法還原：事後更正過的
+當時已抓到的列；先發欄設成當時官方賽程上的值；生涯對戰扣掉界線之後的打席；球季總表改用截至前一天的逐場
+累計；勝率特徵由截斷後的資料整份重建。無法還原：事後更正過的
 內容、當時的登錄名單、保留賽中止時的部分成績（整場當作沒有成績）。
 """
 
@@ -31,6 +32,7 @@ from psycopg import conninfo, sql
 from cpbl import db
 from cpbl.api.helpers import OFFICIAL_SCHEDULE_ORDER_BY
 from cpbl.config import settings
+from cpbl.features import outcome as outcome_features
 from cpbl.pregame import publisher
 
 TPE = ZoneInfo("Asia/Taipei")
@@ -161,17 +163,22 @@ def truncate(before: date, at: datetime) -> dict:
                    orig_date = CASE WHEN g.orig_date < %(before)s THEN g.orig_date END
              WHERE g.year = %(year)s AND g.orig_date IS NOT NULL AND g.game_date >= %(before)s""",
                                           {"year": YEAR, "before": before}).rowcount
-        # 勝率特徵本來就只用賽前資料；把界線後的場次標回未完賽，勝率端點才會當成未來場次。
-        c.execute("""
-            UPDATE cpbl.game_features f SET completed = false, home_win = NULL, game_date = g.game_date
-              FROM cpbl.games g
-             WHERE g.year = f.year AND g.kind_code = f.kind_code AND g.game_sno = f.game_sno
+        # 勝率特徵讀 games 的先發欄：設成當時官方已公布的值，沒公布就留空。
+        c.execute(f"""
+            UPDATE cpbl.games g SET away_starter_id = s.away, home_starter_id = s.home
+              FROM (SELECT DISTINCT ON (year, kind_code, game_sno) year, kind_code, game_sno,
+                           NULLIF(btrim(raw_payload->>'VisitingPitcherAcnt'), '') AS away,
+                           NULLIF(btrim(raw_payload->>'HomePitcherAcnt'), '') AS home
+                      FROM cpbl.game_schedule_status_revisions
+                     ORDER BY year, kind_code, game_sno, {OFFICIAL_SCHEDULE_ORDER_BY}) s
+             WHERE s.year = g.year AND s.kind_code = g.kind_code AND s.game_sno = g.game_sno
                AND g.game_date >= %s""", (before,))
         for statement in _REBUILD_SEASON.split(";"):
             if statement.strip():
                 c.execute(statement, {"year": YEAR})
         out["latest_result"] = str(c.execute(
             "SELECT max(game_date) FROM cpbl.games WHERE home_score + away_score > 0").fetchone()[0])
+    out["features_rebuilt"] = outcome_features.materialize()  # 自開連線，要等上面的交易提交
     return out
 
 

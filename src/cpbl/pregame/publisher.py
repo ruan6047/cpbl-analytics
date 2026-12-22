@@ -3,7 +3,8 @@
 - 正式入口沒有任何時鐘參數：現在時刻取自系統，發布時刻與「早於開賽」由資料庫時鐘決定（寫入語句條件＋表檢查）。
 - :class:`Rehearsal` 是演練專用的注入點，只有 ``scripts/pregame_rehearsal.py`` 與測試使用；帶它寫入的列
   一定標 ``rehearsal: true``，而且只接受本機、庫名含 ``rehearsal`` 的連線。API 不顯示這種列。
-- 先做輕量檢查（官方賽程、先發、輸入指紋），內容沒變就不載入對決母體。
+- 先做輕量檢查（官方賽程、先發、勝率、輸入指紋），內容沒變就不載入對決母體。
+- 寫入交易內重查選場、先發與 live 開打訊號，和算內容時不同就不寫；同一次執行內只重算一次。
 - ⛔ 不呼叫 ``migrate()``、不爬官網、不補發已開打的比賽。
 
 payload（``pregame-watch/v1``）：``game``、``data_through``、``teams``（戰績、近況、牛棚、引用的候選打者）、
@@ -44,13 +45,18 @@ _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 #: 快照階段屬於這些才算還沒開打；其他階段（含未知）一律不發布。
 _PREGAME_PHASES = frozenset({"scheduled", "probable_announced", "lineup_announced"})
 
+#: 勝率端點用來核對「是不是這一場」的欄位；核對後不進 payload。
+_MATCH_KEYS = ("game_date", "home", "away")
+#: 選場內容中，寫入當下必須和算內容時相同的欄位。
+_TARGET_KEYS = ("game_date", "away_team_code", "home_team_code", "start", "freeze")
+
 _INSERT_SQL = """
     INSERT INTO cpbl.pregame_snapshots
            (year, kind_code, game_sno, version, target_game_date, scheduled_start_at, published_at,
             content_hash, payload)
     SELECT %(year)s, 'A', %(sno)s, %(version)s, %(target)s, %(start)s, t.at, %(digest)s, %(payload)s
       FROM (SELECT COALESCE(%(clock)s::timestamptz, clock_timestamp()) AS at) t
-     WHERE t.at < %(start)s
+     WHERE t.at < %(freeze)s
     ON CONFLICT (year, kind_code, game_sno, version) DO NOTHING
 """
 
@@ -74,7 +80,7 @@ def assert_rehearsal_database(dsn: str) -> None:
 
 
 def fetch_win_probabilities(url: str = PREGAME_API_URL) -> dict[tuple[int, int], dict]:
-    """現役賽前勝率 → ``{(球季, 場號): 當時輸出}``；讀不到回空（看點照發，勝率記為缺）。"""
+    """現役賽前勝率 → ``{(球季, 場號): 比賽日、主客隊名＋當時輸出}``；讀不到回空（看點照發，勝率記為缺）。"""
     try:
         with urllib.request.urlopen(url, timeout=_API_TIMEOUT) as r:  # noqa: S310 — 固定的容器內網址
             body = json.load(r)
@@ -86,9 +92,18 @@ def fetch_win_probabilities(url: str = PREGAME_API_URL) -> dict[tuple[int, int],
     common = {"model_version": body.get("version"), "trained_through": body.get("trained_through"),
               "degradation": (body.get("serving") or {}).get("degradation")}
     return {(i["season"], i["game_sno"]): {
-        **common, "home_win_probability": i["home_win_probability"],
+        **{k: i.get(k) for k in _MATCH_KEYS}, **common, "home_win_probability": i["home_win_probability"],
         "model_interval_90": i.get("model_interval_90"), "signals": i.get("signals"),
     } for i in body.get("items") or []}
+
+
+def _probability_of(found: Mapping[tuple[int, int], dict], target: dict) -> dict | None:
+    """這一場的勝率。勝率特徵一天算一次，改期後可能還停在舊日期：比賽日與主客隊都相符才採用。"""
+    output = found.get((target["year"], target["game_sno"]))
+    if output is None or tuple(output.get(k) for k in _MATCH_KEYS) != (
+            target["game_date"].isoformat(), target["home_team_name"], target["away_team_name"]):
+        return None
+    return {k: v for k, v in output.items() if k not in _MATCH_KEYS}
 
 
 def _digest(value: Any) -> str:
@@ -100,49 +115,72 @@ def _live_started(target: dict) -> bool:
     return snapshot is not None and snapshot.get("phase") not in _PREGAME_PHASES
 
 
-def _insert(target: dict, *, version: int, digest: str, payload: dict, clock: datetime | None) -> bool:
-    with db.conn() as c:
-        cur = c.execute(_INSERT_SQL, {
-            "year": target["year"], "sno": target["game_sno"], "version": version, "target": target["game_date"],
-            "start": target["start"], "digest": digest, "payload": Jsonb(payload), "clock": clock})
-        return cur.rowcount == 1
+def _insert(cur: Any, target: dict, *, version: int, digest: str, payload: dict, clock: datetime | None) -> bool:
+    cur.execute(_INSERT_SQL, {
+        "year": target["year"], "sno": target["game_sno"], "version": version, "target": target["game_date"],
+        "start": target["start"], "freeze": target["freeze"], "digest": digest, "payload": Jsonb(payload),
+        "clock": clock})
+    return cur.rowcount == 1
+
+
+def _unchanged_since(cur: Any, target: dict, starters: list[dict], *, now: datetime,
+                     live_started: Callable[[dict], bool]) -> bool:
+    """寫入交易內重查：這一場仍可發布，而且選場內容、兩隊先發都和算內容時相同，也沒有 live 開打訊號。"""
+    fresh = next((t for t in reader.read_targets(cur, now)[0]
+                  if (t["year"], t["game_sno"]) == (target["year"], target["game_sno"])), None)
+    return (fresh is not None and all(fresh[k] == target[k] for k in _TARGET_KEYS)
+            and reader.read_starters(cur, fresh) == starters and not live_started(fresh))
 
 
 def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fingerprint: Callable[[Any, int], str],
                  probabilities: Callable[[], dict], live_started: Callable[[dict], bool]) -> dict:
     out = {"game_sno": target["game_sno"], "game_date": target["game_date"].isoformat()}
-    if rules.publish_gate(now=now, start=target["start"], has_gaps=False) != "publish":
-        return {**out, "action": rules.publish_gate(now=now, start=target["start"], has_gaps=False)}
+    gate = rules.publish_gate(now=now, start=target["freeze"], has_gaps=False)
+    if gate != "publish":
+        return {**out, "action": gate}
     if live_started(target):
         return {**out, "action": "started"}
+    probability = _probability_of(probabilities(), target)
     with db.conn() as c, c.transaction():
         cur = c.cursor()
         cur.execute(READ_ONLY_TXN)
-        prior = reader.read_prior_games(cur, target)
-        gaps = rules.prior_gaps(prior, reader.teams_of(target))
-        gate = rules.publish_gate(now=now, start=target["start"], has_gaps=bool(gaps))
-        if gate != "publish":
-            return {**out, "action": gate, "gaps": len(gaps)}
         starters = reader.read_starters(cur, target)
         latest = reader.latest_version(cur, target)
-        # 指紋＝規則＋先發＋缺口＋全部輸入表內容；和最新一版相同就不必重算。
-        mark = _digest([rules.rules_manifest(), starters, gaps, fingerprint(cur, target["year"])])
-        if latest and latest["input_fingerprint"] == mark and latest["target_game_date"] == target["game_date"]:
-            return {**out, "action": "unchanged", "version": latest["version"]}
+        saved = latest if latest and latest["target_game_date"] == target["game_date"] else None
+        prior = reader.read_prior_games(cur, target)
+        gaps = rules.prior_gaps(prior, reader.teams_of(target))
+        may_wait = saved is None and not any(s["player_id"] for s in starters)
+        gate = rules.publish_gate(now=now, start=target["freeze"], has_gaps=may_wait and bool(gaps))
+        if gate != "publish":
+            return {**out, "action": gate, "gaps": len(gaps)}
+        # 這一輪讀不到勝率而最新一版有：比對時沿用那一版的，免得一時讀不到就多出兩版。
+        compared = probability or (saved["win_probability"] if saved else None)
+        inputs = [rules.rules_manifest(), starters, gaps, fingerprint(cur, target["year"])]
+
+        def mark(p: dict | None) -> str:
+            """指紋＝規則＋先發＋缺口＋全部輸入表內容＋顯示用勝率；和最新一版相同就不必重算。"""
+            return _digest([*inputs, rules.shown_probability(p)])
+
+        if saved and saved["input_fingerprint"] == mark(compared):
+            return {**out, "action": "unchanged", "version": saved["version"]}
         content = reader.read_content(cur, target, prior, starters)
         sources = reader.read_sources(cur, target)
-    payload = {"schema": rules.SCHEMA, "rules": rules.rules_manifest(), **content}
+    payload = {"schema": rules.SCHEMA, "rules": rules.rules_manifest(), **content, "win_probability": probability}
     if rehearsal is not None:
         payload["rehearsal"] = True
-    digest = rules.content_hash(payload)
-    if not rules.needs_new_version(latest, target_game_date=target["game_date"], digest=digest):
+    if not rules.needs_new_version(latest, target_game_date=target["game_date"],
+                                   digest=rules.content_hash(payload | {"win_probability": compared})):
         return {**out, "action": "unchanged", "version": latest["version"] if latest else None}
-    payload |= {"sources": sources, "input_fingerprint": mark,
-                "win_probability": probabilities().get((target["year"], target["game_sno"]))}
+    digest = rules.content_hash(payload)
+    payload |= {"sources": sources, "input_fingerprint": mark(probability)}
     version = (latest["version"] if latest else 0) + 1
-    wrote = _insert(target, version=version, digest=digest, payload=payload,
-                    clock=rehearsal.now if rehearsal else None)
-    # 沒寫進去只有兩種可能：剛好跨過開賽時刻，或另一個同時執行的程式先寫了這一版。兩者都不重試。
+    with db.conn() as c:
+        cur = c.cursor()
+        if not _unchanged_since(cur, target, starters, now=now, live_started=live_started):
+            return {**out, "action": "changed_before_write"}
+        wrote = _insert(cur, target, version=version, digest=digest, payload=payload,
+                        clock=rehearsal.now if rehearsal else None)
+    # 沒寫進去只有兩種可能：剛好跨過凍結時刻，或另一個同時執行的程式先寫了這一版。兩者都不重試。
     return {**out, "action": "published" if wrote else "not_written", "version": version,
             "matchups": sum(len(m["items"]) for m in content["matchups"]), "gaps": len(gaps)}
 
@@ -180,11 +218,27 @@ def run_publish(*, env: Mapping[str, str] | None = None, rehearsal: Rehearsal | 
             fetched.append((fetch_probabilities or fetch_win_probabilities)())
         return fetched[0]
 
+    def publish(target: dict) -> dict:
+        return _publish_one(target, now=now, rehearsal=rehearsal, fingerprint=fingerprint,
+                            probabilities=probabilities, live_started=live_started or _live_started)
+
+    def publish_with_one_retry(target: dict) -> dict:
+        out = publish(target)
+        if out["action"] != "changed_before_write":
+            return out
+        log.info("場號 %s 寫入前資料已變動，重算一次", target["game_sno"])
+        marks.clear()
+        with db.conn() as c, c.transaction():
+            cur = c.cursor()
+            cur.execute(READ_ONLY_TXN)
+            fresh = [t for t in reader.read_targets(cur, now)[0]
+                     if (t["year"], t["game_sno"]) == (target["year"], target["game_sno"])]
+        return {**(publish(fresh[0]) if fresh else out), "changed_before_write": True}
+
     games, failed = [], False
     for target in targets:
         try:
-            games.append(_publish_one(target, now=now, rehearsal=rehearsal, fingerprint=fingerprint,
-                                      probabilities=probabilities, live_started=live_started or _live_started))
+            games.append(publish_with_one_retry(target))
         except Exception as exc:  # noqa: BLE001 — 單場失敗記錄後繼續；整體退出碼為 1
             log.exception("賽前看點場號 %s 失敗", target["game_sno"])
             failed = True

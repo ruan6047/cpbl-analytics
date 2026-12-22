@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
-from typing import Any
 from fractions import Fraction
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from cpbl.models.matchup_insights import CREDIBILITY_GATE, WOBA_VERSION, InsightCandidate
@@ -43,8 +44,10 @@ PREGAME_COVERAGE_GATE = 0.60
 MATCHUP_MIN_OPPORTUNITIES = 10
 
 PUBLISH_WINDOW = timedelta(hours=36)
-#: 前面的比賽資料不齊時，最晚等到開賽前這麼久就照發並標缺口。
-LATEST_FIRST_PUBLISH = timedelta(minutes=120)
+#: 前面的比賽資料不齊時，首版最晚等到賽日這個時刻，或凍結時刻前 150 分鐘（取較早者）就照發並標缺口。
+#: 150＝要保住的 120 分鐘＋timer 間隔 30 分鐘。
+FIRST_PUBLISH_BY = time(12)
+LATEST_FIRST_PUBLISH = timedelta(minutes=150)
 
 
 def rules_manifest() -> dict:
@@ -160,7 +163,7 @@ def prior_gaps(games: Iterable[Mapping[str, Any]], teams: Iterable[str]) -> list
     return out
 
 
-#: 看點以外的紀錄欄：單獨變動（每日更新改了時間戳、勝率模型重算）不構成新的看點。
+#: 看點以外的紀錄欄：單獨變動（每日更新改了時間戳）不構成新的看點。勝率只比看得到的部分。
 _NOT_CONTENT = ("sources", "input_fingerprint", "win_probability")
 #: 對決的內部統計量不顯示；母體每天微幅變動就會改到小數，不該因此多出畫面相同的一版。強弱與方向由
 #: ``tier``／``favors`` 表達，仍在雜湊內。
@@ -175,9 +178,18 @@ def _shown(value: Any) -> Any:
     return value
 
 
+def shown_probability(output: Mapping[str, Any] | None) -> dict | None:
+    """勝率卡上會看到的部分：整數百分比（與前端同樣半進位）、模型版本、降級狀態。其他小數變動看不到。"""
+    if not output:
+        return None
+    return {"percent": math.floor(output["home_win_probability"] * 100 + 0.5),
+            "model_version": output.get("model_version"), "degradation": output.get("degradation")}
+
+
 def content_hash(payload: Mapping[str, Any]) -> str:
-    """看點內容的雜湊：不含資料時間戳、輸入指紋與當時勝率，它們單獨變動不構成新版。"""
+    """看點內容的雜湊：含顯示用勝率；不含資料時間戳與輸入指紋，它們單獨變動不構成新版。"""
     content = _shown({k: v for k, v in payload.items() if k not in _NOT_CONTENT})
+    content["win_probability"] = shown_probability(payload.get("win_probability"))
     return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
@@ -200,11 +212,35 @@ def start_instant(value: Any) -> datetime | None:
     return at.replace(tzinfo=_TAIPEI) if at.tzinfo is None else at.astimezone(_TAIPEI)
 
 
+def freeze_instant(rows: Iterable[Mapping[str, Any]], game_date: date) -> datetime | None:
+    """這場自己的凍結時刻：``game_date`` 當天仍有效過的官方開賽時刻中最早的一個；沒有 ⇒ None。
+
+    ``rows``＝官方賽程列，依官方選列規則排序（第一列＝官方目前）。當天延後開打，仍凍結在原定時刻。
+    舊列在「取代它的那一列」於賽日 00:00 之前就抓到時才不算；沒有更晚抓到的列、或賽日當天還看得到它，
+    都當成仍有效（分不出來就取較早的時刻）。
+    """
+    rows = list(rows)
+    midnight = datetime.combine(game_date, time(0), _TAIPEI)
+    starts = []
+    for i, row in enumerate(rows):
+        start = start_instant(row["pre_exe_date"])
+        if row["raw_game_date"] != game_date or start is None or start.date() != game_date:
+            continue
+        replaced = min((r["fetched_at"] for r in rows if r["fetched_at"] > row["fetched_at"]), default=None)
+        if i == 0 or replaced is None or replaced >= midnight or row["last_seen_at"] >= midnight:
+            starts.append(start)
+    return min(starts, default=None)
+
+
 def publish_gate(*, now: datetime, start: datetime, has_gaps: bool) -> str:
-    """``publish``／``waiting``（資料未齊且離開賽還早）／``too_early``／``started``。"""
-    left = start - now
-    if left <= timedelta(0):
+    """``publish``／``waiting``（首版資料未齊、還可以等）／``too_early``／``started``。
+
+    ``start``＝凍結時刻。``has_gaps`` 只在「還沒有這個比賽日的版本、兩隊先發也都沒公布」時才給 True：
+    缺口只能延後這種首版，⛔ 不擋先發公布或之後的更新。
+    """
+    if now >= start:
         return "started"
-    if left > PUBLISH_WINDOW:
+    if start - now > PUBLISH_WINDOW:
         return "too_early"
-    return "waiting" if has_gaps and left > LATEST_FIRST_PUBLISH else "publish"
+    by = min(datetime.combine(start.astimezone(_TAIPEI).date(), FIRST_PUBLISH_BY, _TAIPEI), start - LATEST_FIRST_PUBLISH)
+    return "waiting" if has_gaps and now < by else "publish"

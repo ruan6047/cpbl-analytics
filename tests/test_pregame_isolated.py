@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from datetime import date, datetime, timedelta
@@ -27,7 +28,8 @@ from cpbl.pregame import publisher, rules
 from cpbl.pregame.publisher import Rehearsal, run_publish
 
 TPE = ZoneInfo("Asia/Taipei")
-MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "081_pregame_snapshots.sql"
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "migrations" / "081_pregame_snapshots.sql"
 AWAY, HOME, OTHER = "AAA011", "ACN011", "ADD011"
 DAY = date(2026, 8, 10)
 START = datetime(2026, 8, 10, 18, 35, tzinfo=TPE)
@@ -79,7 +81,7 @@ def pg(migrated, monkeypatch):
                          cpbl.game_schedule_status_revisions, cpbl.batter_pitcher_matchups, cpbl.batting_seasons,
                          cpbl.pitching_seasons, cpbl.batting_current, cpbl.pitching_current, cpbl.game_livelog,
                          cpbl.game_plate_appearances, cpbl.game_recap_builds, cpbl.players, cpbl.game_completion_evidence,
-                         cpbl.pregame_snapshots CASCADE""")
+                         cpbl.pregame_snapshots, cpbl.game_features CASCADE""")
             c.execute("SET session_replication_role = origin")
             _seed(c)
         yield p
@@ -147,11 +149,16 @@ def _seed(c):
                       "VALUES (%s,2025,%s,700,180,0,0,0,0)", (p, team[:3]))
 
 
-def _run(now=NOON, probabilities=None):
+def _probability(p=0.51, *, season=2026, sno=SNO, day=DAY, home="主隊", away="客隊", **output):
+    """現役勝率端點一場的輸出（``fetch_win_probabilities`` 的形狀）。"""
+    return {(season, sno): {"game_date": day.isoformat(), "home": home, "away": away, "home_win_probability": p, **output}}
+
+
+def _run(now=NOON, probabilities=None, live_started=lambda _t: False):
     from cpbl.api import matchups
 
     matchups._universe_cache.clear()  # 正式每次是新行程；測試同行程要自己清
-    code, out = run_publish(rehearsal=Rehearsal(now), env={}, live_started=lambda _t: False,
+    code, out = run_publish(rehearsal=Rehearsal(now), env={}, live_started=live_started,
                             fetch_probabilities=lambda: probabilities or {})
     assert code == 0, out
     return next((g for g in out["games"] if g["game_sno"] == SNO), None) or next(
@@ -228,16 +235,25 @@ def test_table_rejects_other_kinds_and_rows_at_or_after_start(pg, kind, publishe
 
 def test_database_clock_blocks_a_started_game_without_a_rehearsal_clock(pg):
     """正式寫入不帶時鐘：2026-08 的場次以資料庫現在時刻看早已開打，一列都寫不進去。"""
-    target = {"year": 2026, "game_sno": SNO, "game_date": DAY, "start": START}
-    assert publisher._insert(target, version=1, digest="a" * 64, payload={}, clock=None) is False
+    target = {"year": 2026, "game_sno": SNO, "game_date": DAY, "start": START, "freeze": START}
+    with db.conn() as c:
+        assert publisher._insert(c.cursor(), target, version=1, digest="a" * 64, payload={}, clock=None) is False
     assert _versions() == []
+
+
+def test_write_condition_uses_the_freeze_instant_not_the_official_start(pg):
+    """當天延後 30 分鐘：官方開賽時刻還沒到，但已過原定時刻，一列都寫不進去。"""
+    target = {"year": 2026, "game_sno": SNO, "game_date": DAY, "start": START + timedelta(minutes=30), "freeze": START}
+    with db.conn() as c:
+        for clock, wrote in ((START, False), (START - timedelta(seconds=1), True)):
+            assert publisher._insert(c.cursor(), target, version=1, digest="a" * 64, payload={}, clock=clock) is wrote
 
 
 # —— 內容與截止條件 ————————————————————————————————————————————
 
 
 def test_first_version_content_before_starters(pg):
-    out = _run(probabilities={(2026, SNO): {"home_win_probability": 0.51}})
+    out = _run(probabilities=_probability(0.51))
     assert (out["action"], out["version"]) == ("published", 1)
     p = _versions()[0][3]
     away, home = p["teams"]
@@ -258,6 +274,7 @@ def test_results_on_or_after_game_day_do_not_change_the_content(pg):
     _run()
     before = _versions()[0]
     with db.conn() as c:
+        _schedule(c, 8001, DAY, at="20:05:00")  # 同日較晚一場，不影響本場的凍結時刻
         for sno, d in ((8001, DAY), (8002, DAY + timedelta(days=1)), (8003, DAY + timedelta(days=30))):
             _game(c, sno, d, score=(20, 0))
             _box(c, sno, hits=4, relief_pitches=70)
@@ -373,16 +390,216 @@ def test_timestamps_alone_do_not_make_a_new_version(pg):
     assert len(_versions()) == 1
 
 
-def test_missing_box_waits_until_two_hours_before_start(pg, visible):
+def _lose_last_box():
+    """前一場（8/8）的主隊投手 box 沒進庫：兩隊都有缺口。"""
     _exec("DELETE FROM cpbl.pitching_gamelog WHERE game_sno = 8 AND visiting_home_type = '2'")
-    assert _run(START - timedelta(minutes=121))["action"] == "waiting"
+
+
+def test_gap_waits_only_until_noon_on_game_day(pg, visible):
+    _lose_last_box()
+    noon = START.replace(hour=12, minute=0)
+    assert _run(noon - timedelta(minutes=1))["action"] == "waiting"
     assert _versions() == []
-    assert _run(START - timedelta(minutes=120))["action"] == "published"
+    assert _run(noon)["action"] == "published"
     p = _versions()[0][3]
     assert [(g["team_code"], g["game_sno"], g["reason"]) for g in p["gaps"]] == [
         (AWAY, 8, "box_missing"), (HOME, 8, "box_missing")]
     assert p["data_through"] == "2026-08-07"
     assert {b["load"]["level"] for b in p["teams"][1]["bullpen"]} == {"unknown"}
+
+
+def test_announced_starter_is_not_held_back_by_a_gap(pg):
+    """先發一公布就發，缺口照標；只有一隊公布也一樣。"""
+    _lose_last_box()
+    _announce((PIT[AWAY][0], ""), minutes=-180)
+    assert _run(NOON - timedelta(minutes=150))["action"] == "published"
+    p = _versions()[0][3]
+    assert [m["pitcher"]["player_id"] for m in p["matchups"]] == [PIT[AWAY][0], None] and len(p["gaps"]) == 2
+
+
+def test_gap_does_not_hold_back_updates_after_the_first_version(pg):
+    assert _run(NOON - timedelta(minutes=150))["action"] == "published"
+    _lose_last_box()
+    assert _run(NOON - timedelta(minutes=120))["version"] == 2
+    assert len(_versions()[1][3]["gaps"]) == 2
+
+
+@pytest.mark.parametrize("box", [True, False])
+def test_suspended_game_with_partial_score_is_not_a_result(pg, box):
+    """合成資料：第 8 場中止、只有部分比分，續賽日公布前比賽日仍是原日期。⛔ 不算勝負，也不算缺口。"""
+    with db.conn() as c:
+        _schedule(c, 8, date(2026, 8, 8), result="2", seen=NOON)
+        c.execute("UPDATE cpbl.games SET away_score = 1, home_score = 0 WHERE game_sno = 8")
+        if not box:
+            for table in ("batting_gamelog", "pitching_gamelog"):
+                c.execute(f"DELETE FROM cpbl.{table} WHERE game_sno = 8")
+    assert _run(NOON - timedelta(minutes=150))["action"] == "published"
+    p = _versions()[0][3]
+    assert [t["record"] for t in p["teams"]] == [{"w": 4, "l": 3, "form": "4-3"}, {"w": 3, "l": 4, "form": "3-4"}]
+    assert p["gaps"] == [] and p["data_through"] == "2026-08-07"
+    assert p["teams"][1]["bullpen"][0]["holds"] == 7
+
+
+# —— 勝率：同一版只有一個數字，而且屬於這一場 ————————————————————————————
+
+
+@pytest.mark.parametrize("other", [{"day": DAY - timedelta(days=1)}, {"home": "別隊"}, {"away": "別隊"}])
+def test_probability_of_another_date_or_matchup_is_not_saved(pg, other):
+    """改到隔天的比賽，當晚的特徵還是舊日期：勝率只比場號會存到別場的數字。"""
+    assert _run(probabilities=_probability(0.8, **other))["action"] == "published"
+    assert _versions()[0][3]["win_probability"] is None
+
+
+def test_probability_recovery_makes_a_new_version(pg):
+    _run()
+    assert _versions()[0][3]["win_probability"] is None
+    out = _run(NOON + timedelta(minutes=30), _probability(0.54, model_version="m1"))
+    assert (out["action"], out["version"]) == ("published", 2)
+    assert _versions()[1][3]["win_probability"]["home_win_probability"] == 0.54
+
+
+def test_probability_outage_does_not_make_a_new_version(pg):
+    """一時讀不到勝率不出新版；其他內容真的變了才照發並記沒取得，恢復後補一版。"""
+    known = _probability(0.54, model_version="m1")
+    _run(probabilities=known)
+    assert _run(NOON + timedelta(minutes=30))["action"] == "unchanged"
+    assert _run(NOON + timedelta(minutes=60), known)["action"] == "unchanged"
+    _announce((PIT[AWAY][0], ""), minutes=61)
+    assert _run(NOON + timedelta(minutes=90))["version"] == 2
+    assert _versions()[1][3]["win_probability"] is None
+    assert _run(NOON + timedelta(minutes=120))["action"] == "unchanged"
+    assert _run(NOON + timedelta(minutes=150), known)["version"] == 3
+    assert _versions()[2][3]["win_probability"]["home_win_probability"] == 0.54
+
+
+def test_only_the_shown_probability_makes_a_new_version(pg):
+    _run(probabilities=_probability(0.541, model_version="m1", signals={"x": 1}))
+    assert _run(probabilities=_probability(0.539, model_version="m1", signals={"x": 2}))["action"] == "unchanged"
+    assert _run(probabilities=_probability(0.551, model_version="m1"))["version"] == 2
+    assert _run(probabilities=_probability(0.551, model_version="m2"))["version"] == 3
+    assert _run(probabilities=_probability(0.551, model_version="m2", degradation="stale"))["version"] == 4
+
+
+# —— 凍結時刻與寫入前重查 ————————————————————————————————————————
+
+
+def test_same_day_delay_stays_frozen_at_the_original_start(pg):
+    """合成資料：賽日當天 18:35 改 19:05，18:35 之後就不再出版本；存下的開賽時刻仍是官方目前的。"""
+    with db.conn() as c:
+        _schedule(c, SNO, DAY, at="19:05:00", seen=START - timedelta(minutes=15))
+    assert _run(START + timedelta(minutes=5))["action"] == "started"
+    assert _versions() == []
+    assert _run(START - timedelta(minutes=1))["action"] == "published"
+    with db.conn() as c:
+        assert c.execute("SELECT scheduled_start_at FROM cpbl.pregame_snapshots").fetchone()[0] == START.replace(
+            hour=19, minute=5)
+
+
+def test_second_game_of_a_doubleheader_freezes_when_the_first_starts(pg):
+    """合成資料：同隊同日第一場 14:05、第二場 18:35。"""
+    first = START.replace(hour=14, minute=5)
+    with db.conn() as c:
+        _game(c, 99, DAY, away=OTHER)
+        _schedule(c, 99, DAY, away=OTHER, at="14:05:00")
+    assert _run(first)["action"] == "started"
+    assert _run(first + timedelta(hours=3))["action"] == "started"
+    assert _versions() == []
+    assert _run(first - timedelta(minutes=1))["action"] == "published"
+
+
+def test_second_game_is_held_when_the_first_has_no_start_time_but_not_when_postponed(pg):
+    with db.conn() as c:
+        _game(c, 99, DAY, away=OTHER)
+        _schedule(c, 99, DAY, away=OTHER, at="00:00:00")
+    assert _run()["reason"] == "earlier_game_time_unknown"
+    with db.conn() as c:
+        _schedule(c, 99, DAY, away=OTHER, at="14:05:00", result="1", seen=NOON + timedelta(minutes=1))
+    assert _run(START - timedelta(hours=1))["action"] == "published"
+
+
+def _while_computing(monkeypatch, change):
+    """算內容的當下，由另一條連線寫入一次變化。"""
+    real, left = publisher.reader.read_content, [change]
+
+    def content(*a, **k):
+        out = real(*a, **k)
+        if left:
+            left.pop()()
+        return out
+
+    monkeypatch.setattr(publisher.reader, "read_content", content)
+
+
+def _reschedule(**change):
+    with db.conn() as c:
+        _schedule(c, SNO, DAY, seen=NOON + timedelta(minutes=1), **change)
+
+
+@pytest.mark.parametrize("change", [
+    lambda: _reschedule(result="1"),
+    lambda: _reschedule(play_ball="Y"),
+    lambda: _exec("INSERT INTO cpbl.game_livelog (year, kind_code, game_sno, main_event_no) "
+                  "VALUES (2026,'A',%s,'1')", (SNO,)),
+    lambda: _reschedule(starters=(PIT[AWAY][1], PIT[HOME][0])),
+], ids=["postponed", "play_ball", "livelog", "starter_changed"])
+def test_state_change_after_reading_blocks_the_write(pg, monkeypatch, request, change):
+    _announce((PIT[AWAY][0], PIT[HOME][0]))
+    _while_computing(monkeypatch, change)
+    out = _run()
+    saved = [r[3]["matchups"][0]["pitcher"]["player_id"] for r in _versions()]
+    if "starter_changed" in request.node.name:  # 同一次執行內重算一次，寫出的是新先發
+        assert (saved, out["action"]) == ([PIT[AWAY][1]], "published")
+    else:
+        assert (saved, out["action"]) == ([], "changed_before_write")
+    assert out["changed_before_write"] is True
+
+
+def test_second_change_waits_for_the_next_run(pg, monkeypatch):
+    real, left = publisher.reader.read_content, [PIT[AWAY][1], PIT[AWAY][0]]
+
+    def content(*a, **k):
+        out = real(*a, **k)
+        if left:
+            _announce((left[-1], ""), minutes=5 - len(left))
+            left.pop()
+        return out
+
+    monkeypatch.setattr(publisher.reader, "read_content", content)
+    assert _run()["action"] == "changed_before_write"
+    assert _versions() == []
+    assert _run(NOON + timedelta(minutes=30))["action"] == "published"
+
+
+def test_live_signal_is_checked_again_before_writing(pg):
+    answers = iter([False, True, True])
+    out = _run(live_started=lambda _t: next(answers))
+    assert out["action"] == "started" and _versions() == []
+
+
+# —— 演練工具 ————————————————————————————————————————————————
+
+
+def test_rehearsal_truncate_rebuilds_probability_features(pg):
+    """截斷後的勝率特徵要由截斷後的資料重建；⛔ 留著最終資料算出的先發差距。"""
+    spec = importlib.util.spec_from_file_location("pregame_rehearsal", ROOT / "scripts" / "pregame_rehearsal.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    _announce((PIT[AWAY][0], ""), minutes=-1)
+    with db.conn() as c:
+        c.execute("UPDATE cpbl.games SET away_score = 3, home_starter_id = %s, away_starter_id = %s "
+                  "WHERE game_sno = %s", (PIT[HOME][1], PIT[AWAY][1], SNO))
+        c.execute("INSERT INTO cpbl.game_features (year, kind_code, game_season_code, game_sno, game_date, season, "
+                  "home_team_code, away_team_code, home_team_name, away_team_name, home_win, completed, "
+                  "starter_era_diff) VALUES (2026,'A','2',%s,%s,2026,%s,%s,'主隊','客隊',1,TRUE,-9.99)",
+                  (SNO, DAY, HOME, AWAY))
+    tool.truncate(DAY, NOON)
+    with db.conn() as c:
+        era, completed = c.execute("SELECT starter_era_diff, completed FROM cpbl.game_features WHERE game_sno = %s",
+                                   (SNO,)).fetchone()
+        starters = c.execute("SELECT away_starter_id, home_starter_id FROM cpbl.games WHERE game_sno = %s",
+                             (SNO,)).fetchone()
+    assert completed is False and era is not None and float(era) != -9.99
+    assert starters == (PIT[AWAY][0], None)
 
 
 def test_postponed_game_keeps_the_old_version_and_publishes_again_on_the_new_date(pg, visible):
@@ -574,8 +791,8 @@ def _run_2027(day):
     matchups._universe_cache.clear()
     now = datetime(day.year, day.month, day.day, 12, 5, tzinfo=TPE)
     code, out = run_publish(rehearsal=Rehearsal(now), env={}, live_started=lambda _t: False,
-                            fetch_probabilities=lambda: {(2026, 1): {"home_win_probability": 0.1},
-                                                         (2027, 1): {"home_win_probability": 0.6}})
+                            fetch_probabilities=lambda: _probability(0.1, sno=1, day=OPENER)
+                            | _probability(0.6, season=2027, sno=1, day=OPENER))
     assert code == 0, out
     return {g["game_sno"]: g for g in out["games"]}
 
@@ -601,12 +818,7 @@ def test_opening_day_does_not_borrow_last_season(pg):
     assert p["win_probability"]["home_win_probability"] == 0.6
 
 
-def test_early_2027_uses_only_2027_games(pg, monkeypatch):
-    from cpbl.completion import completed_games_sql_with_evidence
-    from cpbl.models import as_of
-
-    # 戰績用資料庫今天當完成界線；真實日期還沒到 2027 開季，這裡把界線移到比賽日。
-    monkeypatch.setattr(as_of, "_DONE", completed_games_sql_with_evidence("g", "DATE '2027-03-28'"))
+def test_early_2027_uses_only_2027_games(pg):
     with db.conn() as c:
         _game(c, 1, OPENER, score=(1, 4))
         _schedule(c, 1, OPENER, result="0")
