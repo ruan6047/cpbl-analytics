@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { PregameNotes } from "./pregame-notes.tsx";
-import type { MatchupItem, NotesVersion, PregameNotesResponse } from "@/lib/pregame-notes.ts";
+import { MainTabs } from "./hierarchical-tabs.tsx";
+import { PregameNotes, TeamNotes } from "./pregame-notes.tsx";
+import { matchupEmptyText, NOTES_COPY, type MatchupItem, type NotesVersion, type PregameNotesResponse } from "@/lib/pregame-notes.ts";
 
 // 真實歷史場次（2026 第 243 場）以隔離庫演練產生的回應。
 const real = JSON.parse(readFileSync(new URL("../lib/__fixtures__/pregame_notes_2026-A-243.json", import.meta.url), "utf8")) as PregameNotesResponse;
@@ -82,4 +84,105 @@ test("先發公布前就定稿的版本：開打後不寫「公布後顯示」�
   const html = render({ ...real, current: real.earlier[0], earlier: [] }, true);
   assert.ok(html.includes("發布時官方先發還沒公布"));
   assert.ok(!html.includes("官方先發公布後顯示") && !html.includes("已標出正式先發打者"));
+});
+
+// ── 兩隊頁籤（需求方裁定 issuecomment-7947272841）──
+type Side = "away" | "home";
+const noop = () => {};
+const teamHtml = (side: Side, version: NotesVersion = current, closed = false) => renderToStaticMarkup(
+  <TeamNotes version={version} lineup={real.lineup} results={null} closed={closed} side={side} onSide={noop} />);
+const namesOf = (side: Side, version: NotesVersion = current) => {
+  const team = version.payload.teams.find((t) => t.side === side)!;
+  const duel = version.payload.matchups.find((m) => m.pitcher_team_code === team.team_code)!;
+  return { form: team.form.items.map((i) => i.name), bullpen: team.bullpen.map((b) => b.name ?? b.player_id),
+    duel: duel.items.map((i) => i.name), pitcher: duel.pitcher.text };
+};
+
+test("一次只看一隊：近況、牛棚、對決三區同時換到所選球隊，對決歸先發投手那一隊", () => {
+  for (const [side, other] of [["away", "home"], ["home", "away"]] as const) {
+    const html = teamHtml(side);
+    const own = namesOf(side), off = namesOf(other);
+    assert.ok(own.bullpen.length > 0 && off.bullpen.length > 0, "樣本兩隊都要有牛棚");
+    for (const name of [...own.form, ...own.bullpen, ...own.duel, own.pitcher]) assert.ok(html.includes(`>${name}<`), `${side} 缺 ${name}`);
+    const mine = new Set([...own.form, ...own.bullpen, ...own.duel, own.pitcher]);
+    for (const name of [...off.form, ...off.bullpen, ...off.duel, off.pitcher]) {
+      if (!mine.has(name)) assert.ok(!html.includes(`>${name}<`), `${side} 混入 ${name}`);
+    }
+    order(html, ["觀戰重點", "role=\"tablist\"", "打者近況", "牛棚近期使用負荷", "投打對決"]);
+  }
+});
+
+test("預設客隊；戰績與勝率在頁籤外，兩隊同時顯示", () => {
+  const html = render({ ...real, earlier: [] }, false);
+  const tabs = [...html.matchAll(/role="tab" aria-selected="(true|false)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]);
+  assert.equal(tabs.length, 2);
+  assert.deepEqual(tabs.map((t) => t[0]), ["true", "false"]);
+  assert.match(tabs[0][1], /（客隊）$/);
+  assert.match(tabs[1][1], /（主隊）$/);
+  const record = html.slice(0, html.indexOf("role=\"tablist\""));
+  for (const t of current.payload.teams) assert.ok(record.includes(`${t.record!.w}-${t.record!.l}`));
+  assert.ok(html.indexOf("現役勝率卡") > html.indexOf("role=\"tabpanel\""));
+  assert.ok(html.includes("點隊名換另一隊"), "要讓讀者知道另一隊有內容");
+});
+
+test("頁籤語意：每個版本各有一個面板，選中的頁籤與面板互相對應、id 不重複", () => {
+  const html = render(real, true);
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(html.match(/role="tabpanel"/g)?.length, 1 + real.earlier.length);
+  for (const [, id, by] of html.matchAll(/role="tabpanel" id="([^"]+)" aria-labelledby="([^"]+)"/g)) {
+    assert.match(html, new RegExp(`role="tab" aria-selected="true" id="${by}" aria-controls="${id}" tabindex="0"`));
+  }
+});
+
+test("點選與左右方向鍵都會換隊，頭尾循環；其他按鍵不動作", () => {
+  const picked: Side[] = [];
+  // 沒有 DOM 測試環境：在真正的 render 內取出元件樹，直接呼叫實際掛上的事件處理。
+  const mount = (side: Side) => {
+    let list: ReactElement<{ onKeyDown: (e: unknown) => void; children: ReactElement<{ onClick: () => void }>[] }> | undefined;
+    function Tabs(props: Parameters<typeof MainTabs<Side>>[0]) { return (list = MainTabs(props) as typeof list)!; }
+    const swap = (node: ReactNode): ReactNode => {
+      if (Array.isArray(node)) return node.map(swap);
+      if (!isValidElement<{ children?: ReactNode }>(node)) return node;
+      if (node.type === MainTabs) return <Tabs key="tabs" {...(node.props as unknown as Parameters<typeof MainTabs<Side>>[0])} />;
+      const kids = swap(node.props.children);
+      return kids === undefined ? node : Array.isArray(kids) ? cloneElement(node, {}, ...kids) : cloneElement(node, {}, kids);
+    };
+    renderToStaticMarkup(<>{swap(TeamNotes({ version: current, lineup: real.lineup, results: null, closed: false, side, onSide: (s) => picked.push(s) }))}</>);
+    return list!.props;
+  };
+  let prevented = 0;
+  const key = (k: string) => ({ key: k, preventDefault: () => { prevented += 1; } });
+  mount("away").onKeyDown(key("ArrowRight"));
+  mount("home").onKeyDown(key("ArrowRight"));
+  mount("away").onKeyDown(key("ArrowLeft"));
+  mount("home").onKeyDown(key("ArrowLeft"));
+  assert.deepEqual(picked, ["home", "away", "home", "away"]);
+  mount("away").onKeyDown(key("Enter"));
+  assert.equal(picked.length, 4);
+  assert.equal(prevented, 4);
+  mount("away").children[1].props.onClick();
+  assert.equal(picked.at(-1), "home");
+});
+
+test("空狀態跟著球隊走：一隊沒有內容時寫明，另一隊照常顯示", () => {
+  const teams = current.payload.teams.map((t) => t.side === "home" ? { ...t, bullpen: [], form: { ...t.form, items: [], early_season: true } } : t);
+  const homeCode = teams.find((t) => t.side === "home")!.team_code;
+  const matchups = current.payload.matchups.map((m) => m.pitcher_team_code === homeCode ? { ...m, items: [], reason: "starter_pending" as const } : m);
+  const version = { ...current, payload: { ...current.payload, teams, matchups } };
+  const home = teamHtml("home", version);
+  for (const text of [NOTES_COPY.formEmpty, NOTES_COPY.formEarly, NOTES_COPY.bullpenEmpty, matchupEmptyText("starter_pending", false)]) assert.ok(home.includes(text), text);
+  assert.ok(!home.includes("data-level") && !home.includes("data-tier"));
+  const away = teamHtml("away", version);
+  assert.ok(away.includes("data-level") && !away.includes(NOTES_COPY.bullpenEmpty));
+  // 另一隊都空時頁籤仍在，讀者切得過去也切得回來。
+  assert.equal(home.match(/role="tab" /g)?.length, 2);
+});
+
+test("球數長條兩隊用同一把尺，切換後才能互相比較", () => {
+  const load = (n: number) => ({ ...current.payload.teams[0].bullpen[0].load, days: [{ date: "2026-08-04", offset: 1, pitches: n, appearances: 1, complete: true }] });
+  const teams = current.payload.teams.map((t) => ({ ...t, bullpen: [{ ...t.bullpen[0], load: load(t.side === "home" ? 40 : 20) }] }));
+  const version = { ...current, payload: { ...current.payload, teams } };
+  assert.ok(teamHtml("away", version).includes("height:10px"));
+  assert.ok(teamHtml("home", version).includes("height:20px"));
 });

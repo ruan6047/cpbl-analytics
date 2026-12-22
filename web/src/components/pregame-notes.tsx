@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import { MainTabs, mainTabId, TabPanel } from "@/components/hierarchical-tabs";
 import { dayLabel, levelDetail } from "@/components/playoffs/watch-load-strip";
 import { PregameCard } from "@/components/pregame-card";
 import { Tooltip } from "@/components/tooltip";
@@ -11,8 +12,8 @@ import { methodologyHref } from "@/lib/methodology-anchors";
 import { LEVEL_TEXT, LEVEL_TONE } from "@/lib/playoffs-watch";
 import {
   absentText, DIRECTION_TEXT, earlierText, favorsText, gapTexts, hitterResultText, matchupEmptyText,
-  MATCHUP_PREVIEW, matchupResultText, NOTES_COPY, pitcherResultText, rateText, savedProbabilityCard, TIER_TEXT,
-  versionText, type BullpenItem, type FormItem, type MatchupItem, type NotesMatchup, type NotesResults,
+  MATCHUP_PREVIEW, matchupResultText, NOTES_COPY, pitcherResultText, rateText, savedProbabilityCard, teamTabText,
+  TIER_TEXT, versionText, type BullpenItem, type FormItem, type MatchupItem, type NotesMatchup, type NotesResults,
   type NotesTeam, type NotesVersion, type PregameNotesResponse,
 } from "@/lib/pregame-notes";
 import { teamShort } from "@/lib/teams";
@@ -21,15 +22,20 @@ import { teamShort } from "@/lib/teams";
 //
 // - 未開賽：本元件就是主畫面，勝率用現役卡片（由呼叫端以 children 傳入）。
 // - 開打後：放在「賽前」頁籤，內容是當時保存的原文，旁邊並列實際結果；勝率用當時存下的數字。
+// - 觀戰重點用一組兩隊頁籤同時切換三區，一次看一隊（需求方裁定 issuecomment-7947272841）；對決歸先發投手那一隊。
+//   戰績與勝率不分頁籤，兩隊同時顯示。
 // - 對決標籤刻意用中性色：藍／紅是「好壞」，過去對戰偏哪邊不是好壞，⛔ 上色。
 
 type Lineup = PregameNotesResponse["lineup"];
+type Side = NotesTeam["side"];
 
-function Section({ title, caption, aside, children, note }: {
-  title: string; caption?: string; aside?: ReactNode; children: ReactNode; note?: ReactNode;
+const CARD = "rounded-md bg-surface px-4 py-4";
+
+function Section({ title, caption, aside, children, note, className }: {
+  title: string; caption?: string; aside?: ReactNode; children: ReactNode; note?: ReactNode; className?: string;
 }) {
   return (
-    <section className="rounded-md bg-surface px-4 py-4">
+    <section className={className}>
       <h4 className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-ink">
         {title}
         {caption && <span className="text-xs font-normal text-muted">{caption}</span>}
@@ -49,6 +55,27 @@ function TeamHeading({ code, name }: { code: string; name: string }) {
     </h5>
   );
 }
+
+/** 桌機把單隊名單排成左右兩欄（先左欄由上到下，再右欄），手機維持單欄；`head` 是每欄上方的欄名。 */
+function Columns<T>({ items, row, head }: { items: readonly T[]; row: (item: T) => ReactNode; head?: ReactNode }) {
+  const half = Math.ceil(items.length / 2);
+  return (
+    <div className="grid gap-x-8 md:grid-cols-2">
+      {[items.slice(0, half), items.slice(half)].map((part, i) => part.length > 0 && (
+        <div key={i} className={i ? "border-t border-line md:border-t-0" : undefined}>
+          {head && <div aria-hidden className={i ? "hidden md:block" : undefined}>{head}</div>}
+          <ul className="divide-y divide-line">{part.map(row)}</ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const DAY_HEAD = (
+  <span className="flex justify-end gap-1 text-center text-[11px] text-muted">
+    {[3, 2, 1].map((k) => <span key={k} className="w-10 whitespace-nowrap">{dayLabel(k)}</span>)}
+  </span>
+);
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="py-2 text-sm text-muted">{children}</p>;
 
@@ -183,75 +210,85 @@ function MatchupSide({ side, lineup, results, closed }: {
         <span className="font-normal text-muted">對 {teamShort(side.opponent_team_code)}</span>
       </h5>
       {side.items.length === 0 ? <Empty>{matchupEmptyText(side.reason, closed)}</Empty> : (
-        <ul className="divide-y divide-line">{side.items.slice(0, MATCHUP_PREVIEW).map(row)}</ul>
+        <Columns items={side.items.slice(0, MATCHUP_PREVIEW)} row={row} />
       )}
       {rest.length > 0 && (
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">再看 {rest.length} 組</summary>
-          <ul className="divide-y divide-line">{rest.map(row)}</ul>
+          <Columns items={rest} row={row} />
         </details>
       )}
     </div>
   );
 }
 
-const TWO = "grid gap-x-8 gap-y-5 md:grid-cols-2";
-
-/** 一個版本的看點原文；`results` 有值才並列實際結果；`closed`＝這一版不會再更新（已開打或先前版本）。 */
-function VersionBody({ version, lineup, results, closed, probability }: {
-  version: NotesVersion; lineup: Lineup; results: NotesResults | null; closed: boolean; probability: ReactNode;
+/** 觀戰重點：兩隊頁籤＋所選球隊的三區。選哪一隊由呼叫端決定。 */
+export function TeamNotes({ version, lineup, results, closed, side, onSide }: {
+  version: NotesVersion; lineup: Lineup; results: NotesResults | null; closed: boolean;
+  side: Side; onSide: (side: Side) => void;
 }) {
   const { teams, matchups } = version.payload;
+  const team = teams.find((t) => t.side === side) ?? teams[0];
+  if (!team) return null;
+  const duel = matchups.find((m) => m.pitcher_team_code === team.team_code);
+  const panelId = `pregame-team-v${version.version}`;
+  // 兩隊共用同一把球數尺，切換後長條才能互相比較。
   const scaleMax = Math.max(1, ...teams.flatMap((t) => t.bullpen.flatMap((b) => b.load.days.map((d) => d.pitches))));
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2 pt-1">
+        <h3 className="text-base font-bold tracking-[0.04em] text-ink">{NOTES_COPY.heading}</h3>
+        <p className="text-xs text-muted">{NOTES_COPY.teamHint}</p>
+      </div>
+      <MainTabs label={NOTES_COPY.teamTabs} value={team.side} onChange={onSide} panelId={panelId}
+        items={teams.map((t) => ({ value: t.side, label: teamTabText(t) }))} />
+      <TabPanel id={panelId} labelledBy={mainTabId(panelId, team.side)}>
+        {/* key：換隊就重建內容，「再看 N 組」不會把上一隊的展開狀態帶過來。 */}
+        <div key={team.side} className="space-y-7">
+          <Section title={NOTES_COPY.form} caption={NOTES_COPY.formCaption} note={NOTES_COPY.formNote}>
+            {team.form.items.length
+              ? <Columns items={team.form.items} row={(i) => <FormRow key={i.player_id} item={i} results={results} />} />
+              : <Empty>{NOTES_COPY.formEmpty}{team.form.early_season && <span className="block text-xs">{NOTES_COPY.formEarly}</span>}</Empty>}
+          </Section>
+          <Section title={NOTES_COPY.bullpen} caption={NOTES_COPY.bullpenCaption} note={NOTES_COPY.bullpenNote}>
+            {team.bullpen.length
+              ? <Columns items={team.bullpen} head={DAY_HEAD}
+                  row={(b) => <BullpenRow key={b.player_id} item={b} scaleMax={scaleMax} results={results} />} />
+              : <Empty>{NOTES_COPY.bullpenEmpty}</Empty>}
+          </Section>
+          <Section title={NOTES_COPY.matchup}
+            aside={(!closed || !!duel?.items.length)
+              && <span className="pm-tag font-normal">{lineup.status === "announced" ? NOTES_COPY.lineupKnown : NOTES_COPY.lineupPending}</span>}
+            note={<>{NOTES_COPY.matchupNote}{" "}
+              <Link href={methodologyHref("matchup-credibility")} className="whitespace-nowrap underline decoration-line underline-offset-2 hover:text-accent">
+                {NOTES_COPY.matchupMethod}
+              </Link></>}>
+            {duel ? <MatchupSide side={duel} lineup={lineup} results={results} closed={closed} />
+              : <Empty>{NOTES_COPY.matchupEmpty}</Empty>}
+          </Section>
+        </div>
+      </TabPanel>
+    </div>
+  );
+}
+
+/** 一個版本的看點原文；`results` 有值才並列實際結果；`closed`＝這一版不會再更新（已開打或先前版本）。
+ *  `onSide` 有值＝由呼叫端控制球隊（本場看點）；沒有＝先前版本：先跟著 `side`，讀者在這一版自己切過後就各看各的，
+ *  不回頭改動上方的本場看點（否則上方高度一變，正在讀的位置會跳走）。 */
+function VersionBody({ version, lineup, results, closed, probability, side, onSide }: {
+  version: NotesVersion; lineup: Lineup; results: NotesResults | null; closed: boolean; probability: ReactNode;
+  side: Side; onSide?: (side: Side) => void;
+}) {
+  const [own, setOwn] = useState<Side | null>(null);
+  const { teams } = version.payload;
   return (
     <div className="space-y-4">
       {gapTexts(version.payload).map((text) => <Notice key={text} label="資料缺口">{text}</Notice>)}
-      <Section title={NOTES_COPY.record} caption={NOTES_COPY.recordCaption}>
-        <div className={TWO}>{teams.map((t) => <RecordRow key={t.team_code} team={t} />)}</div>
+      <Section className={CARD} title={NOTES_COPY.record} caption={NOTES_COPY.recordCaption}>
+        <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">{teams.map((t) => <RecordRow key={t.team_code} team={t} />)}</div>
       </Section>
-      <h3 className="pt-1 text-base font-bold tracking-[0.04em] text-ink">{NOTES_COPY.heading}</h3>
-      <Section title={NOTES_COPY.form} caption={NOTES_COPY.formCaption} note={NOTES_COPY.formNote}>
-        <div className={TWO}>
-          {teams.map((t) => (
-            <div key={t.team_code}>
-              <TeamHeading code={t.team_code} name={t.team_name} />
-              {t.form.items.length
-                ? <ul className="divide-y divide-line">{t.form.items.map((i) => <FormRow key={i.player_id} item={i} results={results} />)}</ul>
-                : <Empty>{NOTES_COPY.formEmpty}{t.form.early_season && <span className="block text-xs">{NOTES_COPY.formEarly}</span>}</Empty>}
-            </div>
-          ))}
-        </div>
-      </Section>
-      <Section title={NOTES_COPY.bullpen} caption={NOTES_COPY.bullpenCaption} note={NOTES_COPY.bullpenNote}>
-        <div className={TWO}>
-          {teams.map((t) => (
-            <div key={t.team_code}>
-              <div className="flex items-center justify-between gap-2">
-                <TeamHeading code={t.team_code} name={t.team_name} />
-                {t.bullpen.length > 0 && (
-                  <span aria-hidden className="flex gap-1 text-center text-[11px] text-muted">
-                    {[3, 2, 1].map((k) => <span key={k} className="w-10 whitespace-nowrap">{dayLabel(k)}</span>)}
-                  </span>
-                )}
-              </div>
-              {t.bullpen.length
-                ? <ul className="divide-y divide-line">{t.bullpen.map((b) => <BullpenRow key={b.player_id} item={b} scaleMax={scaleMax} results={results} />)}</ul>
-                : <Empty>{NOTES_COPY.bullpenEmpty}</Empty>}
-            </div>
-          ))}
-        </div>
-      </Section>
-      <Section title={NOTES_COPY.matchup}
-        aside={(!closed || matchups.some((m) => m.items.length > 0))
-          && <span className="pm-tag font-normal">{lineup.status === "announced" ? NOTES_COPY.lineupKnown : NOTES_COPY.lineupPending}</span>}
-        note={<>{NOTES_COPY.matchupNote}{" "}
-          <Link href={methodologyHref("matchup-credibility")} className="whitespace-nowrap underline decoration-line underline-offset-2 hover:text-accent">
-            {NOTES_COPY.matchupMethod}
-          </Link></>}>
-        {matchups.every((m) => m.reason === "starter_pending") ? <Empty>{matchupEmptyText("starter_pending", closed)}</Empty> : (
-          <div className={TWO}>{matchups.map((m) => <MatchupSide key={m.pitcher_team_code} side={m} lineup={lineup} results={results} closed={closed} />)}</div>
-        )}
-      </Section>
+      <TeamNotes version={version} lineup={lineup} results={results} closed={closed}
+        side={onSide ? side : own ?? side} onSide={onSide ?? setOwn} />
       {probability}
     </div>
   );
@@ -271,6 +308,11 @@ export function PregameNotes({ data, started, children }: {
   if (data === undefined) return <><Skeleton className="h-40 rounded-md" />{children}</>;
   if (data !== null && !data.applicable) return <>{children}</>;
   if (data === null) return <><p role="note" className="text-sm text-muted">{NOTES_COPY.error}</p>{children}</>;
+  return <Notes data={data} started={started}>{children}</Notes>;
+}
+
+function Notes({ data, started, children }: { data: PregameNotesResponse; started: boolean; children?: ReactNode }) {
+  const [side, setSide] = useState<Side>("away"); // 全站先客後主
   const { current, earlier, lineup, results } = data;
   const status = current && <p data-testid="pregame-version" className="text-xs leading-relaxed text-muted">{versionText(current)}</p>;
   return (
@@ -278,7 +320,7 @@ export function PregameNotes({ data, started, children }: {
       {started && status}
       {started && current && !results && <p className="text-sm text-muted">{NOTES_COPY.result}：{NOTES_COPY.resultPending}</p>}
       {current ? (
-        <VersionBody version={current} lineup={lineup} results={started ? results : null} closed={started}
+        <VersionBody version={current} side={side} onSide={setSide} lineup={lineup} results={started ? results : null} closed={started}
           probability={started ? savedProbability(data, current) : children} />
       ) : (
         <>
@@ -294,7 +336,7 @@ export function PregameNotes({ data, started, children }: {
             {earlier.map((v) => (
               <details key={v.version} className="rounded-md bg-surface-2 px-3">
                 <summary className="flex min-h-11 cursor-pointer items-center text-sm text-ink">{earlierText(v, current)}</summary>
-                <div className="pb-3"><VersionBody version={v} lineup={lineup} results={started ? results : null} closed probability={savedProbability(data, v)} /></div>
+                <div className="pb-3"><VersionBody version={v} side={side} lineup={lineup} results={started ? results : null} closed probability={savedProbability(data, v)} /></div>
               </details>
             ))}
           </div>

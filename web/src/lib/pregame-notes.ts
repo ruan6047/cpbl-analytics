@@ -5,6 +5,7 @@
 
 import { resolveSavedPregameCard, type PregameCardModel, type SavedPregameOutput } from "./pregame-card.ts";
 import { shortDate, taipeiTime, type Load, type StarterClassification } from "./playoffs-watch.ts";
+import { teamShort } from "./teams.ts";
 
 export type FormWindow = { games: number; pa: number; ab: number; h: number; hr: number; ops: number };
 export type FormItem = { player_id: string; name: string; direction: "up" | "down"; recent: FormWindow; season: FormWindow };
@@ -58,6 +59,8 @@ export const NOTES_COPY = {
   record: "本季戰績",
   recordCaption: "截至本場之前",
   heading: "觀戰重點",
+  teamTabs: "切換球隊",
+  teamHint: "一次看一隊，點隊名換另一隊",
   form: "打者近況",
   formCaption: "近期有出賽的打者",
   formNote: "近 10 場和本季差很多才列，只描述最近的表現，不代表今天會延續，也不代表今天會先發。",
@@ -98,6 +101,11 @@ export const MATCHUP_PREVIEW = 3;
 export function favorsText(m: Pick<MatchupItem, "tier" | "favors">): string {
   const who = m.favors === "hitter" ? "打者" : "投手";
   return m.tier === "clear" ? `過去對戰${who}表現較好` : `過去對戰略偏${who}，次數或差距還不足以確定`;
+}
+
+/** 兩隊頁籤：隊名＋主客。 */
+export function teamTabText(t: Pick<NotesTeam, "side" | "team_code" | "team_name">): string {
+  return `${teamShort(t.team_code) || t.team_name}（${t.side === "away" ? "客隊" : "主隊"}）`;
 }
 
 /** 率值：小於 1 省略個位 0（.647），其餘保留（1.342）。 */
