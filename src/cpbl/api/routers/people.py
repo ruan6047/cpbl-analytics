@@ -26,7 +26,7 @@ _DONE_G = completed_games_sql_with_evidence("g")
 
 @router.get("/api/v1/people/coach/{name}")
 def coach_profile(name: str) -> dict:
-    """教練個人資料：歷年職務（coaches）＋總教練任期戰績（2025 以前維基、2026 起逐場計算，見 cpbl.head_managers）。
+    """教練個人資料：歷年職務（coaches）＋總教練任期戰績（2025 以前維基＋人工校正、2026 起逐場計算，見 cpbl.head_managers）。
     若名字唯一對應到球員 acnt，附 player_id 供前端連回球員頁（多對應＝歧義，不附）。"""
     with conn() as c:
         cur = c.cursor()
