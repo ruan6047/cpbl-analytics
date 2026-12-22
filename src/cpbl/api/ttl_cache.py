@@ -207,6 +207,12 @@ class SWRCache:
             now_e = self._data.get(key)
             return now_e is not None and now_e.computed_at != before
 
+    def unpin_all(self) -> None:
+        """解除全部釘選：值留著照一般規則到期與淘汰，只是不再無限期主動重算。"""
+        with self._lock:
+            for e in self._data.values():
+                e.pinned = False
+
     def clear(self) -> None:
         with self._lock:
             self._data.clear()

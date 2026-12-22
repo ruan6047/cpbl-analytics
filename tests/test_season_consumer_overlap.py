@@ -52,7 +52,7 @@ def test_franchise_prior_excludes_retained_current_and_future_seasons(sql_db):
         ("p", 2027, "AAA1", 100, 88, 0, 0, 1, 0, 0, 0, 0, 10, 10, 1),
         ("p", 2025, "BBB1", 100, 77, 0, 0, 1, 0, 0, 0, 0, 10, 10, 1),
     ])
-    prior = team_records._franchise_batting_totals(FranchiseCursor(sql_db), ["AAA"])
+    prior = team_records._franchise_batting_totals(FranchiseCursor(sql_db), ["AAA"], 2026)
     assert prior["p"]["h"] == 30
     current = team_records._merge_current_season(
         prior, [{"player_id": "p", "name": "球員"}], {"p": {"h": 9}}, ["h"])
@@ -65,7 +65,7 @@ def test_franchise_pitching_prior_keeps_multiteam_outs_once(sql_db):
         ("p", 2025, "AAA2", 30, 0, 0, 0, 0, 0, 20, 2.2, 2, 2, 3),
         ("p", 2026, "AAA1", 30, 0, 0, 0, 0, 0, 99, 90.0, 9, 9, 9),
     ])
-    prior = team_records._franchise_pitching_totals(FranchiseCursor(sql_db), ["AAA"])
+    prior = team_records._franchise_pitching_totals(FranchiseCursor(sql_db), ["AAA"], 2026)
     assert prior["p"] == {"name": "p", "so": 30, "ip": 6, "w": 3, "sv_hld": 8}
 
 

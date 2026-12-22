@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts
+from cpbl.api.helpers import _dicts
+from cpbl.api.season import current_season
 from cpbl.db import conn
 
 router = APIRouter()
@@ -51,7 +52,7 @@ def _is_tracking_anomaly(side: float, height: float, called_strike: bool, in_zon
 
 
 @router.get("/api/v1/umpires")
-def umpire_index(season: int = Query(DEFAULT_SEASON), kind_code: str = Query("A")) -> dict:
+def umpire_index(season: int = Query(default_factory=current_season), kind_code: str = Query("A")) -> dict:
     """中性主審索引：本季主審執法場次與逐球追蹤覆蓋，供進入個人紀錄。
 
     刻意**無排行、無準確率、無評判**：依執法場次遞減排序＝工作量索引（非優劣）。
@@ -87,7 +88,7 @@ def umpire_index(season: int = Query(DEFAULT_SEASON), kind_code: str = Query("A"
 
 
 @router.get("/api/v1/games/{game_sno}/umpire")
-def game_umpire_card(game_sno: int, season: int = Query(DEFAULT_SEASON),
+def game_umpire_card(game_sno: int, season: int = Query(default_factory=current_season),
                      kind_code: str = Query("A")) -> dict:
     """單場主審好壞球判決**分布**（描述性）：called 球逐球位置＋判決（好球／壞球）＋中性計數。
 

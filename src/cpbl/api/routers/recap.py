@@ -40,7 +40,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts
+from cpbl.api.helpers import _dicts
+from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 
@@ -416,7 +417,7 @@ def _load_livelog_scores(season: int, kind_code: str, game_sno: int) -> list[dic
 @router.get("/api/v1/games/{game_sno}/recap-wp")
 def game_recap_wp(
     game_sno: int,
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
 ) -> dict:
     """逐打席 WP／WPA（參考資訊）：只消費 GAME-RECAP-PA1 canonical 打席。

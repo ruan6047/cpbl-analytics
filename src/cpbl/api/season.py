@@ -1,0 +1,100 @@
+"""本季 [current season]：API 全站唯一來源（#490）。
+
+規則：一軍例行賽（``kind_code='A'``）某年的首場日到了（台北日期）才換到那一年。首場日＝該年所有列
+``game_date`` 與 ``orig_date`` 中最早的一天。賽程匯入本身、熱身賽、二軍先開打都不會切換。
+
+- 取 ``orig_date`` 是刻意的：開幕日全部延賽時，隔天（即使重啟）仍判為已開幕，不會跳回去年。代價是官方若在
+  開季前延後開幕、列上又留著舊原定日，會在舊日期切換；要在原定日前更正賽程（需求方裁定，#490 規劃取捨 3）。
+- 各年首場日放在行程記憶體，由 ``/api/info`` 的背景重算每 60 秒順便更新（``routers/info.py``）。
+  :func:`current_season` 只讀記憶體、每次呼叫都比對當下的台北日期，所以開幕日 00:00 直接切換，不用重啟。
+- ⛔ :func:`current_season` 不得做 I/O：它是 ``Query(default_factory=...)``，FastAPI 在 event loop 執行緒呼叫。
+- 同一行程內只升不降；資料庫讀不到時沿用上一次讀到的首場日。
+- 從未讀到任何首場日（啟動後庫一直不可達、空庫）：1–3 月取去年、4–12 月取今年。這個值不鎖定，讀到就改正。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+log = logging.getLogger("cpbl.api.season")
+
+# 明算台北日期，不靠主機時區（CI 與部分容器是 UTC）。
+_TAIPEI = ZoneInfo("Asia/Taipei")
+
+# 單一純量（jsonb 物件 {年: 首場日}），才能沿用 info 那條連線的 scalar 介面。
+# 年份不符的列（日期年 ≠ year）視為壞資料忽略；沒有任何可用列時回 NULL。
+OPENINGS_SQL = """
+SELECT jsonb_object_agg(year, first_day) FROM (
+  SELECT g.year, min(d.day) AS first_day
+  FROM cpbl.games g CROSS JOIN LATERAL (VALUES (g.game_date), (g.orig_date)) AS d(day)
+  WHERE g.kind_code = 'A' AND extract(year FROM d.day) = g.year
+  GROUP BY g.year
+) s
+"""
+
+_lock = threading.Lock()
+_openings: dict[int, date] = {}
+_floor: int | None = None  # 本行程已判定過的最大本季（只升不降）
+_fallback_logged = False
+
+
+def _today() -> date:
+    return datetime.now(UTC).astimezone(_TAIPEI).date()
+
+
+def season_on(openings: dict[int, date], today: date) -> int | None:
+    """首場日不晚於 ``today`` 的最大年份；沒有就回 None。"""
+    return max((y for y, first in openings.items() if first <= today), default=None)
+
+
+def _parse(raw: Any) -> dict[int, date]:
+    if not isinstance(raw, dict):
+        return {}
+    return {int(y): date.fromisoformat(d) for y, d in raw.items()}
+
+
+def refresh(scalar: Callable[..., Any]) -> bool:
+    """讀一次各年首場日。``scalar(sql)`` 回第一列第一欄。
+
+    永不拋錯：失敗、空結果或形狀不對時保留上一次的值並回 False。
+    """
+    global _openings
+    try:
+        found = _parse(scalar(OPENINGS_SQL))
+    except Exception as exc:  # noqa: BLE001 — /api/info 契約：這個查詢失敗不得影響其他 metrics
+        log.warning("season: 讀取首場日失敗，沿用上次結果 err=%s", type(exc).__name__)
+        return False
+    if not found:
+        return False
+    with _lock:
+        _openings = found
+    return True
+
+
+def current_season() -> int:
+    """現在的本季。⛔ 不做 I/O、不拋錯。"""
+    global _floor, _fallback_logged
+    today = _today()
+    with _lock:
+        season = season_on(_openings, today)
+        if season is not None:
+            _floor = season if _floor is None else max(_floor, season)
+        if _floor is not None:
+            return _floor
+        first_fallback, _fallback_logged = not _fallback_logged, True
+    fallback = today.year if today.month >= 4 else today.year - 1
+    if first_fallback:
+        log.warning("season: 尚未讀到任何一軍首場日，暫以日期推定本季 %d", fallback)
+    return fallback
+
+
+def reset_for_test() -> None:
+    """清掉行程狀態。產品程式不得呼叫。"""
+    global _openings, _floor, _fallback_logged
+    with _lock:
+        _openings, _floor, _fallback_logged = {}, None, False
