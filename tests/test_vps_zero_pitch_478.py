@@ -202,6 +202,10 @@ def test_builds_first_then_rebuilds_once_when_tracking_arrives(lane, kind):
     assert tracked == {"source_missing": 7}
     splits = _splits(kind)
     assert splits[0] > 0
+    with db.conn() as c:                         # 逐場加總的群（1、8、9）與逐打席重建的群都要有
+        groups = {row[0] for row in c.execute("SELECT DISTINCT item_group_code FROM cpbl.batting_splits "
+                                              "WHERE (year, kind_code) = (%s, %s)", (YEAR, kind)).fetchall()}
+    assert groups >= {"1", "8", "9", "4", "5", "6", "7"}
 
     # 逐球還沒到：每天再抓、每天回報待補，打席與分項都不重寫。
     before = _season()
