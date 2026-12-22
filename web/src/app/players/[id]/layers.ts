@@ -93,6 +93,14 @@ export function sparsePitchNote(pitches: number | null | undefined): string | nu
   return `本季僅 ${pitches} 顆逐球樣本（部分球場未配置追蹤設備），以下分布與比率僅供參考。`;
 }
 
+/**
+ * 分項明細要抓的年份：生涯＝9999；本季＝API 回報的本季（#490）。
+ * undefined＝還在查，null＝查不到；兩者都不得改猜年份送請求。
+ */
+export function splitsYear(scope: PlayerScope, currentSeason: number | null | undefined): number | null | undefined {
+  return scope === "career" ? 9999 : currentSeason;
+}
+
 export type DataGroup =
   | "season" | "advanced" | "trend"
   | "tracking" | "movement"

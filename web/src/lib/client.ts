@@ -3,6 +3,7 @@ import type { StaffChampionships } from "@/components/staff-championships";
 import type { PregameResponse } from "./pregame-card";
 import type { GameFacts } from "./game-facts";
 import type { GameStatusResponse, LiveApiResponse } from "./live-game";
+import { type SeasonsPayload, seasonScope } from "./season-scope.ts";
 
 // 瀏覽器端 API base。prod 同源(經 nginx)→ 可留空走相對路徑；dev 指向 FastAPI。
 export const CLIENT_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
@@ -155,6 +156,9 @@ export type PlayerMatchupsData = {
 };
 
 export const detail = {
+  /** 本季（#490，API 的 current_season）；瀏覽器取數的頁用。請求失敗會拋出，由呼叫端當成「取不到」。 */
+  currentSeason: () => clientGet<SeasonsPayload>("/api/v1/seasons?kind_code=A")
+    .then((data) => seasonScope({ ok: true, data }, undefined).currentYear),
   roster: () => clientGet<Roster>("/api/v1/players/roster"),
   matchups: (hitter: string, pitcher: string) =>
     clientGet<MatchupsData>(`/api/v1/matchups?hitter=${hitter}&pitcher=${pitcher}`),
@@ -277,6 +281,9 @@ export const detail = {
   gameStatus: (sno: number, kind = "A", year?: number) =>
     clientGet<GameStatusResponse>(`/api/v1/games/${sno}/status?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   // 打席事實流（recap 五塊／linescore 展開／逐打席換底共用；ΔRE24 由後端算）
+  // 單場主審判決分布；年份未知時省略，由端點用本季。
+  umpireCard: <T>(sno: number, kind = "A", year?: number) =>
+    clientGet<T>(`/api/v1/games/${sno}/umpire?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   gameFacts: (sno: number, kind = "A", year?: number) =>
     clientGet<GameFacts>(`/api/v1/games/${sno}/facts?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   // 全聯盟本季母體（算百分位 PR 用）

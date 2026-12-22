@@ -64,12 +64,15 @@ export default function PlayerPage() {
   const [trend, setTrend] = useState<StatRow[] | null>(null);
   const [careerStats, setCareerStats] = useState<CareerStats | null>(null);
   const [ability, setAbility] = useState<Ability | null>(null);
+  // 本季年份（#478）：undefined＝還在查，null＝取不到。頁首標示與本季分項共用這一個來源。
+  const [currentSeason, setCurrentSeason] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
     setNotFound(false);
     setProfile(null);
     detail.profile(id).then((d) => d.player ? setProfile(d.player) : setNotFound(true))
       .catch(() => setNotFound(true));
+    detail.currentSeason().then(setCurrentSeason).catch(() => setCurrentSeason(null));
     detail.careerStats(id).then(setCareerStats).catch(() => setCareerStats(null));
     detail.abilityCard(id).then(setAbility).catch(() => setAbility(null));
   }, [id]);
@@ -222,7 +225,7 @@ export default function PlayerPage() {
   return (
     <div style={{ "--hover-color": color } as React.CSSProperties}>
       <PlayerHero profile={profile} careerStats={careerStats} ability={ability} role={nav.role}
-        s={seasonRow} scope={nav.scope} />
+        s={seasonRow} scope={nav.scope} currentSeason={currentSeason} />
 
       <PlayerNavigation nav={nav} roles={roles} hasLevelChoice={hasLevelChoice}
         onScope={(scope) => replaceNav({ scope, view: "overview" })}
@@ -263,7 +266,7 @@ export default function PlayerPage() {
               <section className="mb-6"><VsTeamCard vsTeam={vsTeam} role={nav.role} /></section>
             )}
             <SplitsSection key={`splits-${id}-${nav.scope}-${nav.role}`} id={id} role={nav.role}
-              seasonKind={nav.level} scope={nav.scope} />
+              seasonKind={nav.level} scope={nav.scope} currentSeason={currentSeason} />
             <PlayerMatchupsSection key={`matchups-${id}-${nav.scope}-${nav.role}`} id={id}
               role={nav.role} name={profile.name} scope={nav.scope} />
           </>

@@ -4,19 +4,22 @@
 // SplitsSection 的 scope 由球員頁全域導覽控制；本區只保留生涯賽事類型篩選。
 import { useEffect, useRef, useState } from "react";
 import { type StatRow, detail } from "@/lib/client";
-import { EmptyState, TableSkeleton } from "@/components/ui";
+import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui";
 import { type Role, SPLIT_CATS, splitCat } from "./lib";
 import { CareerTable, SplitsTable } from "./parts";
-import type { PlayerScope } from "./layers";
+import { type PlayerScope, splitsYear } from "./layers";
 
-export function SplitsSection({ id, role, seasonKind, scope }: {
+export function SplitsSection({ id, role, seasonKind, scope, currentSeason }: {
   id: string;
   role: Role;
   seasonKind: "A" | "D";
   scope: PlayerScope;
+  /** API 回報的本季（#490）；undefined＝還在查，null＝取不到。 */
+  currentSeason: number | null | undefined;
 }) {
   const [kinds, setKinds] = useState<string[]>(["A"]);
   const [splits, setSplits] = useState<StatRow[] | null>(null);
+  const year = splitsYear(scope, currentSeason);
   // 重抓（切 role／scope／鏡頭）時本區會退回骨架，高度大幅縮水會改變文件高度、
   // 讓瀏覽器把捲動位置往回夾（REVIEW-005 P1）。記住上次實際高度，載入中沿用為下限。
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -26,7 +29,7 @@ export function SplitsSection({ id, role, seasonKind, scope }: {
   }, [splits]);
 
   useEffect(() => {
-    const year = scope === "season" ? 2026 : 9999;
+    if (year == null) return; // 年份還沒查到或查不到：不猜年份、不送請求
     // 本季分項依一/二軍鏡頭(seasonKind)；生涯分項用 kind 頁籤(A/C/E)
     const k = scope === "season" ? seasonKind : (kinds.length ? kinds.join(",") : "A");
     let cancelled = false;
@@ -35,7 +38,7 @@ export function SplitsSection({ id, role, seasonKind, scope }: {
       .then((d) => { if (!cancelled) setSplits(d.items); })
       .catch(() => { if (!cancelled) setSplits([]); });
     return () => { cancelled = true; };
-  }, [id, role, scope, kinds, seasonKind]);
+  }, [id, role, scope, year, kinds, seasonKind]);
 
   return (
     <section className="mb-6">
@@ -56,7 +59,8 @@ export function SplitsSection({ id, role, seasonKind, scope }: {
         )}
       </div>
       <div ref={bodyRef} style={!splits && lastHeight.current ? { minHeight: lastHeight.current } : undefined}>
-      {!splits ? <TableSkeleton rows={4} cols={role === "batting" ? 10 : 9} />
+      {year === null ? <ErrorState>分項資料載入失敗，請稍後重新整理。</ErrorState>
+        : !splits ? <TableSkeleton rows={4} cols={role === "batting" ? 10 : 9} />
         : splits.length === 0 ? (
           <EmptyState>
             {scope === "season" ? "本季此範圍無分項資料（未出賽或該層級無樣本）。" : "生涯此範圍無分項資料。"}
