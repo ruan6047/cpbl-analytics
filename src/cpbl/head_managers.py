@@ -375,11 +375,14 @@ def combine(team_code: str, wiki: Iterable[Mapping[str, Any]], stints: Iterable[
 
     ``postseason`` 為 ``None``＝來源沒有這項資料（四隊含 2025 以前的列），⛔ 不補 0、不只給 2026 起的部分次數。
     ``source``：``wiki``／``corrected``（人工校正檔）／``db``（本站逐場，只有 2026 起）／``mixed``（2025 以前＋本站 2026 起）。
-    ``record_unverified``：場、勝、敗、和任一為空＝戰績無法確認，頁面顯示「—」；⛔ 空值不當 0，接上 2026 也維持空值。"""
-    rows = [{**r, "source": r.get("source", "wiki"), "not_yet_played": False,
-             "record_unverified": None in (r["g"], r["w"], r["l"], r["ties"]),
-             "postseason": r["postseason"] if team_code in _WIKI_POSTSEASON_TEAMS else None}
-            for r in wiki]
+    ``record_unverified``：場、勝、敗、和任一為空＝戰績無法確認，連同勝率五欄一律回空值（⛔ 不留剩下的數字），
+    頁面顯示「—」；⛔ 空值不當 0，接上 2026 也維持空值。"""
+    rows = []
+    for r in wiki:
+        unverified = None in (r["g"], r["w"], r["l"], r["ties"])
+        rows.append({**r, **(dict.fromkeys(("g", "w", "l", "ties", "win_pct")) if unverified else {}),
+                     "source": r.get("source", "wiki"), "not_yet_played": False, "record_unverified": unverified,
+                     "postseason": r["postseason"] if team_code in _WIKI_POSTSEASON_TEAMS else None})
     for s in stints:
         po = len(s.postseason_years)
         base = None

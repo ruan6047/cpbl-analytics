@@ -156,6 +156,22 @@ def test_both_pages_agree_and_records_add_up_for_every_manager(pages):
             assert r["g"] == r["w"] + r["l"] + r["ties"]
 
 
+@pytest.mark.parametrize("missing", ["g", "w", "l", "ties"])
+def test_a_partly_empty_record_shows_no_numbers_at_all(pages, missing):
+    """``cpbl.managers`` 容許只有部分戰績欄是空的：標成無法確認就五欄全空，接上 2026 的列也一樣。"""
+    wiki = wiki_rows()
+    for r in wiki:
+        if r["name"] in ("寺岡孝", "葉君璋") and r["team_code"] == "AAA011":
+            r[missing] = None
+    team, coach = pages(wiki)
+
+    assert team == coach
+    for name, last in (("寺岡孝", 1999), ("葉君璋", 2026)):
+        [r] = team["AAA011", name]
+        assert (r["to_year"], r["record_unverified"]) == (last, True)
+        assert [r[k] for k in ("g", "w", "l", "ties", "win_pct")] == [None] * 5
+
+
 def test_everyone_else_is_untouched(monkeypatch, pages):
     corrected, _ = pages()
     monkeypatch.setattr(hm, "corrections_for_pages", lambda: ())
