@@ -194,13 +194,27 @@ def _total(rows: Iterable[tuple[int, ...]], width: int) -> tuple[int, ...]:
     return tuple(total)
 
 
+def _scattered(mine: Mapping[Key, datetime]) -> bool:
+    """這一組是不是「本來就有很多時間」：每個時間只涵蓋一名球員，而且沒有哪個時間占到一半。
+
+    重算是整個賽別一次寫完，同一刻會寫到許多球員；只要有一個時間涵蓋兩名以上球員，就表示這組曾經整批寫入，
+    其他時間的列便需要解釋。只看「最新一批很小」不夠：整批重算之後的一次局部更新也長那樣。
+    """
+    owners: dict[datetime, set[str]] = {}
+    for key, ts in mine.items():
+        owners.setdefault(ts, set()).add(key[1])
+    return (all(len(acnts) == 1 for acnts in owners.values())
+            and max(Counter(mine.values()).values()) * 2 < len(mine))
+
+
 def batch_check(state: State, explained: Collection[tuple[str, Key]]):
     """回傳（可否作為判準, 各組的更新時間分布, 不屬於最新一批又沒有解釋的列）。
 
     ``explained``＝逐場檢查已判定過期的當季列。沒有歷史基底時，同鍵的生涯列是由它算出來的，之後的重算也不會
     再寫到，所以兩邊都停在舊時間；修正後的複查會再確認它真的消失或重建了。
+    只有每一組都是 :func:`_scattered` 才不作判準；證明不了就照列舊列，由 ``plan`` 擋下。
     """
-    held, groups, old = [], [], []
+    scattered, groups, old = [], [], []
     for (side, scope), stamps in sorted(state.stamps.items()):
         for kind in KINDS:
             mine = {key: ts for key, ts in stamps.items() if key[0] == kind}
@@ -208,14 +222,14 @@ def batch_check(state: State, explained: Collection[tuple[str, Key]]):
                 continue
             batches = Counter(mine.values())
             latest = max(batches)
-            held.append(batches[latest] * 2 >= len(mine))
+            scattered.append(_scattered(mine))
             groups.append({"side": side, "scope": scope, "kind": kind, "rows": len(mine), "batches": len(batches),
                            "newest": [[ts.isoformat(), batches[ts]] for ts in sorted(batches, reverse=True)[:5]]})
             old.extend((side, scope, key) for key, ts in sorted(mine.items())
                        if ts != latest and (side, key) not in explained)
-    if all(held):
-        return True, groups, old
-    return (None if any(held) else False), groups, []
+    if scattered and all(scattered):
+        return False, groups, []
+    return (None if any(scattered) else True), groups, old
 
 
 def assess(store, season: int, closed: Collection[str]) -> Assessment:

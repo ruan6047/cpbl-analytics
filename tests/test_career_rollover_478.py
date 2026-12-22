@@ -333,7 +333,35 @@ def test_batch_check_is_dropped_only_when_no_group_has_a_dominant_batch():
         if entry[:2] != ("batting", "career"):
             store.stamp[entry] = NEW
     report = cr.plan(store, 2026, CLOSED)
-    assert report["reasons"] == ["batch_check_mixed"]
+    assert report["reasons"] == ["batch_check_mixed", "unexplained_old_rows"]
+
+
+def _stamped(times):
+    """八組各十列（十名球員各一列）；``times(n)`` 給第 n 列的更新時間。"""
+    keys = [("P%d" % n, "3", 1, "左投") for n in range(10)]
+    rows = {side: {(kind, *key): bat(1) if side == "batting" else pit(1) for kind in "AD" for key in keys}
+            for side in ("batting", "pitching")}
+    stamps = {(side, scope): {(kind, *key): times(n) for kind in "AD" for n, key in enumerate(keys)}
+              for side in rows for scope in ("season", "career")}
+    return cr.State(rows, rows, rows, stamps)
+
+
+@pytest.mark.parametrize(("times", "old"), [
+    (lambda n: NEW if n == 0 else OLD, 9),                                             # 九舊一新
+    (lambda n: NEW if n == 0 else OLD + timedelta(days=n % 3), 9),                     # 沒有哪一批過半，但一批寫了好幾名球員
+    (lambda n: NEW if n < 4 else OLD, 6),
+], ids=["nine-old-one-new", "three-old-batches", "six-old-four-new"])
+def test_small_newest_batch_is_not_proof_that_times_are_naturally_scattered(times, old):
+    """最新一批很小，也可能是整批重算之後又有一次局部更新；分不出來就停，並列出舊列。"""
+    usable, groups, listed = cr.batch_check(_stamped(times), ())
+    assert len(groups) == 8 and usable is True and len(listed) == 8 * old
+
+
+def test_scattered_times_need_every_batch_to_belong_to_one_player():
+    """逐人寫入：每個時間只涵蓋一名球員，才是「本來就有很多時間」。"""
+    assert cr.batch_check(_stamped(lambda n: NEW + timedelta(minutes=n)), ())[::2] == (False, [])
+    paired = cr.batch_check(_stamped(lambda n: NEW + timedelta(minutes=n // 2)), ())    # 同一刻寫了兩人＝整批寫入
+    assert paired[0] is True and len(paired[2]) == 8 * 8
 
 
 # ------------------------------------------------------------------ 定點修正
