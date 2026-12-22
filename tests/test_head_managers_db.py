@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from cpbl import head_managers as hm
+from cpbl import season_close
 from cpbl.api.routers import people, players, teams
 from tests.test_championship_autofill_db import _on_ci_base
 from tests.test_head_managers import EXPECTED, TERMS_2026, wiki_rows
@@ -184,6 +185,48 @@ def test_unneeded_final_game_does_not_keep_the_season_open(db, monkeypatch, toda
     assert (row["from"], row["to"], row["g"], row["not_yet_played"]) == (first_season, first_season, 0, True)
     [era] = people.coach_profile("測試新帥")["manager_eras"]
     assert (era["from_year"], era["g"], era["not_yet_played"]) == (first_season, 0, True)
+
+
+def test_closure_sql_error_does_not_take_the_endpoints_down(db, monkeypatch, caplog):
+    """真 SQL 錯誤（收官判定要讀的 ``team_standings`` 不見了）：三個端點仍回 200，整份回應與判定「不明」時相同。
+
+    同一交易內排在它後面的查詢（奪冠、履歷、名單…）也要照常，所以比對整份 JSON，不只比總教練列。"""
+    from fastapi.testclient import TestClient
+
+    from cpbl.api.main import app
+    from cpbl.api.response_cache import CACHE
+
+    monkeypatch.setattr(hm, "taipei_today", lambda: date(2026, 10, 26))  # 封王當天：2026/C/7 還沒過日期
+    monkeypatch.setattr(hm, "load_terms", lambda: (*TERMS_2026, hm.Term("AAA011", "測試新帥", date(2026, 10, 27))))
+    client = TestClient(app, raise_server_exceptions=False)
+    paths = ("/api/v1/teams/AAA011/players", "/api/v1/people/coach/葉君璋",
+             f"/api/v1/players/{PLAYER_IDS['葉君璋']}/career")
+
+    def get() -> list[tuple[int, dict | str]]:
+        CACHE.clear()
+        try:
+            replies = [client.get(p) for p in paths]
+            return [(r.status_code, r.json() if r.status_code == 200 else r.text) for r in replies]
+        finally:
+            CACHE.clear()
+
+    with monkeypatch.context() as m:
+        m.setattr(season_close, "read_major", lambda *_, **__: season_close.LeagueClosure(
+            season_close.MAJOR, 2026, False, "unknown"))
+        unknown = get()
+    assert [status for status, _ in unknown] == [200, 200, 200]
+    db.execute("ALTER TABLE cpbl.team_standings RENAME TO team_standings_gone")
+
+    failed = get()
+
+    assert [status for status, _ in failed] == [200, 200, 200]
+    assert failed == unknown
+    page, coach, player = (body for _, body in failed)
+    assert _spans(page["managers"], "測試新帥") == [(2026, 2026, 0, 0, 0)]
+    assert _spans(page["managers"], "葉君璋") == _spans([r for r in coach["manager_eras"] if r["team_code"] == "AAA011"]) \
+        == EXPECTED["AAA011", "葉君璋"]
+    assert player["manager_stats"] == coach["manager_eras"]
+    assert "UndefinedTable" in caplog.text
 
 
 def test_returning_manager_gets_a_separate_unplayed_row(db, monkeypatch):

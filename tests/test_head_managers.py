@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import json
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date
@@ -310,6 +311,10 @@ class FakeDB:
     def fetchall(self):
         return self.rows
 
+    @property
+    def connection(self):
+        return SimpleNamespace(transaction=nullcontext)
+
 
 @cache
 def evidence() -> set[tuple]:
@@ -351,6 +356,25 @@ def test_unneeded_games_after_the_title_are_not_remaining_schedule(monkeypatch, 
 
     assert [_span(r) for r in rows] == [(OPENING_2026[team], *EXPECTED[team, OPENING_2026[team]][0], False),
                                         ("新", expected, expected, 0, 0, 0, True)]
+
+
+def test_failed_closure_read_shows_the_same_as_an_unknown_closure(monkeypatch, caplog):
+    """收官判定讀取失敗：頁面照常，結果同「不明」（備用場照日期算剩餘賽程），並記錄錯誤。"""
+    def shown(read_major) -> list[dict]:
+        monkeypatch.setattr(season_close, "read_major", read_major)
+        return [hm.team_eras(FakeDB(wiki_rows("AAA011")), "AAA011"), hm.eras_for_name(FakeDB(), "新")]
+
+    def broken(*_, **__):
+        raise RuntimeError("team_standings timeout")
+
+    monkeypatch.setattr(hm, "taipei_today", lambda: date(2026, 10, 26))
+    monkeypatch.setattr(hm, "load_terms", lambda: (*TERMS_2026, hm.Term("AAA011", "新", date(2026, 10, 27))))
+    unknown = shown(lambda *_, **__: season_close.LeagueClosure(season_close.MAJOR, 2026, False, "unknown"))
+    assert not caplog.records
+
+    assert shown(broken) == unknown
+    assert _span(unknown[1][0]) == ("新", 2026, 2026, 0, 0, 0, True)
+    assert "team_standings timeout" in caplog.text
 
 
 def test_first_season_when_the_schedule_is_missing_or_still_running():
