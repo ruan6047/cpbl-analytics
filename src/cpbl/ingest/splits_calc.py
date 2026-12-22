@@ -25,6 +25,7 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from hashlib import sha256
 
 from cpbl.db import conn
 from cpbl.imports import classify
@@ -175,6 +176,36 @@ def _month_of(d: date) -> str:
     return MONTH_NAMES[d.month]
 
 
+class Support:
+    """重算時順手記下「哪一場替哪位球員產生過哪個分項」；計算本身不受影響。
+
+    ``items[場次, 側, 球員]`` 是 (群, 項, 對手) 的集合。對手只有「VS.」分項有值，因為那些分項由對手的投打別、身分與角色決定。
+    對戰球隊的群是 ``VT``、項是隊碼。``plate`` 是每場每人重建出的打席數（投手側記在責任投手），
+    出局數、局數或比分缺值的打席不算進去：那種打席會落到預設的分項，看起來像改了分類。
+    ``plays[場次]`` 是分類讀到的打席內容的指紋；逐球、球數與說明文字不在內，所以逐球晚到不會讓它改變。
+    """
+
+    def __init__(self) -> None:
+        self.items: dict[tuple[int, str, str], set[tuple[str, str, str | None]]] = {}
+        self.plate: Counter = Counter()
+        self.plays: dict = {}
+        self._same: dict[tuple, tuple] = {}  # 相同內容共用一份，滿季才不會多佔幾十 MB
+
+    def add(self, sno: int, side: str, acnt: str, grp: str, item: str, opponent: str | None = None) -> None:
+        row = (grp, item, opponent)
+        self.items.setdefault((sno, side, acnt), set()).add(self._same.setdefault(row, row))
+
+    def play(self, sno: int, *facts) -> None:
+        self.plays.setdefault(sno, sha256()).update(repr(facts).encode())
+
+    def use_team_codes(self, name2code: dict[str, str]) -> None:
+        """重算以隊名分組、寫表時換成隊碼；這裡記實際寫進表的隊碼。"""
+        for rows in self.items.values():
+            for row in [row for row in rows if row[0] == "VT"]:
+                rows.remove(row)
+                rows.add(("VT", name2code[row[1]], None))
+
+
 def _cut(cutoff: dict[str, date] | None, acnt: str, gd: date) -> bool:
     """True = 應排除該場。cutoff=None 為 build 模式（全量、不過濾）；
     dict 為 harness 對照模式（排除官方快照日之後與官方無此人者）。"""
@@ -186,14 +217,14 @@ def _cut(cutoff: dict[str, date] | None, acnt: str, gd: date) -> bool:
 
 # ── T1 場次級 ────────────────────────────────────────────────────────────────
 
-def calc_batting_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Table, Table]:
+def calc_batting_t1(year: int, kind: str, cutoff: dict[str, date], support: Support | None = None) -> tuple[Table, Table]:
     """回傳 (splits 家族 1/8/9, vs各隊)。欄值 = 官方單場線加總。"""
     sql = """
         SELECT bg.hitter_acnt, bg.visiting_home_type, g.game_date, g.venue,
                g.home_team_name, g.away_team_name,
                bg.plate_appearances, bg.at_bats, bg.hits, bg.rbi, bg.runs,
                bg.singles, bg.doubles, bg.triples, bg.home_runs, bg.total_bases,
-               bg.gidp, bg.sac_hit, bg.sac_fly, bg.bb, bg.ibb, bg.hbp, bg.so, bg.sb, bg.cs
+               bg.gidp, bg.sac_hit, bg.sac_fly, bg.bb, bg.ibb, bg.hbp, bg.so, bg.sb, bg.cs, g.game_sno
         FROM cpbl.batting_gamelog bg
         JOIN cpbl.games g ON g.year = bg.year AND g.kind_code = bg.kind_code
                          AND g.game_sno = bg.game_sno
@@ -206,7 +237,7 @@ def calc_batting_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tabl
     with _connection() as c:
         rows = c.execute(sql, (year, kind)).fetchall()
     for (acnt, vh, gd, venue, home_nm, away_nm, pa, ab, h, rbi, runs, b1, b2, b3, hr,
-         tb, gidp, sh, sf, bb, ibb, hbp, so, sb, cs) in rows:
+         tb, gidp, sh, sf, bb, ibb, hbp, so, sb, cs, sno) in rows:
         if _cut(cutoff, acnt, gd):
             continue
         vh = str(vh)  # gamelog vht 為 text（'1'=客 '2'=主）
@@ -216,11 +247,15 @@ def calc_batting_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tabl
                 "hbp": hbp, "so": so}
         for grp, item in (("1", "主場" if vh == "2" else "客場"),
                           ("8", _month_of(gd)), ("9", _venue(venue))):
+            if support is not None:
+                support.add(sno, "bat", acnt, grp, item)
             cnt = splits.setdefault((acnt, grp, item), Counter())
             for k, v in line.items():
                 cnt[k] += v or 0
         # vs各隊：對手 = 自隊另一側；含 games/runs/gidp/盜壘
         opp = away_nm if vh == "2" else home_nm
+        if support is not None:
+            support.add(sno, "bat", acnt, "VT", opp)
         cnt = vs_team.setdefault((acnt, "VT", opp), Counter())
         cnt["total_games"] += 1
         for k, v in {**line, "runs": runs, "gidp": gidp, "sb_ok": sb, "sb_fail": cs}.items():
@@ -228,7 +263,7 @@ def calc_batting_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tabl
     return splits, vs_team
 
 
-def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Table, Table]:
+def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date], support: Support | None = None) -> tuple[Table, Table]:
     """回傳 (splits 家族 1/4/9/10, vs各隊)。save_ok 由官方救援成功投手判定（`official_closer_sql`：
     旗標 is_save_ok 優先、再退 games.closer_id——該欄單獨用會漏 2026-A-99／229／313）。
 
@@ -244,7 +279,8 @@ def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tab
                (pg.inning_pitched_cnt * 3 + pg.inning_pitched_div3) AS ip_outs,
                pg.plate_appearances, pg.pitch_cnt,
                pg.strike_cnt, pg.ball_cnt, pg.hits, pg.home_runs, pg.sac_hit, pg.sac_fly,
-               pg.bb, pg.ibb, pg.hbp, pg.so, pg.wild_pitch, pg.balk, pg.runs, pg.earned_runs
+               pg.bb, pg.ibb, pg.hbp, pg.so, pg.wild_pitch, pg.balk, pg.runs, pg.earned_runs,
+               g.game_sno
         FROM cpbl.pitching_gamelog pg
         JOIN cpbl.games g ON g.year = pg.year AND g.kind_code = pg.kind_code
                          AND g.game_sno = pg.game_sno
@@ -255,7 +291,7 @@ def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tab
     with _connection() as c:
         rows = c.execute(sql, (year, kind)).fetchall()
     for (acnt, vh, gd, venue, home_nm, away_nm, closer, role, result, cg, sho, rp,
-         ip3, pa, pc, stk, bl, h, hr, sh, sf, bb, ibb, hbp, so, wp, bk, r, er) in rows:
+         ip3, pa, pc, stk, bl, h, hr, sh, sf, bb, ibb, hbp, so, wp, bk, r, er, sno) in rows:
         if _cut(cutoff, acnt, gd):
             continue
         vh = str(vh)
@@ -268,10 +304,14 @@ def calc_pitching_t1(year: int, kind: str, cutoff: dict[str, date]) -> tuple[Tab
                 "wild_pitch": wp, "balk": bk, "runs": r, "earned_runs": er}
         for grp, item in (("1", "主場" if vh == "2" else "客場"), ("4", role),
                           ("9", _month_of(gd)), ("10", _venue(venue))):
+            if support is not None:
+                support.add(sno, "pit", acnt, grp, item)
             cnt = splits.setdefault((acnt, grp, item), Counter())
             for k, v in line.items():
                 cnt[k] += v or 0
         opp = away_nm if vh == "2" else home_nm
+        if support is not None:
+            support.add(sno, "pit", acnt, "VT", opp)
         cnt = vs_team.setdefault((acnt, "VT", opp), Counter())
         cnt["total_games"] += 1
         # closes/holds 僅 vs各隊表有欄位，不進 splits 桶（避免 harness 誤比）
@@ -307,8 +347,8 @@ def _batter_side(bats: str, p_throws: str) -> str | None:
 
 
 def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
-            pit_cut: dict[str, date], support: set | None = None) -> tuple[Table, Table, Table, dict]:
-    """livelog 單趟重建。``support`` 有給就記下每個分項由哪一場產生：(sno, 側, 球員, 群, 項)。
+            pit_cut: dict[str, date], support: Support | None = None) -> tuple[Table, Table, Table, dict]:
+    """livelog 單趟重建。
 
     回傳 (打者家族 3/4/5/6/7/10, 投手家族 3/5/6/7/8,
           打者家族 1/8/9 的 go/fo 補充值, diagnostics)。
@@ -398,6 +438,9 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
         my_sc, opp_sc = (h_sc, v_sc) if vh == "2" else (v_sc, h_sc)
         score_item = ("比分領先" if my_sc > opp_sc
                       else "比分落後" if my_sc < opp_sc else "相同比分")
+        complete = None not in (last[14], last[15]) and outs in OUT_NAMES and inning in INNING_NAMES
+        if support is not None:
+            support.play(sno, vh, inning, outs, sorted(bases), score_item, order, hitter, pitcher, outcome)
         p_bats, p_throws, p_country = bio.get(pitcher, ("", "", ""))
         h_bats, _h_throws, h_country = bio.get(hitter, ("", "", ""))
 
@@ -422,9 +465,11 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
                 buckets.append(("3", ROLE_VS[role]))
             else:
                 diag["missing_role"][(sno, pitcher)] += 1
+            if support is not None and complete:
+                support.plate[sno, "bat", hitter] += 1
             for grp, item in buckets:
                 if support is not None:
-                    support.add((sno, "bat", hitter, grp, item))
+                    support.add(sno, "bat", hitter, grp, item, pitcher if grp == "3" else None)
                 cnt = bat.setdefault((hitter, grp, item), Counter())
                 for k, v in delta.items():
                     cnt[_BAT_COLS[k]] += v
@@ -432,6 +477,8 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
             # 家族 1/8/9 的 go/fo（gamelog 無此二欄，由 livelog 補）
             for grp, item in (("1", "主場" if vh == "2" else "客場"),
                               ("8", _month_of(gd)), ("9", _venue(venue))):
+                if support is not None:
+                    support.add(sno, "bat", hitter, grp, item)
                 cnt = bat_gofo.setdefault((hitter, grp, item), Counter())
                 cnt["ground_outs"] += delta.get("go", 0)
                 cnt["fly_outs"] += delta.get("fo", 0)
@@ -474,9 +521,11 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
             if h_country:
                 pbuckets.append(("3", "VS. 本土打者" if _is_local(hitter, h_country)
                                  else "VS. 外籍打者"))
+            if support is not None and complete and p_acnt == resp:
+                support.plate[sno, "pit", p_acnt] += 1
             for grp, item in pbuckets:
                 if support is not None:
-                    support.add((sno, "pit", p_acnt, grp, item))
+                    support.add(sno, "pit", p_acnt, grp, item, hitter if grp == "3" else None)
                 cnt = pit.setdefault((p_acnt, grp, item), Counter())
                 if p_acnt == resp:
                     for k, v in delta.items():
@@ -679,16 +728,19 @@ def _team_maps(year: int, kind: str) -> tuple[dict, dict, dict]:
     return name2code, own_b, own_p
 
 
-def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D"), *, support: set | None = None) -> dict:
+def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D"), *, support: Support | None = None) -> dict:
     """重算並寫回四張分項表（本季）。每 kind 一交易：DELETE 該 year+kind 全列後 INSERT。
 
     取代每日爬蟲的本季 apart 分項與 vs-team（生涯 9999 仍走爬蟲，Phase 2 再改）。
     寫回後官方爬值即被覆蓋——cpbl-verify-splits 僅對「新爬回的官方值」有對照意義。
+    ``support`` 只記場次編號，不分賽別，所以一次只能給一個賽別。
     """
+    if support is not None and len(kinds) != 1:
+        raise ValueError("support 一次只能記一個賽別")
     summary: dict = {}
     for kind in kinds:
-        bat_t1, bat_vt = calc_batting_t1(year, kind, None)
-        pit_t1, pit_vt = calc_pitching_t1(year, kind, None)
+        bat_t1, bat_vt = calc_batting_t1(year, kind, None, support)
+        pit_t1, pit_vt = calc_pitching_t1(year, kind, None, support)
         bat_t2, pit_t2, bat_gofo, diag = calc_t2(year, kind, None, None, support)
         if diag["unknown_action"]:
             raise ValueError(f"未知打席結果詞彙，中止寫入：{dict(diag['unknown_action'])}")
@@ -697,6 +749,8 @@ def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D"), *, support: set
         bat_t1.update(bat_t2)
         pit_t1.update(pit_t2)
         name2code, own_b, own_p = _team_maps(year, kind)
+        if support is not None:
+            support.use_team_codes(name2code)
         bs_cnt = _blown_saves(year, kind)
 
         b_rows = []
