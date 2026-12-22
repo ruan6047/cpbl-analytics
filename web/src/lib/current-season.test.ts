@@ -69,3 +69,46 @@ test("本季改變後，不帶球季的同一路徑換鍵、不再拿到舊季�
   assert.equal((await cachedApiJson<S>(BASE, "/api/v1/standings", 600)).current_season, 2027);
   assert.deepEqual(shared.keys.map((k) => k[4]), ["season=2026", "season=2027"]);
 });
+
+// ── 審核 r1 F2：查本季與查資料可能由不同 API 行程回答（部署交替、各行程更新時間不同）──────────
+/** 查本季回 asked；查資料回 answered()，標頭由 header 決定（回 null＝舊版 API，沒有標頭）。 */
+function splitApi(asked: number, answered: () => number, header = (s: number): string | null => String(s)) {
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).includes("/api/v1/seasons")) return new Response(JSON.stringify({ years: [2026], current_season: asked }));
+    calls.push(String(url));
+    const s = answered(), h = header(s);
+    return new Response(JSON.stringify({ current_season: s }), { headers: h == null ? {} : { "X-Cpbl-Season": h } });
+  }) as typeof fetch;
+}
+const readStandings = () => cachedApiJson<{ current_season: number }>(BASE, "/api/v1/standings", 600);
+
+test("資料由還沒切季的行程回答：照常顯示、不存進新球季的鍵，之後拿到新球季", async () => {
+  const shared = memorySharedCache();
+  setSharedCacheForTest(shared.impl);
+  let answered = 2026;
+  splitApi(2027, () => answered);
+  assert.equal((await readStandings()).current_season, 2026);
+  assert.equal(shared.store.size, 0);
+  answered = 2027;
+  assert.equal((await readStandings()).current_season, 2027);
+  assert.equal(shared.store.size, 1);
+  await readStandings();
+  assert.equal(calls.length, 2, "球季一致的回應照常共用");
+});
+
+test("回應途中切季：與任何鍵都不相符，不存", async () => {
+  const shared = memorySharedCache();
+  setSharedCacheForTest(shared.impl);
+  splitApi(2026, () => 2027, () => "2026-2027");
+  await readStandings();
+  assert.equal(shared.store.size, 0);
+});
+
+test("舊版 API 沒有標頭：照原本方式共用", async () => {
+  const shared = memorySharedCache();
+  setSharedCacheForTest(shared.impl);
+  splitApi(2026, () => 2026, () => null);
+  await readStandings();
+  await readStandings();
+  assert.deepEqual([calls.length, shared.store.size], [1, 1]);
+});

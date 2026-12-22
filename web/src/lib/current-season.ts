@@ -5,7 +5,7 @@
 //   - 本季由 API 決定（/api/v1/seasons 的 current_season），⛔ 不用主機年份推。
 //   - 行程內記 60 秒；台北日期一換就作廢，開幕日 00:00 不必等。
 //   - 取不到不拋錯：沿用上次的值，10 秒內不重試（API 掛掉時不讓每個請求都多等一次逾時）；
-//     從未取得時回 "unknown"，拿到後自然換鍵。
+//     從未取得時回 "unknown"（與任何回應的球季都不符，期間不共用，見 api-cache.ts），拿到後自然換鍵。
 import { fetchApiJson } from "./fetch-result.ts";
 import { taipeiDate } from "./taipei-date.ts";
 

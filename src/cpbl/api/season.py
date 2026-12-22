@@ -98,6 +98,34 @@ def current_season() -> int:
     return fallback
 
 
+class SeasonHeaderMiddleware:
+    """每個回應帶 ``X-Cpbl-Season``：這個行程處理該請求時的本季。
+
+    前端的跨請求快取鍵含本季，但查本季與查資料是兩個請求，可能由不同行程回答（部署新舊容器交替、各行程
+    更新時間不同）。前端只在標頭與鍵一致時才存（``web/src/lib/api-cache.ts``）。處理途中換季時回
+    ``舊-新``，刻意不等於任何鍵。純 ASGI，不改內容與狀態碼。
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        before = current_season()
+
+        async def send_with_season(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                after = current_season()
+                value = str(after) if after == before else f"{before}-{after}"
+                headers = [*message.get("headers", []), (b"x-cpbl-season", value.encode("ascii"))]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_season)
+
+
 def reset_for_test() -> None:
     """清掉行程狀態。產品程式不得呼叫。"""
     global _openings, _floor, _fallback_logged

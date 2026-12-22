@@ -5,12 +5,14 @@
 //   - HTTP 非 2xx、斷線、逾時、壞 JSON 一律在被快取函式內拋 ApiError → 不寫入快取；轉成區塊降級
 //     （settle／SourceUnavailable／metadata 中性標題）全部在快取外處理。⛔ 不可在被快取函式內 catch 後回傳
 //     null／空陣列／錯誤值，否則降級結果會被保存，API 恢復後下一次請求仍顯示錯誤（違反驗收 3）。
-//   - 內層 fetch 是 no-store（fetchApiJson）：防止 Next 另存一份原始 HTTP 回應（例如 HTTP 200 的壞 JSON），
+//   - 內層 fetch 是 no-store（fetchApi）：防止 Next 另存一份原始 HTTP 回應（例如 HTTP 200 的壞 JSON），
 //     那份會繞過上述「只存成功解析」的規則。
+//   - 回應的本季與鍵的本季不同就不存（#490）：查本季與查資料可能由不同 API 行程回答，存了會讓舊球季內容
+//     留在新球季的鍵裡。內容照常回給這次請求。
 //   - 即時端點不走這裡（api.ts 的 getLive／live journey）。
 import { unstable_cache } from "next/cache";
 import { cacheSeason } from "./current-season.ts";
-import { fetchApiJson } from "./fetch-result.ts";
+import { fetchApi } from "./fetch-result.ts";
 
 /** 快取格式版本：改變快取內容形狀或鍵的組成時要遞增，避免讀到舊格式。 */
 export const API_CACHE_FORMAT = "cpbl-490-v3-json-1";
@@ -32,8 +34,19 @@ export function setSharedCacheForTest(impl: SharedCache | null): void {
 export const apiCacheKey = (base: string, path: string, ttlSeconds: number, season: string) =>
   [API_CACHE_FORMAT, base, path, `ttl=${ttlSeconds}`, `season=${season}`];
 
-/** 取 API JSON，成功結果依 TTL 跨請求共用；失敗拋 ApiError、不進快取。 */
+/** 取 API JSON，成功結果依 TTL 跨請求共用；失敗拋 ApiError、不進快取。球季不符時回資料但不共用。 */
 export async function cachedApiJson<T>(base: string, path: string, ttlSeconds: number): Promise<T> {
   const season = await cacheSeason(base);
-  return sharedCache(() => fetchApiJson<T>(base, path), apiCacheKey(base, path, ttlSeconds, season), ttlSeconds);
+  const unshared: T[] = [];
+  try {
+    return await sharedCache(async () => {
+      const r = await fetchApi<T>(base, path);
+      if (r.season == null || r.season === season) return r.data;
+      unshared.push(r.data);
+      throw new Error(`season mismatch: key=${season} response=${r.season} ${path}`); // 拋錯是唯一不寫入的方式
+    }, apiCacheKey(base, path, ttlSeconds, season), ttlSeconds);
+  } catch (error) {
+    if (unshared.length > 0) return unshared[0];
+    throw error;
+  }
 }

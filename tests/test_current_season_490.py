@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime
 
 import psycopg
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cpbl import db
@@ -284,6 +285,42 @@ def test_season_correction_does_not_serve_content_computed_in_the_wrong_season(m
         response_cache.CACHE.refresh_key(key)
     _load({"2026": "2026-03-28", "2027": "2027-04-02"})
     assert no_season_param() == 2026
+
+
+# ---------------------------------------------------------------- 回應標頭（前端快取綁定，審核 r1 F2）
+def _season_app(handler) -> TestClient:
+    a = FastAPI()
+    a.get("/x")(handler)
+    a.add_middleware(season.SeasonHeaderMiddleware)
+    return TestClient(a)
+
+
+def test_every_response_says_which_season_answered(monkeypatch) -> None:
+    _load(JSON_BOTH)
+    _set_today(monkeypatch, D(2027, 3, 26))
+    client = _season_app(lambda: {})
+    assert client.get("/x").headers["x-cpbl-season"] == "2026"
+    _set_today(monkeypatch, D(2027, 3, 27))
+    assert client.get("/x").headers["x-cpbl-season"] == "2027"
+
+
+def test_response_spanning_the_switch_matches_neither_season(monkeypatch) -> None:
+    _load(JSON_BOTH)
+    _set_today(monkeypatch, D(2027, 3, 26))
+
+    def slow() -> dict:
+        _set_today(monkeypatch, D(2027, 3, 27))
+        return {}
+
+    assert _season_app(slow).get("/x").headers["x-cpbl-season"] == "2026-2027"
+
+
+def test_real_app_sends_the_season_header(monkeypatch) -> None:
+    _load(JSON_BOTH)
+    _set_today(monkeypatch, D(2027, 1, 15))
+    monkeypatch.setattr(standings, "conn", _years_conn([2026]))
+    r = TestClient(app).get("/api/v1/seasons")
+    assert (r.json()["current_season"], r.headers.get("x-cpbl-season")) == (2026, "2026")
 
 
 def test_prewarm_jobs_use_the_season_at_call_time(monkeypatch) -> None:
