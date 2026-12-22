@@ -132,8 +132,8 @@ export function ManagersTable({ managers }: { managers: Manager[] }) {
     <section>
       <div className="mb-3 flex items-center gap-2">
         <h2 className="text-lg font-bold tracking-[0.04em]">歷任總教練</h2>
-        {/* 需求方 2026-12-22 定稿（#498）。沒標 ● 的列可能跨到 2026（本站計算），所以只講 2025 年以前的來源 */}
-        <InfoDot label="歷任總教練說明" content={["標 ● 的戰績由本站逐場計算；沒標的，2025 年以前來自維基百科。", "季後賽「—」表示來源沒有資料。"]} />
+        {/* 需求方 2026-12-23 定稿（#498）。沒標 ● 的列可能跨到 2026（本站計算），所以只講 2025 年以前的來源：維基百科，有誤的依台灣棒球維基館等校正（#494） */}
+        <InfoDot label="歷任總教練說明" content={["標 ● 的戰績由本站逐場計算；沒標的，2025 年以前來自維基百科、台灣棒球維基館等來源。", "季後賽「—」表示來源沒有資料。"]} />
       </div>
       <DataTable
         columns={[
