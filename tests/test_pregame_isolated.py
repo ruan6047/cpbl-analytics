@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -449,7 +450,103 @@ def test_suspended_game_with_partial_score_is_not_a_result(pg, box):
     p = _versions()[0][3]
     assert [t["record"] for t in p["teams"]] == [{"w": 4, "l": 3, "form": "4-3"}, {"w": 3, "l": 4, "form": "3-4"}]
     assert p["gaps"] == [] and p["data_through"] == "2026-08-07"
-    assert p["teams"][1]["bullpen"][0]["holds"] == 7
+    pen = p["teams"][1]["bullpen"][0]
+    assert pen["holds"] == 7
+    # 中止那天的球數只有一部分：燈號是未知，已知的球數照列。
+    assert [(d["offset"], d["complete"], d["pitches"]) for d in pen["load"]["days"]] == [
+        (3, True, 12), (2, False, 12 if box else 0), (1, True, 0)]
+    assert {b["load"]["level"] for t in p["teams"] for b in t["bullpen"]} == {"unknown"}
+
+
+def test_pitcher_seen_only_in_a_suspended_game_is_listed_as_unknown(pg):
+    """合成資料：只在中止那一場投過球的後援投手要列出並標未知；續賽日公布、比賽日移到之後也一樣。"""
+    late = "4000000077"
+    with db.conn() as c:
+        _schedule(c, 8, date(2026, 8, 8), result="2", seen=NOON)
+        c.execute("UPDATE cpbl.games SET away_score = 1, home_score = 0 WHERE game_sno = 8")
+        c.execute("UPDATE cpbl.pitching_gamelog SET pitcher_acnt = %s WHERE game_sno = 8 AND pitcher_acnt = %s",
+                  (late, RELIEF[HOME]))
+    _run()
+    with db.conn() as c:
+        _schedule(c, 8, DAY + timedelta(days=9), result="2", seen=NOON + timedelta(minutes=1))
+        c.execute("UPDATE cpbl.games SET game_date = %s, orig_date = '2026-08-08', delay_kind = '保留' WHERE game_sno = 8",
+                  (DAY + timedelta(days=9),))
+    _run(NOON + timedelta(minutes=30))
+    for row in _versions():
+        pen = {b["player_id"]: b for b in row[3]["teams"][1]["bullpen"]}
+        assert late in pen, row[0]
+        assert (pen[late]["load"]["level"], pen[late]["holds"]) == ("unknown", 0)
+
+
+@pytest.mark.parametrize(("result", "level"), [("0", "low"), ("2", "unknown")])
+def test_suspended_farm_game_makes_the_load_unknown(pg, result, level):
+    """負荷也看二軍登板：二軍那場保留時同樣是未知。"""
+    farm = AWAY[:-3] + "022"
+    with db.conn() as c:
+        _game(c, 7001, date(2026, 8, 9), away=farm, home=OTHER, score=(1, 0), kind="D")
+        _schedule(c, 7001, date(2026, 8, 9), away=farm, home=OTHER, result=result, kind="D")
+        for vht in ("1", "2"):
+            c.execute("INSERT INTO cpbl.pitching_gamelog (year, kind_code, game_sno, pitcher_acnt, pitcher_name, "
+                      "visiting_home_type, role_type, pitch_cnt) VALUES (2026,'D',7001,%s,'二軍',%s,'先發',50)",
+                      (f"500000000{vht}", vht))
+    _run()
+    assert {b["load"]["level"] for b in _versions()[0][3]["teams"][0]["bullpen"]} == {level}
+
+
+def test_resumed_result_arriving_after_the_box_makes_a_new_version(pg):
+    """比分與 box 先進庫，官方稍後才把前一場由保留改成完成：下一場要補進那一場。"""
+    with db.conn() as c:
+        _schedule(c, 8, date(2026, 8, 8), result="2", seen=NOON)
+    _run()
+    assert _versions()[0][3]["teams"][0]["record"]["form"] == "4-3"
+    with db.conn() as c:
+        _schedule(c, 8, date(2026, 8, 8), result="0", seen=NOON + timedelta(minutes=5), tag="後來完成")
+    assert _run(NOON + timedelta(minutes=30))["version"] == 2
+    assert _versions()[1][3]["teams"][0]["record"]["form"] == "4-4"
+
+
+@pytest.mark.parametrize("change", [
+    lambda: _exec("INSERT INTO cpbl.game_completion_evidence (year, kind_code, game_sno, evidence_kind) "
+                  "VALUES (2026,'A',9,'official_box_final')"),
+    lambda: _exec("UPDATE cpbl.players SET name = '新名字' WHERE id = %s", (HIT[AWAY][0],)),
+    lambda: _exec("UPDATE cpbl.pitching_seasons SET h = 260 WHERE player_id = %s", (PIT[AWAY][0],)),
+    lambda: _exec("UPDATE cpbl.batting_seasons SET h = 60 WHERE player_id = %s", (HIT[HOME][0],)),
+], ids=["completion_evidence", "player_name", "pitching_seasons", "batting_seasons"])
+def test_every_kind_of_input_change_is_noticed(pg, change):
+    with db.conn() as c:  # 8/9 是 0:0、官方狀態不明的一場：只有完賽證據能讓它算數
+        _game(c, 9, date(2026, 8, 9))
+        _schedule(c, 9, date(2026, 8, 9), present=0)
+        _box(c, 9)
+    _announce((PIT[AWAY][0], PIT[HOME][0]))
+    assert _run()["version"] == 1
+    change()
+    assert _run(NOON + timedelta(minutes=30))["version"] == 2
+
+
+def test_fingerprint_covers_every_table_the_content_reads(pg):
+    """算內容時讀到的每一張表都要在輸入指紋裡；以後多讀一張而忘了加，這裡會失敗。"""
+    seen = set()
+
+    class Recorder:
+        def __init__(self, cur):
+            self._cur = cur
+
+        def execute(self, query, params=None):
+            seen.update(re.findall(r"cpbl\.(\w+)", query))
+            return self._cur.execute(query, params)
+
+        def __getattr__(self, name):
+            return getattr(self._cur, name)
+
+    _announce((PIT[AWAY][0], PIT[HOME][0]))
+    with db.conn() as c:
+        target = publisher.reader.read_targets(c.cursor(), NOON)[0][0]
+    _content(target, Recorder)
+    content, seen = set(seen), set()
+    with db.conn() as c:
+        publisher.reader.read_fingerprint(Recorder(c.cursor()), 2026)
+    assert {"games", "game_schedule_status_revisions", "batter_pitcher_matchups", "pitching_seasons"} <= content
+    assert content - seen == set()
 
 
 # —— 勝率：同一版只有一個數字，而且屬於這一場 ————————————————————————————

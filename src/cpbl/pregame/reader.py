@@ -106,13 +106,15 @@ _BATTING_SQL = f"""
      ORDER BY g.game_date, g.game_sno
 """
 
-_RELIEF_SQL = f"""
+# 列名只看「投過沒有」：保留賽中止前投過的人也要列出，那天的覆蓋會讓他標未知。
+_RELIEF_SQL = """
     SELECT p.pitcher_acnt, p.pitcher_name,
            CASE p.visiting_home_type WHEN '1' THEN g.away_team_code ELSE g.home_team_code END AS team_code
       FROM cpbl.pitching_gamelog p
       JOIN cpbl.games g ON g.year = p.year AND g.kind_code = p.kind_code AND g.game_sno = p.game_sno
      WHERE p.year = %(year)s AND p.kind_code = 'A' AND p.role_type IS DISTINCT FROM '先發'
-       AND g.game_date < %(target)s AND g.game_date >= %(lo)s AND {_DONE}
+       AND ((g.game_date < %(target)s AND g.game_date >= %(lo)s)
+            OR (g.delay_kind = '保留' AND g.orig_date < %(target)s AND g.orig_date >= %(lo)s))
        AND (g.away_team_code = ANY(%(teams)s) OR g.home_team_code = ANY(%(teams)s))
      ORDER BY g.game_date, g.game_sno
 """
@@ -148,15 +150,28 @@ _NAMES_SQL = """
       FROM unnest(%(ids)s::text[]) AS a(id)
 """
 
-#: 輸入指紋的來源：(表, 條件, 不計入的欄)。內容沒變就不重算、不載入對決母體。時間戳欄一律不計。
-_FINGERPRINT_TABLES = (
-    ("games", "year = %(year)s AND kind_code IN ('A', 'D')", ()),
-    ("batting_gamelog", "year = %(year)s AND kind_code = 'A'", ()),
-    ("pitching_gamelog", "year = %(year)s AND kind_code IN ('A', 'D')", ()),
-    ("pitching_game_flags", "year = %(year)s AND kind_code = 'A'", ("source_fetched_at",)),
-    ("batting_current", "year = %(year)s", ()),
-    ("pitching_current", "year = %(year)s", ()),
-    ("batter_pitcher_matchups", "year = 9999 AND kind_code = 'A'", ("updated_at",)),
+#: 輸入指紋的來源：(名稱, 列來源與條件, 計入的內容)。內容沒變就不重算、不載入對決母體；時間戳一律不計。
+#: ⛔ 算內容時多讀一張表就要加進來，漏了會讓舊版一路留到開打（測試會核對）。
+_FINGERPRINT_SOURCES = (
+    ("games", "cpbl.games t WHERE year = %(year)s AND kind_code IN ('A', 'D')", "to_jsonb(t)"),
+    # 只取完賽判定用得到的官方目前狀態；列的內容不變、只是換成另一列生效時也看得出來。
+    ("official_status", f"""(SELECT DISTINCT ON (kind_code, game_sno) kind_code, game_sno, raw_present_status, raw_game_result
+                               FROM cpbl.game_schedule_status_revisions
+                              WHERE year = %(year)s AND kind_code IN ('A', 'D')
+                              ORDER BY kind_code, game_sno, {OFFICIAL_SCHEDULE_ORDER_BY}) t""", "to_jsonb(t)"),
+    ("game_completion_evidence", "cpbl.game_completion_evidence t WHERE year = %(year)s AND kind_code IN ('A', 'D')",
+     "jsonb_build_array(kind_code, game_sno)"),
+    ("batting_gamelog", "cpbl.batting_gamelog t WHERE year = %(year)s AND kind_code = 'A'", "to_jsonb(t)"),
+    ("pitching_gamelog", "cpbl.pitching_gamelog t WHERE year = %(year)s AND kind_code IN ('A', 'D')", "to_jsonb(t)"),
+    ("pitching_game_flags", "cpbl.pitching_game_flags t WHERE year = %(year)s AND kind_code = 'A'",
+     "to_jsonb(t) - 'source_fetched_at'"),
+    ("batting_current", "cpbl.batting_current t WHERE year = %(year)s", "to_jsonb(t)"),
+    ("pitching_current", "cpbl.pitching_current t WHERE year = %(year)s", "to_jsonb(t)"),
+    ("batter_pitcher_matchups", "cpbl.batter_pitcher_matchups t WHERE year = 9999 AND kind_code = 'A'",
+     "to_jsonb(t) - 'updated_at'"),
+    ("batting_seasons", "cpbl.batting_seasons t", "to_jsonb(t)"),
+    ("pitching_seasons", "cpbl.pitching_seasons t", "to_jsonb(t)"),
+    ("players", "cpbl.players t", "jsonb_build_array(id, name)"),
 )
 
 
@@ -270,12 +285,11 @@ def read_starters(cur, target: dict) -> list[dict]:
 def read_fingerprint(cur, year: int) -> str:
     """全部輸入表的內容摘要。與場次無關，同一次執行只算一次。"""
     parts = []
-    for table, where, skip in _FINGERPRINT_TABLES:
-        body = "to_jsonb(t)" + "".join(f" - '{c}'" for c in skip)
-        cur.execute(f"SELECT count(*), COALESCE(sum(hashtextextended(({body})::text, 0)::numeric), 0) "
-                    f"FROM cpbl.{table} t WHERE {where}", {"year": year})
+    for name, source, body in _FINGERPRINT_SOURCES:
+        cur.execute(f"SELECT count(*), COALESCE(sum(hashtextextended(({body})::text, 0)::numeric), 0) FROM {source}",
+                    {"year": year})
         n, digest = cur.fetchone()
-        parts.append(f"{table}:{n}:{digest}")
+        parts.append(f"{name}:{n}:{digest}")
     return "|".join(parts)
 
 
@@ -355,7 +369,7 @@ def read_bullpens(cur, target: dict) -> dict[str, dict]:
     codes = [c for t in teams for c in (t, wr.farm_code(t)) if c]
     cur.execute(wr.WINDOW_GAMES_SQL, {"kinds": list(LOAD_KINDS), "teams": codes, "as_of": day - timedelta(days=1),
                                       "lo": day - timedelta(days=3), "hi": day - timedelta(days=1)})
-    window = [g for g in _dicts(cur) if not _rained_out(cur, g)]
+    window = [g for g in (_as_done(cur, g) for g in _dicts(cur)) if not _rained_out(cur, g)]
     names = read_names(cur, target["year"], ids)
     out = {}
     for t in teams:
@@ -367,6 +381,14 @@ def read_bullpens(cur, target: dict) -> dict[str, dict]:
              "holds": int((counts.get(p) or {}).get("holds") or 0), "load": bullpen_load(day, apps[p], cov)}
             for p, n in who[t].items())
     return out
+
+
+def _as_done(cur, game: dict) -> dict:
+    """窗口場次由季後賽共用的查詢讀出，保留賽的部分比分在那裡算完賽；改成與 :data:`_DONE` 相同的口徑。"""
+    if game["completed"]:
+        _, row = official_status(_official_rows(cur, game["year"], game["kind_code"], game["game_sno"]))
+        return {**game, "completed": str((row or {}).get("raw_game_result") or "") != "2"}
+    return game
 
 
 def _rained_out(cur, game: dict) -> bool:
