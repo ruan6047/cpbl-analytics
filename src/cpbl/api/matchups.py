@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from cpbl.api.season import current_season
 from cpbl.models.matchup_insights import (
     _WOBA_WEIGHTS,
     Hyperparameters,
@@ -219,11 +220,11 @@ def overlay_display_names(
 # 投手官方季表只有總安打 h（無 1B/2B/3B 細分），以聯盟非全壘打長打比例拆分（HR 精確、
 # 長打分佈屬 BABIP 噪音，用聯盟比例是可驗證近似）。投手 wOBA 分母 ≈ BF − IBB。
 
-_CAREER_BOUNDS = (1990, 2026)
+_CAREER_FROM = 1990  # 生涯母體起始年；上界是本季（#490），開幕日起自動納入新球季
 _UNIVERSE_TTL_SECONDS = 3600
-_universe_cache: dict[tuple[str, int, int], tuple[float, InsightUniverse]] = {}
+_universe_cache: dict[tuple[str, int, int, int], tuple[float, InsightUniverse]] = {}
 
-# 完整永久季表優先；尚未留存的 2026 才補 current，避免同年機會數加倍。
+# 完整永久季表優先；永久季表還沒有的年份才補 current，避免同年機會數加倍。
 _BATTING_OFFICIAL_SQL = """
 WITH src AS (
   SELECT player_id, year AS yr, ab, h, b2, b3, hr, bb, ibb, hbp, sf
@@ -231,7 +232,7 @@ WITH src AS (
   UNION ALL
   SELECT player_id, year AS yr, ab, h, b2, b3, hr, bb, ibb, hbp, sf
   FROM cpbl.batting_current
-  WHERE year = 2026 AND year NOT IN (SELECT DISTINCT year FROM cpbl.batting_seasons)
+  WHERE year NOT IN (SELECT DISTINCT year FROM cpbl.batting_seasons)
 )
 SELECT player_id, sum(ab), sum(h), sum(b2), sum(b3), sum(hr),
        sum(bb), sum(ibb), sum(hbp), sum(sf)
@@ -245,7 +246,7 @@ WITH src AS (
   UNION ALL
   SELECT player_id, year AS yr, pa AS bf, h, hr, bb, ibb, hbp
   FROM cpbl.pitching_current
-  WHERE year = 2026 AND year NOT IN (SELECT DISTINCT year FROM cpbl.pitching_seasons)
+  WHERE year NOT IN (SELECT DISTINCT year FROM cpbl.pitching_seasons)
 )
 SELECT player_id, sum(bf), sum(h), sum(hr), sum(bb), sum(ibb), sum(hbp)
 FROM src WHERE yr BETWEEN %(lo)s AND %(hi)s GROUP BY player_id
@@ -414,12 +415,12 @@ def load_insight_universe(
     cur: Any, kind_code: str, from_year: int, to_year: int
 ) -> InsightUniverse:
     """讀取（或重用快取的）洞察母體；baseline 取官方完整季表，scope 邊界互斥。"""
-    key = (kind_code, from_year, to_year)
+    lo, hi = (_CAREER_FROM, current_season()) if from_year >= 9999 else (from_year, to_year)
+    key = (kind_code, from_year, to_year, hi)  # 含上界：換季後不沿用去年的母體
     cached = _universe_cache.get(key)
     now = _time.monotonic()
     if cached and now - cached[0] < _UNIVERSE_TTL_SECONDS:
         return cached[1]
-    lo, hi = _CAREER_BOUNDS if from_year >= 9999 else (from_year, to_year)
     cur.execute(_BATTING_OFFICIAL_SQL, {"lo": lo, "hi": hi})
     batter_rows = cur.fetchall()
     cur.execute(_PITCHING_OFFICIAL_SQL, {"lo": lo, "hi": hi})
