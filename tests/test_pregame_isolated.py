@@ -78,7 +78,7 @@ def pg(migrated, monkeypatch):
             c.execute("""TRUNCATE cpbl.games, cpbl.batting_gamelog, cpbl.pitching_gamelog, cpbl.pitching_game_flags,
                          cpbl.game_schedule_status_revisions, cpbl.batter_pitcher_matchups, cpbl.batting_seasons,
                          cpbl.pitching_seasons, cpbl.batting_current, cpbl.pitching_current, cpbl.game_livelog,
-                         cpbl.game_plate_appearances, cpbl.game_recap_builds, cpbl.players,
+                         cpbl.game_plate_appearances, cpbl.game_recap_builds, cpbl.players, cpbl.game_completion_evidence,
                          cpbl.pregame_snapshots CASCADE""")
             c.execute("SET session_replication_role = origin")
             _seed(c)
@@ -419,7 +419,7 @@ def test_suspended_game_freezes_and_reads_back_the_version_before_it_started(pg,
 @pytest.mark.parametrize(("change", "reason"), [
     ({"at": "00:00:00"}, "start_time_unknown"),
     ({"result": "1"}, "official_postponed"),
-    ({"result": "0"}, "official_final"),
+    ({"result": "0"}, "already_played"),  # 官方標完賽的 0:0：共用完成判定先擋下
     ({"play_ball": "Y"}, "already_started"),
     ({"home": OTHER}, "schedule_mismatch"),
 ])
@@ -427,6 +427,23 @@ def test_games_that_must_not_be_published(pg, change, reason):
     with db.conn() as c:
         _schedule(c, SNO, DAY, seen=NOON, **change)
     assert _run()["reason"] == reason
+    assert _versions() == []
+
+
+def test_scoreless_tie_with_completion_evidence_is_played(pg):
+    _exec("INSERT INTO cpbl.game_completion_evidence (year, kind_code, game_sno, evidence_kind) "
+          "VALUES (2026, 'A', %s, 'official_box_final')", (SNO,))
+    assert _run()["reason"] == "already_played"
+    assert _versions() == []
+
+
+def test_partial_score_moved_to_tomorrow_is_not_an_unplayed_game(pg):
+    """保留賽帶著部分比分改排到明天：完成判定的日期界線若停在今天，會被當成未開賽。"""
+    tomorrow = DAY + timedelta(days=1)
+    with db.conn() as c:
+        _schedule(c, SNO, tomorrow, seen=NOON)
+        c.execute("UPDATE cpbl.games SET game_date = %s, away_score = 1 WHERE game_sno = %s", (tomorrow, SNO))
+    assert _run()["reason"] == "already_played"
     assert _versions() == []
 
 

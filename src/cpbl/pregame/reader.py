@@ -29,12 +29,14 @@ LOAD_KINDS = ("A", "D")
 _CAREER = 9999
 
 _DONE = completed_games_sql_with_evidence("g", "%(as_of)s")
+#: 選場用同一套完成判定，日期界線刻意放到選場上限：保留賽帶著部分比分改排到明天，也算已開打。
+_PLAYED = completed_games_sql_with_evidence("g", "%(hi)s")
 
 # 選場：還沒有比分、box、逐打席的一軍例行賽。官方狀態與開賽時刻另由 :func:`read_targets` 判。
-_TARGET_SQL = """
+_TARGET_SQL = f"""
     SELECT g.year, g.kind_code, g.game_sno, g.game_date, g.venue, g.delay_kind,
            g.away_team_code, g.away_team_name, g.home_team_code, g.home_team_name,
-           COALESCE(g.home_score, 0) + COALESCE(g.away_score, 0) > 0
+           COALESCE({_PLAYED}, FALSE)
              OR EXISTS (SELECT 1 FROM cpbl.batting_gamelog b
                          WHERE b.year = g.year AND b.kind_code = g.kind_code AND b.game_sno = g.game_sno)
              OR EXISTS (SELECT 1 FROM cpbl.pitching_gamelog p
