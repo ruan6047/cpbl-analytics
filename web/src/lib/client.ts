@@ -205,7 +205,7 @@ export const detail = {
       exec_tenures?: { team: string; role: string | null; from: number | null; to: number | null }[];
       medals?: { color: string; competition: string | null; event: string | null; year: number | null }[];
       official_coach_tenures?: { year: number; team_code: string; team_name: string | null; pos: string; uniform_no: string | null }[];
-      manager_stats?: { team_code: string; team_name: string | null; era_name: string | null; from_year: number | null; to_year: number | null; g: number | null; w: number | null; l: number | null; ties: number | null; win_pct: number | null; postseason: number | null; championships: number | null; not_yet_played?: boolean }[];
+      manager_stats?: { team_code: string; team_name: string | null; era_name: string | null; from_year: number | null; to_year: number | null; g: number | null; w: number | null; l: number | null; ties: number | null; win_pct: number | null; postseason: number | null; championships: number | null; not_yet_played?: boolean; record_unverified?: boolean }[];
       coach_ambiguous?: boolean;
       coach_history?: { phase: string; league: string | null; team_raw: string; team_code: string | null; pos: string; from_year: number | null; to_year: number | null; needs_review: boolean }[];
     }>(`/api/v1/players/${id}/career`),
