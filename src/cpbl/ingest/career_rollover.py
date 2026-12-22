@@ -19,7 +19,8 @@
    前提是同步會保留更新時間；若每一組都沒有過半的同一批，表示前提不成立，本項不作判準並在輸出寫明。
 
 ``fix-stale`` 只處理 2026 已知的 4 筆二軍打擊「八月」過期列（條件寫死，球員代號由執行者輸入、不進 repo），
-連同第 2 項另外抓到的列；其他年度或形狀一律拒絕。第 3 項列出而第 2 項解釋不了的列不自動刪。
+連同第 2 項另外抓到的列；其他年度或形狀一律拒絕。名單必須正好是等式不符的那 4 筆，等式成立的過期列不列入。
+第 3 項列出而第 2 項解釋不了的列不自動刪。
 
 結束碼：0＝可結轉／已完成；1＝被擋下（原因在輸出的 ``reasons``），資料庫未變更。
 """
@@ -194,7 +195,11 @@ def _total(rows: Iterable[tuple[int, ...]], width: int) -> tuple[int, ...]:
 
 
 def batch_check(state: State, explained: Collection[tuple[str, Key]]):
-    """回傳（可否作為判準, 各組的更新時間分布, 不屬於最新一批又沒有解釋的列）。"""
+    """回傳（可否作為判準, 各組的更新時間分布, 不屬於最新一批又沒有解釋的列）。
+
+    ``explained``＝逐場檢查已判定過期的當季列。沒有歷史基底時，同鍵的生涯列是由它算出來的，之後的重算也不會
+    再寫到，所以兩邊都停在舊時間；修正後的複查會再確認它真的消失或重建了。
+    """
     held, groups, old = [], [], []
     for (side, scope), stamps in sorted(state.stamps.items()):
         for kind in KINDS:
@@ -207,7 +212,7 @@ def batch_check(state: State, explained: Collection[tuple[str, Key]]):
             groups.append({"side": side, "scope": scope, "kind": kind, "rows": len(mine), "batches": len(batches),
                            "newest": [[ts.isoformat(), batches[ts]] for ts in sorted(batches, reverse=True)[:5]]})
             old.extend((side, scope, key) for key, ts in sorted(mine.items())
-                       if ts != latest and not (scope == "season" and (side, key) in explained))
+                       if ts != latest and (side, key) not in explained)
     if all(held):
         return True, groups, old
     return (None if any(held) else False), groups, []
@@ -280,7 +285,7 @@ def fix_stale(store, season: int, closed: Collection[str], expect: str, acnts: C
               and state.stamps["batting", "season"][key] < PINNED_BEFORE}
     _require(len(acnts) == len(set(acnts)) == PINNED_ROWS and len(pinned) == PINNED_ROWS and pinned <= stale,
              "pinned_rows_not_four")
-    _require({(side, key) for side, key, *_ in found.mismatches} <= stale, "mismatch_outside_stale_rows")
+    _require({(side, key) for side, key, *_ in found.mismatches} == pinned, "mismatch_is_not_the_pinned_rows")
     _require(len(stale) <= MAX_DELETE, "too_many_stale_rows")
 
     fingerprint = store.fingerprint()

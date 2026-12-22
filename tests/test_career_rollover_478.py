@@ -68,13 +68,16 @@ class Store:
         self.career[side][key] = base if season is None else season if base is None else add(base, season)
         self.stamp[side, "career", key] = NEW
 
-    def stale(self, side, key, value, *, in_career):
-        """留在當季表、逐場列已經沒有的過期列；``in_career``＝生涯列也是用它算出來的。"""
+    def stale(self, side, key, value, *, in_career, career_at=NEW):
+        """留在當季表、逐場列已經沒有的過期列；``in_career``＝生涯列也是用它算出來的。
+
+        正式資料的那一筆沒有歷史基底：之後的生涯重算不會再寫到它，所以生涯列也停在舊時間（``career_at=OLD``）。
+        """
         self.season[side][key] = value
         self.stamp[side, "season", key] = OLD
         if in_career:
             self.career[side][key] = add(self.career[side].get(key, (0,) * len(value)), value)
-            self.stamp[side, "career", key] = NEW
+            self.stamp[side, "career", key] = career_at
 
     # -- PgStore 介面
     def later_rows(self):
@@ -265,11 +268,12 @@ def test_one_sided_keys_do_not_pass_as_zero(missing):
 
 # ------------------------------------------------------------------ 檢查甲與檢查乙
 
-def test_row_stale_in_both_season_and_career_is_caught_by_the_gamelog_check():
+@pytest.mark.parametrize("career_at", [NEW, OLD])
+def test_row_stale_in_both_season_and_career_is_caught_by_the_gamelog_check(career_at):
     """「0＋1＝1」：沒有歷史基底時等式照樣成立，只有逐場加總看得出來。"""
     store = healthy()
     key = ("D", "P2", "8", 7, "七月")
-    store.stale("batting", key, bat(1), in_career=True)
+    store.stale("batting", key, bat(1), in_career=True, career_at=career_at)
     report = cr.plan(store, 2026, CLOSED)
     assert report["equation"]["cells"] == 0
     assert report["state"] == "blocked" and report["reasons"] == ["stale_season_rows"]
@@ -350,13 +354,46 @@ def test_known_four_rows_are_removed_and_career_stays():
     assert store.base["batting"]["D", "F1", *AUGUST] == bat(28)
 
 
-def test_career_is_rebuilt_once_when_the_removed_row_was_counted_in_it():
+@pytest.mark.parametrize("career_at", [NEW, OLD])
+def test_career_is_rebuilt_once_when_the_removed_row_was_counted_in_it(career_at):
     store = with_known_stale_rows()
     key = ("D", "P2", "8", 7, "七月")
-    store.stale("batting", key, bat(1), in_career=True)
+    store.stale("batting", key, bat(1), in_career=True, career_at=career_at)
     result = cr.fix_stale(store, 2026, CLOSED, digest(store), PINNED)
     assert result["deleted"] == 5 and result["rebuilt_kinds"] == ["D"]
     assert key not in store.career["batting"] and cr.plan(store, 2026, CLOSED)["state"] == "ready"
+
+
+def test_old_career_row_that_the_rebuild_does_not_reach_rolls_back():
+    """刪掉過期的當季列之後，同鍵的生涯列若仍是舊的又沒有重建到，就不算處理完。"""
+    store = with_known_stale_rows()
+    store.stamp["batting", "career", ("D", "F1", *AUGUST)] = OLD
+    refused, _ = attempt(store, cr.fix_stale, 2026, CLOSED, digest(store), PINNED)
+    assert refused.reasons == ("readback_unexplained_old_rows",)
+
+
+@pytest.mark.parametrize(("side", "key"), [
+    ("batting", ("D", "P2", "1", 1, "主場")),    # 同一名球員、別的分項
+    ("batting", ("D", "P1", *AUGUST)),           # 別的球員、同一個分項
+    ("batting", ("A", "P2", "8", 7, "七月")),    # 同一名球員、同一個分項、別的賽別
+    ("batting", ("D", "P2", "3", 1, "左投")),    # 逐打席群：沒有逐場加總可比
+    ("batting", ("D", "OLD1", "1", 1, "主場")),  # 只有基底、當季沒有列
+    ("pitching", ("D", "T1", "9", 8, "八月")),
+    ("pitching", ("D", "T1", "3", 1, "左打")),
+])
+def test_other_old_career_rows_still_block(side, key):
+    """只有「同鍵的當季列已判定過期」才算有解釋；其餘停在舊時間的生涯列照樣擋下，也不會順手被修正。"""
+    store = with_known_stale_rows()
+    store.stale("batting", ("D", "P2", "8", 7, "七月"), bat(1), in_career=True, career_at=OLD)
+    store.seed("batting", ("A", "P2", "8", 7, "七月"), bat(5))
+    assert not cr.plan(store, 2026, CLOSED)["batch_check"]["unexplained"]
+    store.stamp[side, "career", key] = OLD
+    report = cr.plan(store, 2026, CLOSED)
+    assert [(row["scope"], row["key"]) for row in report["batch_check"]["unexplained"]] == [("career", [side, *key])]
+    assert "unexplained_old_rows" in report["reasons"]
+    for action, extra in ((cr.fix_stale, (PINNED,)), (cr.apply, ())):
+        refused, changed = attempt(store, action, 2026, CLOSED, report["digest"], *extra)
+        assert "unexplained_old_rows" in refused.reasons and not changed
 
 
 def test_two_kinds_needing_a_rebuild_stop():
@@ -410,6 +447,20 @@ def test_pinned_player_list_must_name_exactly_those_four(acnts):
     assert refused.reason == "pinned_rows_not_four" and not changed
 
 
+def test_pinned_rows_must_be_the_ones_that_break_the_equation():
+    """正式資料有五筆同形狀的過期列，其中一筆等式照樣成立；名單拿它頂替已知四筆之一就不收。"""
+    store = with_known_stale_rows()
+    del store.season["batting"]["D", "P2", *AUGUST], store.career["batting"]["D", "P2", *AUGUST]
+    del store.stamp["batting", "season", ("D", "P2", *AUGUST)], store.stamp["batting", "career", ("D", "P2", *AUGUST)]
+    del store.gamelog["batting", "D"]["P2", "8", "八月"]
+    store.seed("batting", ("D", "P2", "8", 7, "七月"), None, bat(7, hits=2, ground_outs=3))
+    store.stale("batting", ("D", "P2", *AUGUST), bat(1), in_career=True, career_at=OLD)
+    assert cr.plan(store, 2026, CLOSED)["gamelog_check"]["stale_count"] == 5
+    refused, changed = attempt(store, cr.fix_stale, 2026, CLOSED, digest(store), (*PINNED[:3], "P2"))
+    assert refused.reason == "mismatch_is_not_the_pinned_rows" and not changed
+    assert cr.fix_stale(store, 2026, CLOSED, digest(store), PINNED)["deleted"] == 5
+
+
 def test_correction_is_for_2026_only_and_needs_the_planned_state():
     store = with_known_stale_rows()
     assert attempt(store, cr.fix_stale, 2027, CLOSED, digest(store), PINNED)[0].reason == "pinned_fix_is_2026_only"
@@ -420,7 +471,7 @@ def test_mismatch_not_caused_by_a_stale_row_blocks_the_correction():
     store = with_known_stale_rows()
     store.career["batting"]["A", "P1", "3", 1, "左投"] = bat(46)
     refused, changed = attempt(store, cr.fix_stale, 2026, CLOSED, digest(store), PINNED)
-    assert refused.reason == "mismatch_outside_stale_rows" and not changed
+    assert refused.reason == "mismatch_is_not_the_pinned_rows" and not changed
 
 
 # ------------------------------------------------------------------ lane 防護
@@ -577,17 +628,26 @@ def test_postgres_fix_then_rollover_then_repeat(isolated_db, monkeypatch, capsys
             c.execute("INSERT INTO cpbl.batting_splits (year, kind_code, acnt, item_group_code, item_index, item_name, "
                       "item_note, plate_appearances, at_bats, updated_at) "
                       "VALUES (2026, 'D', %s, '8', 8, '八月', '8', 1, 1, %s)", (acnt, OLD))
+        for year in (2026, 9999):
+            c.execute("INSERT INTO cpbl.batting_splits (year, kind_code, acnt, item_group_code, item_index, item_name, "
+                      "item_note, plate_appearances, at_bats, updated_at) "
+                      "VALUES (%s, 'D', 'P1', '8', 9, '九月', '9', 1, 1, %s)", (year, OLD))
     before = {side: _rows(query) for side, query in CAREER_ROWS.items()}
     season = ("--from-season", "2026")
 
     code, report = _cli(monkeypatch, capsys, "plan", *season)
     assert code == 1 and set(report["reasons"]) == {"equation_mismatch", "stale_season_rows"}
-    assert report["equation"]["keys"] == report["gamelog_check"]["stale_count"] == 4
+    assert (report["equation"]["keys"], report["gamelog_check"]["stale_count"]) == (4, 5)
     code, refused = _cli(monkeypatch, capsys, "apply", *season, "--expect", report["digest"])
     assert code == 1 and refused["state"] == "refused"
     code, fixed = _cli(monkeypatch, capsys, "fix-stale", *season, "--expect", report["digest"], "--acnt-file", "-",
                        stdin="\n".join(PINNED))
-    assert code == 0 and (fixed["deleted"], fixed["rebuilt_kinds"]) == (4, [])
+    assert code == 0 and (fixed["deleted"], fixed["rebuilt_kinds"]) == (5, ["D"])
+    after = {side: _rows(query) for side, query in CAREER_ROWS.items()}
+    gone = [row[:-1] for row in before["batting"] if row[:-1] not in {kept[:-1] for kept in after["batting"]}]
+    assert [row[1:6] for row in gone] == [("D", "P1", "8", 9, "九月")]              # 生涯只少掉那一筆假的，其餘數字不變
+    assert len(after["batting"]) == len(before["batting"]) - 1
+    assert [row[:-1] for row in after["pitching"]] == [row[:-1] for row in before["pitching"]]
 
     code, report = _cli(monkeypatch, capsys, "plan", *season)
     assert (code, report["state"]) == (0, "ready")
@@ -596,7 +656,7 @@ def test_postgres_fix_then_rollover_then_repeat(isolated_db, monkeypatch, capsys
             *(vps_season_splits.read_counts(c, year, ("D",)) for year in (None, 2027, 9999)))
     code, rolled = _cli(monkeypatch, capsys, "apply", *season, "--expect", report["digest"])
     assert (code, rolled["state"]) == (0, "rolled")
-    assert {side: _rows(query) for side, query in CAREER_ROWS.items()} == before
+    assert {side: _rows(query) for side, query in CAREER_ROWS.items()} == after
     assert _rows("SELECT inning_pitched_div3 FROM cpbl.pitching_splits_career_base "
                  "WHERE item_group_code = '4' ORDER BY kind_code") == [(117,), (117,)]
     assert _rows("SELECT acnt, plate_appearances FROM cpbl.batting_splits_career_base WHERE kind_code = 'C'") == [("P1", 3)]
