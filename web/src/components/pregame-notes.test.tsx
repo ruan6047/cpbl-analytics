@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { MainTabs } from "./hierarchical-tabs.tsx";
 import { PregameNotes, TeamNotes } from "./pregame-notes.tsx";
-import { matchupEmptyText, NOTES_COPY, type MatchupItem, type NotesVersion, type PregameNotesResponse } from "@/lib/pregame-notes.ts";
+import { matchupEmptyText, NOTES_COPY, type BullpenItem, type MatchupItem, type NotesResults, type NotesVersion, type PregameNotesResponse } from "@/lib/pregame-notes.ts";
 
 // 真實歷史場次（2026 第 243 場）以隔離庫演練產生的回應。
 const real = JSON.parse(readFileSync(new URL("../lib/__fixtures__/pregame_notes_2026-A-243.json", import.meta.url), "utf8")) as PregameNotesResponse;
@@ -224,4 +224,63 @@ test("救援、中繼為 0 不顯示，兩者都 0 不占一行", () => {
   assert.ok(!none.includes("救援") && !none.includes("中繼"));
   assert.doesNotMatch(none, /<p[^>]*><\/p>/, "不留空白行");
   assert.ok(none.includes("aria-label=\"球數："), "圖表的無障礙名稱要留著");
+});
+
+// ── 牛棚低負荷只列名字（需求方裁定 issuecomment-7948471276）──
+type Day = [pitches: number, complete?: boolean];
+const arm = (n: number, level: "high" | "medium" | "low" | "unknown", days: [Day, Day, Day]): BullpenItem => ({
+  player_id: `B${n}`, name: `牛棚${n}`, saves: 1, holds: 2,
+  load: { level, label: level, triggers: [], incomplete: [], unattributed: [],
+    days: days.map(([pitches, complete = true], i) => ({ date: `2026-08-0${i + 2}`, offset: 3 - i, pitches, appearances: pitches ? 1 : 0, complete })) },
+});
+const REST: [Day, Day, Day] = [[0], [0], [0]];
+const bullpenHtml = (bullpen: BullpenItem[], results: NotesResults | null = null) => {
+  const teams = current.payload.teams.map((t) => ({ ...t, bullpen }));
+  const html = renderToStaticMarkup(<TeamNotes version={{ ...current, payload: { ...current.payload, teams } }} lineup={real.lineup}
+    results={results} closed={results !== null} side="away" onSide={noop} />);
+  return html.slice(html.indexOf("牛棚近期使用負荷"), html.indexOf("投打對決"));
+};
+const count = (html: string, re: RegExp) => html.match(re)?.length ?? 0;
+
+test("牛棚混合：中高負荷逐人列，低負荷集中一行只有名字，名字連到球員頁", () => {
+  const html = bullpenHtml([arm(1, "high", [[0], [0], [47]]), arm(2, "medium", [[17], [0], [21]]), arm(3, "low", [[25], [0], [0]]), arm(4, "low", REST)]);
+  assert.equal(count(html, /data-level=/g), 2);
+  assert.equal(count(html, /role="img"/g), 2);
+  assert.equal(count(html, /低負荷/g), 1);
+  const low = html.slice(html.indexOf("data-bullpen-low"));
+  assert.deepEqual(low.replace(/^[^>]*>/, "").replace(/<[^>]+>/g, "|").split("|").map((t) => t.trim()).filter(Boolean).slice(0, 3), ["低負荷", "牛棚3", "牛棚4"]);
+  assert.ok(low.includes('href="/players/B3"') && low.includes('href="/players/B4"'));
+  assert.ok(!low.includes("救援") && !low.includes("中繼") && !low.includes(">25<") && !low.includes("<details"));
+  assert.ok(html.indexOf("牛棚2") < html.indexOf("牛棚3"));
+});
+
+test("整隊低負荷：只有一行名字，沒有球數圖也沒有日期欄名", () => {
+  const html = bullpenHtml([arm(1, "low", [[12], [0], [0]]), arm(2, "low", REST)]);
+  assert.equal(count(html, /低負荷/g), 1);
+  assert.ok(!html.includes("role=\"img\"") && !html.includes("昨天") && !html.includes("data-level") && !html.includes(NOTES_COPY.bullpenEmpty));
+});
+
+test("未知：有已知球數或缺口照畫，三天都確定沒出賽就不畫", () => {
+  const html = bullpenHtml([arm(1, "unknown", [[0], [14, false], [0]]), arm(2, "unknown", [[0], [0, false], [0]]), arm(3, "unknown", REST)]);
+  assert.equal(count(html, /data-level="unknown"/g), 3);
+  assert.equal(count(html, /role="img"/g), 2);
+  assert.ok(html.includes(">14+?<") && html.includes(">?<"));
+  assert.ok(html.includes("昨天"));
+});
+
+test("沒有人需要畫圖時日期欄名也不出現；欄名只放在有圖的那一欄，手機不重複", () => {
+  assert.ok(!bullpenHtml([arm(1, "unknown", REST), arm(2, "medium", REST)]).includes("昨天"));
+  assert.equal(count(bullpenHtml([arm(1, "high", [[0], [0], [30]]), arm(2, "unknown", REST)]), /昨天<\/span>/g), 1);
+  const right = bullpenHtml([arm(1, "unknown", REST), arm(2, "high", [[0], [0], [30]])]);
+  assert.ok(right.includes("昨天") && !right.includes("hidden md:block"), "左欄沒有欄名時，手機要看得到右欄的欄名");
+  assert.ok(bullpenHtml([arm(1, "high", [[0], [0], [30]]), arm(2, "high", [[0], [0], [30]])]).includes("hidden md:block"));
+});
+
+test("賽後：中高負荷並列本場結果，低負荷那一行不並列", () => {
+  const pitched = { pitches: 9, outs: 3, er: 0, started: false };
+  const html = bullpenHtml([arm(1, "high", [[0], [0], [47]]), arm(2, "low", REST)],
+    { ...real.results!, pitchers: { B1: pitched, B2: pitched } });
+  assert.equal(count(html, /data-result/g), 1);
+  assert.ok(html.indexOf("data-result") < html.indexOf("data-bullpen-low"));
+  assert.ok(!bullpenHtml([arm(2, "low", REST)], real.results).includes("data-result"));
 });

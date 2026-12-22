@@ -9,7 +9,7 @@ import { Notice, PlayerLink, Skeleton, TeamLogo } from "@/components/ui";
 import { LEVEL_TEXT, LEVEL_TONE } from "@/lib/playoffs-watch";
 import {
   absentText, DIRECTION_TEXT, earlierText, favorsText, gapTexts, hitterResultText, matchupEmptyText,
-  MATCHUP_PREVIEW, matchupResultText, NOTES_COPY, pitcherResultText, rateText, reliefText, savedProbabilityCard,
+  hasRecentWork, MATCHUP_PREVIEW, matchupResultText, NOTES_COPY, pitcherResultText, rateText, reliefText, savedProbabilityCard,
   teamTabText, TIER_TEXT, versionText, type BullpenItem, type FormItem, type MatchupItem, type NotesMatchup, type NotesResults,
   type NotesTeam, type NotesVersion, type PregameNotesResponse,
 } from "@/lib/pregame-notes";
@@ -51,14 +51,18 @@ function TeamHeading({ code, name }: { code: string; name: string }) {
   );
 }
 
-/** 桌機把單隊名單排成左右兩欄（先左欄由上到下，再右欄），手機維持單欄；`head` 是每欄上方的欄名。 */
-function Columns<T>({ items, row, head }: { items: readonly T[]; row: (item: T) => ReactNode; head?: ReactNode }) {
+/** 桌機把單隊名單排成左右兩欄（先左欄由上到下，再右欄），手機維持單欄。
+ *  `head` 是欄名，只放在 `needsHead` 有成員的那一欄；手機兩欄相接，左欄已有欄名就不重複。 */
+function Columns<T>({ items, row, head, needsHead = () => true }: {
+  items: readonly T[]; row: (item: T) => ReactNode; head?: ReactNode; needsHead?: (item: T) => boolean;
+}) {
   const half = Math.ceil(items.length / 2);
+  const firstHasHead = items.slice(0, half).some(needsHead);
   return (
     <div className="grid gap-x-8 md:grid-cols-2">
       {[items.slice(0, half), items.slice(half)].map((part, i) => part.length > 0 && (
         <div key={i} className={i ? "border-t border-line md:border-t-0" : undefined}>
-          {head && <div aria-hidden className={i ? "hidden md:block" : undefined}>{head}</div>}
+          {head && part.some(needsHead) && <div aria-hidden className={i && firstHasHead ? "hidden md:block" : undefined}>{head}</div>}
           <ul className="divide-y divide-line">{part.map(row)}</ul>
         </div>
       ))}
@@ -119,8 +123,17 @@ function pitchText(d: BullpenItem["load"]["days"][number]): string {
   return d.pitches > 0 ? String(d.pitches) : "·";
 }
 
+function Lamp({ level }: { level: BullpenItem["load"]["level"] }) {
+  const tone = LEVEL_TONE[level];
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-bold ${tone.text}`}>
+      <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
+      {LEVEL_TEXT[level]}
+    </span>
+  );
+}
+
 function BullpenRow({ item, scaleMax, results }: { item: BullpenItem; scaleMax: number; results: NotesResults | null }) {
-  const tone = LEVEL_TONE[item.load.level];
   const days = [...item.load.days].sort((a, b) => b.offset - a.offset);
   const relief = reliefText(item);
   return (
@@ -129,14 +142,11 @@ function BullpenRow({ item, scaleMax, results }: { item: BullpenItem; scaleMax: 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-bold text-ink"><PlayerLink pid={item.player_id} name={item.name ?? item.player_id} /></span>
-            <span className={`inline-flex items-center gap-1 text-xs font-bold ${tone.text}`}>
-              <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
-              {LEVEL_TEXT[item.load.level]}
-            </span>
+            <Lamp level={item.load.level} />
           </div>
           {relief && <p className="mt-0.5 text-xs tabular-nums text-muted">{relief}</p>}
         </div>
-        <div className="flex shrink-0 items-end gap-1" role="img"
+        {hasRecentWork(item) && <div className="flex shrink-0 items-end gap-1" role="img"
           aria-label={`球數：${days.map((d) => `${dayLabel(d.offset)} ${d.complete ? `${d.pitches} 球` : d.pitches ? `已知 ${d.pitches} 球，另有未知` : "未知"}`).join("、")}`}>
           {days.map((d) => (
             <span key={d.date} data-day={d.offset} className="flex w-10 flex-col items-center">
@@ -146,17 +156,33 @@ function BullpenRow({ item, scaleMax, results }: { item: BullpenItem; scaleMax: 
               <span className={`font-mono text-xs leading-4 tabular-nums ${d.pitches > 0 || !d.complete ? "text-ink" : "text-faint"}`}>{pitchText(d)}</span>
             </span>
           ))}
-        </div>
+        </div>}
       </div>
       {results && <Result label={NOTES_COPY.result}>{pitcherResultText(results.pitchers[item.player_id])}</Result>}
     </li>
   );
 }
 
-/** 單隊牛棚名單。目前全列；要收起低負荷投手時只改這裡（比照 MatchupSide 的「再看 N 組」）。 */
+/** 單隊牛棚：中、高負荷與未知逐人列；低負荷集中一行只列名字（需求方裁定 issuecomment-7948471276），
+ *  所以賽後這一行也不並列結果。⛔ 不要替低負荷補回燈號、球數或展開。 */
 function BullpenList({ items, scaleMax, results }: { items: readonly BullpenItem[]; scaleMax: number; results: NotesResults | null }) {
   if (!items.length) return <Empty>{NOTES_COPY.bullpenEmpty}</Empty>;
-  return <Columns items={items} head={DAY_HEAD} row={(b) => <BullpenRow key={b.player_id} item={b} scaleMax={scaleMax} results={results} />} />;
+  const low = items.filter((b) => b.load.level === "low");
+  const rest = items.filter((b) => b.load.level !== "low");
+  return (
+    <div className="space-y-2">
+      {rest.length > 0 && <Columns items={rest} head={DAY_HEAD} needsHead={hasRecentWork}
+        row={(b) => <BullpenRow key={b.player_id} item={b} scaleMax={scaleMax} results={results} />} />}
+      {low.length > 0 && (
+        <div data-bullpen-low className="flex items-baseline gap-x-3 text-sm">
+          <Lamp level="low" />
+          <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {low.map((b) => <li key={b.player_id} className="font-bold text-ink"><PlayerLink pid={b.player_id} name={b.name ?? b.player_id} /></li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function MatchupRow({ item, pitcher, lineup, results }: {
@@ -221,7 +247,8 @@ export function TeamNotes({ version, lineup, results, closed, side, onSide }: {
   const duel = matchups.find((m) => m.pitcher_team_code === team.team_code);
   const panelId = `pregame-team-v${version.version}`;
   // 兩隊共用同一把球數尺，切換後長條才能互相比較。
-  const scaleMax = Math.max(1, ...teams.flatMap((t) => t.bullpen.flatMap((b) => b.load.days.map((d) => d.pitches))));
+  const scaleMax = Math.max(1, ...teams.flatMap((t) => t.bullpen.filter((b) => b.load.level !== "low")
+    .flatMap((b) => b.load.days.map((d) => d.pitches))));
   return (
     <div>
       <h3 className="mb-2 pt-1 text-base font-bold tracking-[0.04em] text-ink">{NOTES_COPY.heading}</h3>

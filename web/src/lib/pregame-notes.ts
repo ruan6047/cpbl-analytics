@@ -116,6 +116,11 @@ export function reliefText(p: Pick<BullpenItem, "saves" | "holds">): string {
   return ([["救援", p.saves], ["中繼", p.holds]] as const).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join("　");
 }
 
+/** 近三天有登板或資料不完整才畫球數圖；三天都確定沒出賽就不畫。 */
+export function hasRecentWork(p: Pick<BullpenItem, "load">): boolean {
+  return p.load.days.some((d) => !d.complete || d.pitches > 0 || d.appearances > 0);
+}
+
 /** 先發公布狀態（先前版本標題用）：只看保存內容，不看現在的狀態。 */
 function starterStage(p: NotesPayload): string {
   const known = p.matchups.filter((m) => m.pitcher.player_id !== null).length;
