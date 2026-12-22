@@ -51,7 +51,7 @@ test("歷任總教練：說明收進標題旁圖標（定稿逐字），畫面�
     manager("示意丙", 2020, 2026, "mixed"), manager("示意丁", 2027, 2027, "db", true),
   ]} />);
   assert.deepEqual(dots(html), [{ kind: "info", label: "歷任總教練說明",
-    text: "標 ● 的戰績由本站逐場計算；沒標的，2025 年以前來自維基百科。 「—」表示來源沒有資料。" }]);
+    text: "標 ● 的戰績由本站逐場計算；沒標的，2025 年以前來自維基百科。 季後賽「—」表示來源沒有資料。" }]);
   assert.match(html, /歷任總教練<\/h2><button/);
   const seen = plain(visibleMarkup(html));
   assert.doesNotMatch(seen, /維基百科|逐場/);
