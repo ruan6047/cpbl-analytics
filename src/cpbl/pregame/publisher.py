@@ -1,11 +1,15 @@
 """賽前看點的發布（#396）：選場 → 組 payload → 內容改變才新增一版。唯一寫入 ``cpbl.pregame_snapshots``。
 
-- 正式入口沒有任何時鐘參數：現在時刻取自系統，發布時刻與「早於開賽」由資料庫時鐘決定（寫入語句條件＋表檢查）。
+- 正式入口沒有任何時鐘參數：現在時刻取自系統，發布時刻由資料庫時鐘決定，寫入語句要求它早於算出的凍結時刻、
+  表檢查要求它早於官方目前的開賽時刻。
 - :class:`Rehearsal` 是演練專用的注入點，只有 ``scripts/pregame_rehearsal.py`` 與測試使用；帶它寫入的列
   一定標 ``rehearsal: true``，而且只接受本機、庫名含 ``rehearsal`` 的連線。API 不顯示這種列。
 - 先做輕量檢查（官方賽程、先發、勝率、輸入指紋），內容沒變就不載入對決母體。
 - 寫入交易內重查選場、先發與 live 開打訊號（含同隊同日的另一場），和算內容時不同就不寫；同一次執行內只重算一次。
-- ⛔ 不呼叫 ``migrate()``、不爬官網、不補發已開打的比賽。
+- ⛔ 不呼叫 ``migrate()``、不爬官網、不補發已知開打的比賽。
+- 已知限制四項（R3-1 至 R3-4），需求方接受、不改行為：https://github.com/ruan6047/cpbl-analytics/issues/396#issuecomment-7966061863。
+  R3-1 在 ``reader._same_day_games``、R3-2 在 ``rules.freeze_instant``、R3-3 在 :func:`_any_live_started`、
+  R3-4 在 :func:`_publish_one`。
 
 payload（``pregame-watch/v1``）：``game``、``data_through``、``teams``（戰績、近況、牛棚、引用的候選打者）、
 ``matchups``（官方先發與通過門檻的對決）、``gaps``、``win_probability``（當時輸出）、``rules``、``sources``、
@@ -116,7 +120,12 @@ def _live_started(game: dict) -> bool:
 
 
 def _any_live_started(target: dict, live_started: Callable[[dict], bool]) -> bool:
-    """這一場，或同隊同日的另一場，已有 live 開打訊號。"""
+    """這一場，或同隊同日的另一場，已有 live 開打訊號。
+
+    已知限制 R3-3（需求方接受，https://github.com/ruan6047/cpbl-analytics/issues/396#issuecomment-7966061863）：快照依球季、
+    賽別、場號保存（預設最多留 48 小時），這裡只看階段、不看它屬於哪一天。另一場昨天保留、今天續賽時，昨天留下的
+    快照會讓這一場被當成已開打：可能沒有看點，或停在先發更新前的內容。
+    """
     return any(live_started({"year": target["year"], "game_sno": sno}) for sno in (target["game_sno"], *target["same_day"]))
 
 
@@ -139,6 +148,12 @@ def _unchanged_since(cur: Any, target: dict, starters: list[dict], *, now: datet
 
 def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fingerprint: Callable[[Any, int], str],
                  probabilities: Callable[[], dict], live_started: Callable[[dict], bool]) -> dict:
+    """算一場並在內容改變時寫入一版。
+
+    已知限制 R3-4（需求方接受，https://github.com/ruan6047/cpbl-analytics/issues/396#issuecomment-7966061863）：對決母體在同一次
+    執行內有快取，重算時指紋會重讀、母體不會。第一次計算後季表或生涯對戰剛好更新，又因賽程或先發變動而重算，存下的
+    會是舊母體的內容配新指紋；下一輪判定「沒有改變」，看點可能停在舊內容，直到其他輸入再變或開打。
+    """
     out = {"game_sno": target["game_sno"], "game_date": target["game_date"].isoformat()}
     gate = rules.publish_gate(now=now, start=target["freeze"], has_gaps=False)
     if gate != "publish":
@@ -163,7 +178,7 @@ def _publish_one(target: dict, *, now: datetime, rehearsal: Rehearsal | None, fi
         inputs = [rules.rules_manifest(), starters, gaps, fingerprint(cur, target["year"])]
 
         def mark(p: dict | None) -> str:
-            """指紋＝規則＋先發＋缺口＋全部輸入表內容＋顯示用勝率；和最新一版相同就不必重算。"""
+            """指紋＝規則＋先發＋缺口＋輸入表內容＋顯示用勝率；和最新一版相同就不重算（例外見 R3-4）。"""
             return _digest([*inputs, rules.shown_probability(p)])
 
         if saved and saved["input_fingerprint"] == mark(compared):
