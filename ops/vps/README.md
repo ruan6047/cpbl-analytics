@@ -16,7 +16,7 @@
 ## 賽季寫入 lane（`season-lane/`，#393 建立、#478 納入版控）
 
 每日 11:10 與週一 13:10 由 systemd timer 啟動 `run.py`，以 lane 專用映像跑
-`/app/jobs/jobs.py vps-season-daily|weekly`，寫逐場、逐球、打席、分項、進階與對戰。
+`/app/jobs/jobs.py vps-season-daily|weekly`，寫逐場、逐球、打席、分項、進階、對戰、當季 SABR 與二軍總冠軍賽球員列。
 
 | 檔案 | 主機位置 | 作用 |
 |---|---|---|
@@ -31,4 +31,6 @@
 - **年份**：啟用檔名與內容都帶年份，程式以台北今年比對；授權檔在當年 12-31 到期。去年的檔留在原地不會生效。
 - **映像**：只由 `image-id` 決定；共用 `compose.yml` 釘的映像屬於各發布端，換 lane 映像時不動它。
   疊加檔不得 bind 主機上的程式檔，否則會蓋掉映像內的新版。
-- 靜態與行為測試：`tests/test_vps_season_lane_478.py`。
+- **待補**：缺輸入的組不寫資料、整輪回 69、下一輪再試。當季 SABR 要等當季投打表在最後一場比賽之後發布過
+  （看 `daily-current-published/` 的收據）；進階數據的第一份快照要湊到既有人數下限；總冠軍賽球員列每場每天只問一次來源。
+- 靜態與行為測試：`tests/test_vps_season_lane_478.py`、`tests/test_vps_season_groups_478.py`。

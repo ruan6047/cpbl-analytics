@@ -139,19 +139,18 @@ def _advanced(run, year, recent, done, expiry):
                 want = {acnt for acnt, where in players if acnt and where == role}
                 if not want:
                     continue
-                # Require an existing live pointer before issuing the Stats requests.
                 with conn() as c:
                     original = _promoted_pointer(c, year, kind, role)
-                stamp = advanced._now()
                 derived._still_current(expiry)
+                stamp = advanced._now()
                 try:
                     report = advanced._merge_scalar(client,query_role,kind,year)
                 except (httpx.HTTPError,ValueError,TypeError,KeyError):
                     output[tag] = {"state":"pending_source"}
+                    continue
                 if original is None:
                     output[tag] = _first_snapshot(run, year, kind, role, report, stamp, expiry)
                     run.detail["advanced_results"] = output
-                    continue
                     continue
                 observed = {p:m for p,m in report.data.items() if p in want and m}
                 if not observed or report.report.duplicate_key_rows:
@@ -175,11 +174,61 @@ def _advanced(run, year, recent, done, expiry):
     return output
 
 
+def _farm_final(run, policy, ledger, save):
+    from cpbl.ingest import vps_farm_final
+
+    if not policy["allow_stats"]:
+        run.detail["f_box_state"] = "held_no_stats_authority"
+        return 69
+    kept = ledger.setdefault("f_box", {})
+    expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
+    try:
+        results = vps_farm_final.execute(run, policy["year"], kept, expiry)
+    except ValueError as error:
+        if run.retain_lock:
+            raise
+        run.detail.setdefault("held_lanes", {})["f_box"] = str(error)
+        return 69
+    if not results:
+        return 0
+    kept.update(results)
+    save(ledger)
+    return 69 if any(item["state"] == "pending" for item in results.values()) else 0
+
+
+def _sabr(run, policy, ledger, save):
+    from cpbl.ingest import vps_season_sabr
+
+    expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
+    try:
+        result = vps_season_sabr.execute(run, policy["year"], ledger.get("sabr", {}), expiry)
+    except ValueError as error:
+        result = {"state": "pending", "reason": str(error)}
+    if not result:
+        return 0
+    ledger["sabr"] = result
+    save(ledger)
+    if result["state"] == "pending":
+        run.detail.setdefault("held_lanes", {})["sabr"] = result["reason"]
+        return 69
+    return 0
+
+
 def execute(run, policy, ledger, save, *, weekly_games=None):
+    """F 球員列與 SABR 不依附當天的一般工作清單：兩軍都收官或當天沒有比賽，待補的仍要處理。"""
+    farm_final = _farm_final(run, policy, ledger, save) if "f_box" in policy["daily"] else 0
+    code = _regular(run, policy, ledger, save, weekly_games=weekly_games)
+    # SABR 讀當日剛寫完的逐場資料，所以排在最後；時間不夠時也只有它要等下一輪。
+    sabr = _sabr(run, policy, ledger, save) if "sabr" in policy["daily"] else 0
+    return code or farm_final or sabr
+
+
+def _regular(run, policy, ledger, save, *, weekly_games=None):
     year = policy["year"]
     closures = season_close.league_closure(now=run.now,env={})
     closed = season_close.closed_leagues(closures)
-    kinds = list(season_close.kinds_of({"major","farm"} - closed))
+    # F 由 _farm_final 處理，不進一般清單：打席、球種、分項等各組都沒有 F 的規則。
+    kinds = [kind for kind in season_close.kinds_of({"major","farm"} - closed) if kind != "F"]
     recent = _recent(year,kinds,run.now.date())
     last_observations = weekly_games or {}
     known = set(recent)
