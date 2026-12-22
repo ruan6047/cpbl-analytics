@@ -410,7 +410,7 @@ def _game_live(game_sno: int, season: int, kind_code: str) -> dict:
                 cur.execute("SELECT id, name FROM cpbl.players WHERE id = ANY(%s)", (ids,))
                 people = {pid: nm for pid, nm in cur.fetchall()}
         # 兩隊本季戰績（W-L + 近 10 場）與出賽打者本季打擊率，缺則不放。
-        # 一軍例行賽截至該場（#394）；其餘賽別維持全季累計與 batting_current。
+        # 一軍例行賽截至該場（#394）；其餘賽別維持全季累計與 batting_current（該場球季那一年）。
         records: dict[str, dict] = {}
         batter_avg: dict[str, float] = {}
         if g and kind_code == "A":
@@ -423,7 +423,8 @@ def _game_live(game_sno: int, season: int, kind_code: str) -> dict:
         else:
             bids = sorted({str(r["hitter_acnt"]) for r in livelog if r.get("hitter_acnt")})
             if bids:
-                cur.execute("SELECT player_id, avg FROM cpbl.batting_current WHERE player_id = ANY(%s)", (bids,))
+                cur.execute("SELECT player_id, avg FROM cpbl.batting_current "
+                            "WHERE year = %s AND player_id = ANY(%s)", (season, bids))
                 batter_avg = {pid: float(a) for pid, a in cur.fetchall() if a is not None}
         # 逐球 TrackMan 僅消費已發布 canonical PA 的 mapped 列：同局重複投打對戰不能以
         # (投手、打者、局數) 猜測。缺 published build／任一球 mapping_failed 時不回傳該球，
