@@ -5,16 +5,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 
 from cpbl import db
 from cpbl.ingest import cpbl_advanced as advanced
 from cpbl.ingest import vps_season_daily as daily
 from tests.test_career_rollover_478 import _insert, isolated_db  # noqa: F401  沿用同一個隔離庫 fixture
+from tests.test_vps_season_clock_478 import _at, _played, host  # noqa: F401
 
 TZ = ZoneInfo("Asia/Taipei")
 YEAR = 2027
@@ -60,3 +62,40 @@ def test_pg_first_snapshot_waits_for_enough_players_then_takes_the_usual_path(le
     assert daily._advanced(run, YEAR, recent, {}, _expiry())["A-batting"] == {"state": "verified", "rows": 1}
     assert _counts("advanced_ingest_runs")[0] == 1
     assert leaderboard.calls == [("batter", "A", YEAR)] * 3   # 每個指標每輪一次抓取，沒有多發請求
+    # 待補名單還留著、快照卻已經有了，當天又沒有比賽：不必再抓
+    assert daily._advanced(run, YEAR, [], {}, _expiry(), {"A-batting"}) == {} and len(leaderboard.calls) == 3
+
+
+@pytest.mark.parametrize("first", ["too-few", "source-down"])
+def test_first_snapshot_is_retried_the_next_day_even_without_games(host, leaderboard, monkeypatch, first):  # noqa: F811
+    """首抓那天不成，接著兩天休兵：完整每日流程仍要每天再試，成了就停。"""
+    policy = host.policy
+    monkeypatch.setattr(host, "policy", lambda: {**policy(), "daily": ["advanced"], "career_base_sha256": None})
+    with db.conn() as c:
+        _played(c, "A", 1, date(YEAR, 4, 4))
+    fetch = advanced._merge_scalar
+
+    def down(*_args, **_kwargs):
+        raise httpx.ConnectError("down")
+    if first == "too-few":
+        leaderboard.players = 29
+    else:
+        monkeypatch.setattr(advanced, "_merge_scalar", down)
+    host.clock.at = _at(4, 5)
+    code, detail = host.run()
+    assert code == 69 and {item["state"] for item in detail["advanced_results"].values()} == {"pending_first_snapshot"}
+
+    monkeypatch.setattr(advanced, "_merge_scalar", fetch)
+    leaderboard.players, leaderboard.calls = 29, []
+    host.clock.at = _at(4, 6)
+    host.run()
+    host.clock.at = _at(4, 7)                                               # 最近兩天沒有比賽
+    assert host.run()[0] == 69 and leaderboard.calls[-2:] == [("batter", "A", YEAR), ("pitcher", "A", YEAR)]
+    leaderboard.players, leaderboard.calls = 30, []
+    host.clock.at = _at(4, 8)
+    code, detail = host.run()
+    assert code == 0 and {tag: item["state"] for tag, item in detail["advanced_results"].items()} == {
+        "A-batting": "verified", "A-pitching": "verified"}
+    leaderboard.calls = []
+    host.clock.at = _at(4, 9)
+    assert host.run() == (0, {"skipped": True, "reason": "no_recent_eligible_games"}) and leaderboard.calls == []

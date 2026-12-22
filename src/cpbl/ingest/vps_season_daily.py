@@ -140,7 +140,8 @@ def _first_snapshot(run, year, kind, role, fetched, stamp, expiry):
     return {"state": "verified", "rows": report.accepted_rows, "first_snapshot": True}
 
 
-def _advanced(run, year, recent, done, expiry):
+def _advanced(run, year, recent, done, expiry, first=()):
+    """``first``＝還沒建成第一份快照的項目：第一份抓的是完整名單，不必等到又有比賽才再試。"""
     output = {}
     day = run.now.date()
     with httpx.Client(timeout=20.0, follow_redirects=False,
@@ -154,16 +155,20 @@ def _advanced(run, year, recent, done, expiry):
                 if done.get(tag) == day.isoformat():
                     continue
                 want = {acnt for acnt, where in players if acnt and where == role}
-                if not want:
+                if not want and tag not in first:
                     continue
                 with conn() as c:
                     original = _promoted_pointer(c, year, kind, role)
+                if original is not None and not want:
+                    continue
                 derived._still_current(expiry)
                 stamp = advanced._now()
                 try:
                     report = advanced._merge_scalar(client,query_role,kind,year)
                 except (httpx.HTTPError,ValueError,TypeError,KeyError):
-                    output[tag] = {"state":"pending_source"}
+                    output[tag] = ({"state":"pending_source"} if original is not None else
+                                   {"state":"pending_first_snapshot","errors":["source_unavailable"]})
+                    run.detail["advanced_results"] = output
                     continue
                 if original is None:
                     output[tag] = _first_snapshot(run, year, kind, role, report, stamp, expiry)
@@ -240,6 +245,22 @@ def execute(run, policy, ledger, save, *, weekly_games=None):
     return code or farm_final or sabr
 
 
+def _advanced_group(run, policy, ledger, kinds, recent, expiry, save):
+    first = {tag for tag in ledger.get("advanced_first",()) if tag.partition("-")[0] in kinds}
+    if "advanced" not in policy["daily"] or not (recent or first):
+        return 0
+    if not policy["allow_stats"]:
+        run.detail["advanced_state"] = "held_no_stats_authority"
+        return 69
+    result = _advanced(run,policy["year"],recent,ledger.get("advanced",{}),expiry,first)
+    for tag,item in result.items():
+        if item["state"] == "verified":
+            ledger.setdefault("advanced",{})[tag] = run.now.date().isoformat()
+    ledger["advanced_first"] = sorted(tag for tag,item in result.items() if item["state"] == "pending_first_snapshot")
+    save(ledger)
+    return 69 if any(item["state"].startswith("pending") for item in result.values()) else 0
+
+
 def _splits(run, policy, ledger, kinds, work, expiry):
     """分項：當天有場次的賽別，加上本季已算過的賽別（內容沒變就不寫）。"""
     if "splits" not in policy["daily"]:
@@ -297,9 +318,10 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         ledger["late_cursor"] = list(late[-1])
     expiry = min(run.now + timedelta(minutes=10), policy["expires_at"])
     if not work:
-        # 沒有比賽的日子，已算過的場次仍可能更正日期、球場或主客隊。
-        code = _splits(run,policy,ledger,kinds,work,expiry)
-        if "splits_results" in run.detail:
+        # 沒有比賽的日子，進階數據的第一份快照照樣再試；已算過的場次也可能更正日期、球場或主客隊。
+        code = _advanced_group(run,policy,ledger,kinds,recent,expiry,save)
+        code = _splits(run,policy,ledger,kinds,work,expiry) or code
+        if "splits_results" in run.detail or "advanced_results" in run.detail:
             save(ledger)
         else:
             run.detail.update(skipped=True, reason="no_recent_eligible_games")
