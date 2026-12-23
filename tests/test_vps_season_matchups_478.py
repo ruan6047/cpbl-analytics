@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -18,7 +19,7 @@ from cpbl.ingest import matchup_store as store
 from cpbl.ingest import vps_season_daily as daily
 from cpbl.ingest import vps_season_matchups as lane
 from cpbl.ingest import vps_season_splits
-from tests.matchups_478 import dump, matchup, play, player, rows
+from tests.matchups_478 import dump, matchup, play, player, rows, run_handbook
 from tests.season_clock_478 import TZ, Clock, install
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
 from tests.test_vps_splits_correction_478 import _insert
@@ -260,6 +261,27 @@ def test_reset_daily_returns_to_the_base(season):
     assert season.run()[0] == 0 and rows(CAREER) == FIRST_CAREER      # 之後恢復每日更新，結果相同
 
 
+def test_after_a_reset_in_a_later_year_every_season_has_to_be_rebuilt(season):
+    """R2-F2：跨年後重設，只跑今年會少掉去年；手冊的核對看得出來，逐年重算後完全恢復。"""
+    season.run()
+    season.clock.at = datetime(YEAR + 1, 6, 1, 11, 10, tzinfo=TZ)
+    with db.conn() as c:
+        play(c, YEAR + 1, "A", 1, date(YEAR + 1, 5, 30), (1, 11, "三振"))
+    season.rebuild(YEAR + 1)
+    before, title = [rows(year) for year in (YEAR, YEAR + 1, CAREER)], "重設後核對"
+    kept = run_handbook(title)
+    assert kept == [[(YEAR, "A", 1, 4, 4), (YEAR + 1, "A", 1, 1, 1)], [("A", 4, 0)]]
+    with db.conn() as c:
+        correction.reset_daily(c)
+    season.rebuild(YEAR + 1)
+    assert rows(CAREER)[1, 11] == (11, 3, 8)        # 少了 2027 那一次
+    assert run_handbook(title) == [[(YEAR, "A", 1, 0, 0), (YEAR + 1, "A", 1, 1, 1)], [("A", 2, 0)]]
+    season.rebuild(YEAR)
+    assert run_handbook(title) == kept and [rows(year) for year in (YEAR, YEAR + 1, CAREER)] == before
+    _do(f"UPDATE {store.TABLE} SET so = so + 1 WHERE year = %s AND hitter_acnt = %s AND pitcher_acnt = %s", CAREER, player(1), player(11))
+    assert run_handbook(title)[1] == [("A", 4, 1)]
+
+
 def test_reset_daily_keeps_the_count_so_missing_games_are_still_noticed(season):
     season.new_game()
     season.run()
@@ -498,3 +520,102 @@ def test_a_scoreless_finished_game_is_counted(season, evidence):
         if evidence:
             _insert(c, "game_completion_evidence", year=YEAR, kind_code="A", game_sno=2, evidence_kind="official_box_final")
     assert season.run()[1]["A"]["games"] == 2 and rows(YEAR)[2, 11] == (1, 1, 0)
+
+
+NO_SCORE = pytest.mark.parametrize("home, away", [(None, 3), (3, None), (None, None)], ids=("主隊沒有比分", "客隊沒有比分", "兩隊都沒有比分"))
+
+
+def _without_score(sno, home, away):
+    _do("UPDATE cpbl.games SET home_score = %s, away_score = %s WHERE game_sno = %s", home, away, sno)
+
+
+@NO_SCORE
+def test_an_officially_finished_game_counts_even_without_a_score(season, home, away):
+    """R2-F1：官方已標完賽，比分沒抓到，仍要計入；下一場正常完賽時也不會把它跳過。"""
+    season.run()
+    season.new_game()
+    _without_score(2, home, away)
+    code, result = season.run()
+    assert (code, result["A"]["games"], result["A"]["not_final"]) == (0, 2, [])
+    assert rows(YEAR)[2, 11] == (1, 1, 0) and rows(CAREER)[2, 11] == (6, 1, 5)
+    after = dump()
+    assert season.run() == (0, {}) and dump() == after
+    season.new_game(sno=3, day=date(YEAR, 6, 5), turns=((2, 11, "三振"),))
+    assert season.run()[1]["A"]["games"] == 3 and rows(YEAR)[2, 11] == (2, 1, 1)
+    assert season.rebuild()["A"]["games"] == 3
+
+
+@NO_SCORE
+@pytest.mark.parametrize("table", ["game_livelog", "batting_gamelog", "pitching_gamelog"])
+def test_a_finished_game_without_a_score_is_still_checked(season, table, home, away):
+    """同樣情境缺一份來源：要擋下來，不能當作沒有這一場。"""
+    season.run()
+    before = dump()
+    season.new_game()
+    _without_score(2, home, away)
+    _do(f"DELETE FROM cpbl.{table} WHERE game_sno = 2")
+    code, result = season.run()
+    assert code == 69 and result["A"]["games"] == {"matchups_source_missing": [2]} and dump() == before
+    with pytest.raises(correction.Refused, match="matchups_source_missing"):
+        season.rebuild()
+    assert dump() == before
+
+
+# 選場的完整結果。官方狀態是（賽程列的 PresentStatus, GameResult），比分是（主, 客），「－」是沒有值。
+# 計入：進計算與核對；等待：只列在 not_final；不列：沒有出現。
+# 這張表是日期為過去與今天的結果，A、C、E 相同。日期還沒到的一律不列；沒有日期的不能計入，表上的「計入」改成等待。
+STATES = {"沒有賽程列": None, "完賽": (1, "0"), "保留": (1, "2"), "延賽": (1, "1"), "沒有結果": (1, ""), "狀態不是 1": (2, "0"), "先保留後完賽": "resumed"}
+SCORES = {"3:2": (3, 2), "0:0": (0, 0), "－:3": (None, 3), "3:－": (3, None), "－:0": (None, 0), "－:－": (None, None)}
+SELECTION = """
+官方狀態      證據  3:2   0:0   －:3  3:－  －:0  －:－
+沒有賽程列    無    等待  不列  等待  等待  不列  不列
+沒有賽程列    有    計入  計入  計入  計入  計入  計入
+完賽          無    計入  計入  計入  計入  計入  計入
+完賽          有    計入  計入  計入  計入  計入  計入
+保留          無    等待  不列  等待  等待  不列  不列
+保留          有    計入  計入  計入  計入  計入  計入
+延賽          無    等待  不列  等待  等待  不列  不列
+延賽          有    計入  計入  計入  計入  計入  計入
+沒有結果      無    等待  不列  等待  等待  不列  不列
+沒有結果      有    計入  計入  計入  計入  計入  計入
+狀態不是 1    無    等待  不列  等待  等待  不列  不列
+狀態不是 1    有    計入  計入  計入  計入  計入  計入
+先保留後完賽  無    計入  計入  計入  計入  計入  計入
+先保留後完賽  有    計入  計入  計入  計入  計入  計入
+"""
+
+
+def _selection_cells():
+    """每一格放一場：賽別 × 日期 × 官方狀態 × 證據 × 比分。沒有逐打席與單場成績，只看選場。"""
+    head, *lines = [re.split(r" {2,}", line) for line in SELECTION.strip().splitlines()]
+    days = {"過去": date(YEAR, 5, 1), "今天": date(YEAR, 6, 1), "未來": date(YEAR, 6, 2), "沒有日期": None}
+    other = {"未來": lambda _: "不列", "沒有日期": lambda expected: "等待" if expected == "計入" else expected}
+    return {(kind, day, state, proof, score): (when, other.get(day, str)(expected))
+            for kind in store.KINDS for day, when in days.items() for state, proof, *cells in lines
+            for score, expected in zip(head[2:], cells, strict=True)}
+
+
+def test_every_combination_of_status_evidence_score_and_date(season):
+    cells = _selection_cells()
+    assert len(cells) == 3 * 4 * len(STATES) * 2 * len(SCORES)
+    numbered = dict(enumerate(cells, 100))
+    with db.conn() as c:
+        for sno, cell in numbered.items():
+            kind, _, state, proof, score = cell
+            when = cells[cell][0]
+            key = {"year": YEAR, "kind_code": kind, "game_season_code": "1", "game_sno": sno}
+            _insert(c, "games", **key, game_date=when, home_score=SCORES[score][0], away_score=SCORES[score][1])
+            seen = {None: [], "resumed": [(1, "2"), (1, "0")]}.get(STATES[state], [STATES[state]])
+            for order, (present, result) in enumerate(seen, 1):
+                at = datetime(YEAR, 5, order, tzinfo=TZ)
+                _insert(c, "game_schedule_status_revisions", **key, raw_present_status=present, raw_game_result=result, raw_game_date=when,
+                        raw_pre_exe_date=when, payload_hash=f"{sno}-{order}", raw_payload="{}", fetched_at=at, last_seen_at=at)
+            if proof == "有":
+                _insert(c, "game_completion_evidence", year=YEAR, kind_code=kind, game_sno=sno, evidence_kind="official_box_final")
+        read = {kind: store.read_season(c, YEAR, kind) for kind in store.KINDS}
+    found = {cell: "計入" if sno in read[cell[0]].games else "等待" if sno in read[cell[0]].not_final else "不列"
+             for sno, cell in numbered.items()}
+    assert {cell: result for cell, result in found.items() if result != cells[cell][1]} == {}
+    # 計入的每一場都要進核對：這裡都沒有來源，所以全部列為缺來源
+    for kind, one in read.items():
+        assert [sno for sno in one.games if sno >= 100] == [sno for sno in one.problems["matchups_source_missing"] if sno >= 100], kind

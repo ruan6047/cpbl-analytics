@@ -15,7 +15,7 @@ from cpbl import db
 from cpbl.api.main import app
 from cpbl.ingest import matchup_correction as correction
 from cpbl.ingest import matchup_store as store
-from tests.matchups_478 import dump, matchup, play, player, rows
+from tests.matchups_478 import dump, matchup, play, player, rows, run_handbook
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
 from tests.test_vps_splits_correction_478 import _insert
 
@@ -114,6 +114,29 @@ def test_apply_fills_the_career_from_the_three_rules(origin):
         assert c.execute(f"SELECT count(*), count(strike_pct), count(DISTINCT updated_at) FROM {store.TABLE} "
                          "WHERE kind_code <> 'D'").fetchone() == (8, 0, 1)
         assert store.base_fingerprint(c) == result["matchup_base_sha256"]
+
+
+def test_the_handbook_lists_every_other_change_before_a_restore(origin):
+    """R2-F3：補正以外的變動要全部看得到，包括更新時間比補正還早的、被刪掉的。"""
+    with db.conn() as c:
+        for hitter in (21, 22, 23, 24):
+            matchup(c, store.TABLE, hitter, 11, {"一安": 1}, year=CAREER, kind_code="D", updated_at=FETCHED)
+        matchup(c, store.TABLE, 21, 11, {"一安": 1}, year=2025, kind_code="A", updated_at=FETCHED)
+        count, latest = c.execute(f"SELECT count(*), max(updated_at) FROM {store.TABLE}").fetchone()
+    _apply(correction.Origin(count, latest.isoformat(), games=origin.games, official_pairs=origin.official_pairs))
+    with db.conn() as c:
+        matchup(c, store.TABLE, 1, 11, {"一安": 1}, year=2027, kind_code="A")      # 每日更新自己的寫入不算
+    title = "撤回前核對"
+    assert run_handbook(title) == [[]]
+    with db.conn() as c:
+        matchup(c, store.TABLE, 25, 11, {"三振": 1}, year=CAREER, kind_code="D", updated_at=datetime(2026, 1, 1, tzinfo=UTC))
+        c.execute(f"DELETE FROM {store.TABLE} WHERE kind_code = 'D' AND hitter_acnt = %s", (player(22),))
+        c.execute(f"UPDATE {store.TABLE} SET hits = 0 WHERE hitter_acnt IN (%s, %s) AND year IN (%s, 2025)", (player(23), player(21), CAREER))
+        c.execute(f"UPDATE {store.TABLE} SET updated_at = now() WHERE kind_code = 'D' AND hitter_acnt = %s", (player(24),))
+    assert run_handbook(title) == [[(2025, "A", 0, 0, 1, 0), (CAREER, "D", 1, 1, 2, 1)]]
+    with db.conn() as c:
+        correction.restore(c)
+    assert run_handbook(title) == [[]]
 
 
 def test_apply_runs_once_and_restore_returns_every_row(origin):

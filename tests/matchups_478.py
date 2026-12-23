@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import date
+from pathlib import Path
 
 from cpbl import db
 from cpbl.ingest import matchup_calc as calc
@@ -74,3 +75,19 @@ def rows(year: int, kind: str = "A") -> dict[tuple[int, int], tuple[int, int, in
 def dump(table: str = store.TABLE) -> list[str]:
     with db.conn() as c:
         return [row[0] for row in c.execute(f"SELECT t::text FROM {table} t ORDER BY 1").fetchall()]
+
+
+def handbook_sql(title: str) -> list[str]:
+    """手冊裡第一行是 ``-- title`` 的 SQL，拆成一句一句。"""
+    text = (Path(__file__).parents[1] / "docs/AI_RUNBOOK.md").read_text(encoding="utf-8")
+    (block,) = [part.split("```")[0] for part in text.split("```sql\n")[1:] if part.lstrip().startswith(f"-- {title}")]
+    return [statement for statement in block.split(";\n") if statement.strip()]
+
+
+def run_handbook(title: str) -> list[list[tuple]]:
+    """照手冊執行，回傳每個查詢的結果；手冊寫的是唯讀交易，寫入會失敗。"""
+    first, *queries, last = handbook_sql(title)
+    assert first.strip().endswith("BEGIN READ ONLY") and last.strip() == "ROLLBACK"
+    with db.conn() as c:
+        c.execute("SET TRANSACTION READ ONLY")
+        return [c.execute(query).fetchall() for query in queries]

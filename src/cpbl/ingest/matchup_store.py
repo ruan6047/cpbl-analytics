@@ -16,7 +16,11 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from cpbl.completion import completed_games_sql_with_evidence, daily_chain_completed_games_sql
+from cpbl.completion import (
+    TAIPEI_TODAY_SQL,
+    completed_games_sql_with_evidence,
+    daily_chain_completed_games_sql,
+)
 from cpbl.ingest import matchup_calc as calc
 from cpbl.ingest.vps_derived import _digest, _need
 
@@ -39,7 +43,7 @@ Row = Mapping[str, Any]
 class Season:
     """一季一個賽別的計算結果。``problems`` 不是空的就不能寫。"""
     games: dict[int, dict[str, Any]]
-    not_final: list[int] = field(default_factory=list)                # 日期已到、有比分，官方還沒宣告完賽（保留賽或狀態未更新）
+    not_final: list[int] = field(default_factory=list)                # 還不能算、但看得出打過的場次，只供回報（見 _waiting_games）
     appearances: list[calc.PlateAppearance] = field(default_factory=list)
     problems: dict[str, list[int]] = field(default_factory=dict)      # 原因 → 場次
     mismatches: list[tuple] = field(default_factory=list)             # box_mismatches 的輸出，含清單內的場次
@@ -65,17 +69,17 @@ def exceptions() -> frozenset[tuple[int, str, int]]:
 def read_season(c, year: int, kind: str) -> Season:
     """逐場讀取，不一次載入整季的逐打席原文。未完賽的場次不讀。
 
-    2027 起三個賽別都只認官方完賽或完賽證據，比分不算數：保留賽停在中止比分時，三份來源可能剛好相符，要等續完才整場計入。
+    2027 起三個賽別都只認官方完賽或完賽證據，完全不看比分：保留賽停在中止比分時，三份來源可能剛好相符，要等續完才整場計入；
+    反過來，官方已標完賽而比分沒抓到的場次也要進來核對，不能無聲略過。
     2026 以前沿用全站判準（一軍例行賽有比分就算），基底與 370 場核對都是用它算的。
     """
     cur = c.cursor(row_factory=dict_row)
-    listed = completed_games_sql_with_evidence("g")
-    final = daily_chain_completed_games_sql("g") if year >= FIRST_SEASON else "true"
-    found = cur.execute(
-        f"""SELECT game_sno, game_date, home_team_code, away_team_code, {final} AS final FROM cpbl.games g
-            WHERE year = %s AND kind_code = %s AND {listed} ORDER BY game_sno""", (year, kind)).fetchall()
-    season = Season({g["game_sno"]: g for g in found if g.pop("final")})
-    season.not_final = [g["game_sno"] for g in found if g["game_sno"] not in season.games]
+    completed = (daily_chain_completed_games_sql if year >= FIRST_SEASON else completed_games_sql_with_evidence)("g")
+    season = Season({g["game_sno"]: g for g in cur.execute(
+        f"""SELECT game_sno, game_date, home_team_code, away_team_code FROM cpbl.games g
+            WHERE year = %s AND kind_code = %s AND {completed} ORDER BY game_sno""", (year, kind)).fetchall()})
+    if year >= FIRST_SEASON:
+        season.not_final = _waiting_games(c, year, kind, season.games)
     accepted = exceptions()
     for sno in season.games:
         key = (year, kind, sno)
@@ -102,6 +106,20 @@ def read_season(c, year: int, kind: str) -> Season:
         if (wrong or len(whole) != len(found)) and key not in accepted:
             season.problems.setdefault("matchups_box_mismatch", []).append(sno)
     return season
+
+
+def _waiting_games(c, year: int, kind: str, counted: Collection[int]) -> list[int]:
+    """沒有計入、但看得出打過的場次：日期已到、任一隊有得分而官方還沒標完賽；或官方已標完賽卻沒有日期。
+
+    只供回報，不影響計算。日期已到而沒有得分、官方也沒標完賽的不列：延賽和沒打的預留場次都是這個樣子。
+    """
+    completed = daily_chain_completed_games_sql("g")
+    return [sno for (sno,) in c.execute(
+        f"""SELECT game_sno FROM (SELECT year, kind_code, game_sno, home_score, away_score,
+                                         coalesce(game_date, DATE '-infinity') AS game_date FROM cpbl.games) g
+            WHERE year = %s AND kind_code = %s
+              AND ({completed} OR (game_date <= {TAIPEI_TODAY_SQL} AND coalesce(home_score, 0) + coalesce(away_score, 0) > 0))
+            ORDER BY game_sno""", (year, kind)).fetchall() if sno not in counted]
 
 
 def base_fingerprint(c) -> str:

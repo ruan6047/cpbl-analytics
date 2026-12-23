@@ -951,9 +951,52 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
 | 補正本身要撤回 | `restore`：整張表換回快照，清掉基底、不顯示名單與場數紀錄；接著照上面處理說明文字 | 補正之前，逐列相同 |
 | 程式要撤回 | 還原 PR；讀取端沒有改，新表留著不影響 | 部署前 |
 
-- **`restore` 撤回的是整張主表**：二軍（D）和其他年度在補正之後的任何變動也會一起退回，不只一軍的生涯列。先查補正之後有沒有別的寫入（`updated_at` 晚於收據的 `applied_at`），有的話把範圍寫進授權請求。
-- **`reset-daily` 之後若 `matchups` 組一直關著**：生涯列的更新時間變成重設當天，數字卻只到 2026 季末，2027 交手過的配對可能被標成「隊別未知」，用隊伍篩選時也會漏掉；統計數字不受影響。重新啟用、跑過一輪後恢復。
+- **`restore` 撤回的是整張主表**：二軍（D）和其他年度在補正之後的任何變動也會一起退回，不只一軍的生涯列。執行前先拿主表和快照逐列比，看補正以外還有哪些變動會被退回；有任何一列就把範圍寫進授權請求。
+  不能用 `updated_at` 判斷：同步腳本帶進來的二軍列保留本機的更新時間，可能比補正還早，被刪掉的列也查不到。SQL 存成檔，用步驟 2 的寫法執行（拿掉 `-1`、`-q`）；沒有任何輸出列＝沒有其他變動。
+  ```sql
+  -- 撤回前核對：補正與每日更新以外的列（二軍全部年度、一軍 2025 以前），主表和快照的差異
+  BEGIN READ ONLY;
+  SELECT year, kind_code,
+         count(*) FILTER (WHERE s.hitter_acnt IS NULL) AS added,
+         count(*) FILTER (WHERE m.hitter_acnt IS NULL) AS deleted,
+         count(*) FILTER (WHERE to_jsonb(m) - 'updated_at' <> to_jsonb(s) - 'updated_at') AS changed,
+         count(*) FILTER (WHERE to_jsonb(m) - 'updated_at' = to_jsonb(s) - 'updated_at') AS only_updated_at
+  FROM cpbl.batter_pitcher_matchups m
+  FULL JOIN cpbl.batter_pitcher_matchups_official_snapshot s USING (year, kind_code, hitter_acnt, pitcher_acnt)
+  WHERE (kind_code NOT IN ('A', 'C', 'E') OR year < 2026) AND to_jsonb(m) IS DISTINCT FROM to_jsonb(s)
+  GROUP BY year, kind_code ORDER BY year, kind_code;
+  ROLLBACK;
+  ```
+- **`reset-daily` 之後若 `matchups` 組一直關著**：生涯列的更新時間變成重設當天，數字卻只到 2026 季末，2027 交手過的配對可能被標成「隊別未知」，用隊伍篩選時也會漏掉；統計數字不受影響。2027 年內重新啟用、跑過一輪後恢復。
+- **跨年之後的 `reset-daily`**：它刪的是 2027 起**全部**年度列，每日更新只補當年，之前各年不會自己回來，生涯也會一直少那幾年。重設後、重新啟用前，從 2027 到今年逐年各跑一次 `season --year <年>`，再用下面的 SQL 核對。
+  重設前先跑一次、留下第一段的結果：重算後各年各賽別的組數與打席要和重設前相同（官方更正過的除外）；`pairs` 是 0 而 `games` 不是 0，就是那一年還沒重算。第二段的 `different` 都要是 0。
+  只看第二段不夠：少了一整年時，生涯和表內剩下的年度仍然加得起來。
+  ```sql
+  -- 重設後核對：各年各賽別都回來了，生涯列等於基底加 2027 起各年
+  BEGIN READ ONLY;
+  SELECT g.year, g.kind_code, g.games, count(m.hitter_acnt) AS pairs, coalesce(sum(m.plate_appearances), 0) AS plate_appearances
+  FROM cpbl.batter_pitcher_matchup_season_games g LEFT JOIN cpbl.batter_pitcher_matchups m USING (year, kind_code)
+  GROUP BY g.year, g.kind_code, g.games ORDER BY g.year, g.kind_code;
+  WITH parts AS (
+    SELECT kind_code, hitter_acnt, pitcher_acnt, plate_appearances, at_bats, hits, bb, so FROM cpbl.batter_pitcher_matchup_career_base
+    UNION ALL
+    SELECT kind_code, hitter_acnt, pitcher_acnt, plate_appearances, at_bats, hits, bb, so FROM cpbl.batter_pitcher_matchups
+    WHERE kind_code IN ('A', 'C', 'E') AND year BETWEEN 2027 AND 9998
+  ), expected AS (
+    SELECT kind_code, hitter_acnt, pitcher_acnt, ROW(sum(plate_appearances), sum(at_bats), sum(hits), sum(bb), sum(so))::text AS total
+    FROM parts WHERE hitter_acnt NOT IN (SELECT hitter_acnt FROM cpbl.batter_pitcher_matchup_career_hidden)
+    GROUP BY kind_code, hitter_acnt, pitcher_acnt
+  ), career AS (
+    SELECT kind_code, hitter_acnt, pitcher_acnt, ROW(plate_appearances, at_bats, hits, bb, so)::text AS total
+    FROM cpbl.batter_pitcher_matchups WHERE kind_code IN ('A', 'C', 'E') AND year = 9999
+  )
+  SELECT kind_code, count(*) AS pairs, count(*) FILTER (WHERE e.total IS DISTINCT FROM c.total) AS different
+  FROM expected e FULL JOIN career c USING (kind_code, hitter_acnt, pitcher_acnt) GROUP BY kind_code ORDER BY kind_code;
+  ROLLBACK;
+  ```
 - 快照表與收據在 2027 球季結束前不刪。`restore` 之後兩者還在，要再補正一次得先取得授權清空它們。
+- **再補正一次也有期限**：只能在 2027 第一場例行賽的資料寫入前做，和第一次的期限相同。過了就停下來找需求方，不要清空快照與收據，也不要套用：核對用的官方季表沒有截止年度，會把 2027 的打席算進去，
+  正常的資料也會被擋（`active_hitters_incomplete`），不顯示名單與 digest 也可能和演練不同。
 - **官方舊值寫回：程式會擋**。判準是「被寫入的那個資料庫」的生涯基底有沒有資料：補正後有，就不再寫一軍（A、C、E）的對戰列；082 還沒建、還沒補正、或已經 `restore`，就照舊可寫，不用另外開關。二軍（D）一直照舊。
 
   | 入口 | 補正後的行為 |
@@ -962,8 +1005,9 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
   | `cpbl-refresh-recent` | 略過一軍對戰並記警告，`matchup_rows` 是 0，其他步驟照跑 |
   | `scripts/refresh-cpbl-prod.sh` 帶 `WITH_DETAIL` | 在正式庫那一端判斷：只同步二軍的對戰，印出略過幾列，其他表照同步（包含 Mac 已切換後的救援模式） |
 
-  **還擋不到的**：用這一版之前的程式或映像跑上面三個入口；手動下 SQL、把備份或對戰表匯出檔灌回去；補正沒做過的本機庫照舊會被寫（同步時不會帶到正式庫）。
-  真的被蓋掉時，每日更新只重寫當季有交手的配對，其他列不會自己改正。補救要另外授權：先 `reset-daily`（生涯列全部回到基底），再對 2027 起每一年各跑一次 `season --year <年>`；
+  **還擋不到的**：用這一版之前的程式或映像跑上面三個入口；手動下 SQL、把備份或對戰表匯出檔灌回去；補正沒做過的本機庫照舊會被寫（同步時不會帶到正式庫）；
+  基底表被整張清空或刪掉時，程式會當成還沒補正而放行。正常操作只有 `restore` 會清空它；不是撤回卻發現基底是空的，先不要跑上面三個入口，停下回報。這時每日更新會因 `matchups_career_base_absent` 停住，可以當作警訊。
+  真的被蓋掉時，每日更新只重寫當季有交手的配對，其他列不會自己改正。補救要另外授權：先 `reset-daily`（生涯列全部回到基底），再照上面「跨年之後的 `reset-daily`」逐年重算並核對；
   2026 年度列這兩個指令救不回來，要用備份處理。
 - **季後官方才更正**：當年由每日更新自己跟上。跨年後 lane 不再算去年，用 `season --year <年>` 手動重算那一季，不寫的條件和每日更新相同，也比同一份場數紀錄；只收 2027 到今年。2026 以前的更正不會跟上。
   不要在當年的比賽當天晚上手動跑：當天交手的配對會變成「部分證實」，到下次交手才恢復。
@@ -991,6 +1035,7 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
 12. 總冠軍決勝場打完隔天一軍就收官，其他組不再補那一場的逐打席。若當時還沒入庫，`matchups` 組會每天回報 `matchups_source_missing`，該年總冠軍的年度列與生涯列少那一場；
     跨年後 `season --year` 也會因同樣的條件被拒。要有人把那一場的逐打席補進來才會算進去。
 13. 保留賽要等官方標示完賽才整場計入。等待中的場次列在結果的 `not_final`；官方一直沒有改成完賽，那一場就一直不計入，不算失敗、不回 69。
+    `not_final` 只列看得出打過的：任一隊有得分、或官方已標完賽卻沒有日期。沒有得分的（例如 0:0 時中止）和延賽、沒打的預留場次分不開，不列。
 
 ### 開季切回（#392）：執行者取得需求方授權後，一條指令切回賽季中
 
