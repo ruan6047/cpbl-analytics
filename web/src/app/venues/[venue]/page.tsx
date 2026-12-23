@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 import { dataOf, failed, notFoundResult, settle } from "@/lib/fetch-result";
 import { canonicalVenue, hasSplitRows } from "./page-logic";
-import { FACTOR_LABEL, LowSample, PfBar, VsLeague, f1, f2, f3, num, pfPhrase } from "./parts";
+import { FACTOR_LABEL, LowSample, PfBar, VsLeague, f1, f2, f3, num, pfPhrase, pfSampleNotes } from "./parts";
 
 export const dynamic = "force-dynamic";
 
@@ -169,7 +169,7 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
         <section>
           <div className="mb-3 flex items-center gap-2">
             <h2 className="text-lg font-bold tracking-[0.04em]">逐年打擊數據（小字＝與聯盟同年差）</h2>
-            <InfoDot label="逐年打擊數據說明" content={["所有球員在這裡的合計，沒有排除球隊強弱的影響。", "GO/AO 越高，滾地球越多。"]} />
+            <InfoDot label="逐年打擊數據說明" content={["所有球員在這裡的合計，沒有排除球隊強弱的影響。", "GO/AO 越高，沒形成安打的球裡滾地球越多。"]} />
           </div>
           <DataTable
             columns={envColumns(league)}
@@ -193,7 +193,7 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
         <section>
           <div className="mb-3 flex items-center gap-2">
             <h2 className="text-lg font-bold tracking-[0.04em]">在此球場與自身生涯基準差距最大的選手</h2>
-            <InfoDot label="選手差距說明" content={["和自己生涯成績的差距。樣本還少，不代表適不適應這裡。", "紅色比生涯高，藍色比生涯低；投手防禦率是藍色較好。"]} />
+            <InfoDot label="選手差距說明" content={["和自己生涯成績的差距，生涯含 2018 年以前。樣本還少，不代表適不適應這裡。", "紅色比生涯高，藍色比生涯低；投手防禦率是藍色較好。"]} />
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             {bat && batSplit && showBat && (
@@ -250,7 +250,8 @@ export default async function VenuePage({ params }: { params: Promise<{ venue: s
 function ParkFactors({ factors }: { factors: VenueFactorsResponse }) {
   const p = factors.pooled;
   // 首屏只講 2 句：得分與全壘打。其餘留給長條與逐季表，不堆砌斷言。
-  const headline = (["r", "hr"] as const).map((s) => pfPhrase(s, p.factors[s].pf, p.games));
+  const headline = (["r", "hr"] as const).map((s) => pfPhrase(s, p));
+  const sample = pfSampleNotes(p);
 
   const seasonCols: Column<VenueFactorsResponse["seasons"][number]>[] = [
     { header: "年", cell: (r) => r.year, align: "left", nowrap: true, sticky: true },
@@ -283,8 +284,8 @@ function ParkFactors({ factors }: { factors: VenueFactorsResponse }) {
       <div className="mb-3 flex items-center gap-2">
         <h2 className="text-lg font-bold tracking-[0.04em]">Park Factor（主客對照法）</h2>
         <InfoDot label="Park Factor 說明" {...dotNotes(
-          [`大於 1 表示這裡比其他球場容易發生。拿同一批球隊在別的球場的成績來比，只算 ${VENUE_DATA_FROM} 年起。`],
-          [p.low_sample && `只有 ${p.games} 場，數字起伏大。`],
+          [`大於 1 表示這裡比其他球場容易發生。拿同一批球隊在別的球場的成績來比，只算 ${VENUE_DATA_FROM} 年起。`, sample.info],
+          [sample.limit],
         )} />
       </div>
 

@@ -173,7 +173,7 @@ function HotZoneCard({ data }: { data: TeamHotZoneResponse }) {
           {data.available && (
             <InfoDot label="近期球員熱區說明" {...dotNotes(
               ["依平均擊球初速（投手依揮空率）排序，只用 2026 年起的官方逐球追蹤。"],
-              [untracked > 0 && "沒有追蹤的比賽不算進來，排名可能偏低。"],
+              [untracked > 0 && "沒有追蹤的比賽不算進來，名次可能和實際不同。"],
             )} />
           )}
         </span>

@@ -36,7 +36,7 @@ test("近期熱區：有場次無追蹤時同一顆換成驚嘆號、原因排�
   assert.deepEqual(dots(focus(0))[0], { kind: "info", label: "近期球員熱區說明", text: usual });
   assert.doesNotMatch(plain(visibleMarkup(focus(0))), /場無追蹤/);
   const gap = focus(3);
-  assert.deepEqual(dots(gap)[0], { kind: "limited", label: "近期球員熱區說明，數據有限", text: `沒有追蹤的比賽不算進來，排名可能偏低。 ${usual}` });
+  assert.deepEqual(dots(gap)[0], { kind: "limited", label: "近期球員熱區說明，數據有限", text: `沒有追蹤的比賽不算進來，名次可能和實際不同。 ${usual}` });
   assert.match(plain(visibleMarkup(gap)), /3 場無追蹤/);
 });
 
