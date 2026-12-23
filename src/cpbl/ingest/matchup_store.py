@@ -18,6 +18,7 @@ from psycopg.rows import dict_row
 
 from cpbl.completion import (
     TAIPEI_TODAY_SQL,
+    completed_games_sql,
     completed_games_sql_with_evidence,
     daily_chain_completed_games_sql,
 )
@@ -113,12 +114,11 @@ def _waiting_games(c, year: int, kind: str, counted: Collection[int]) -> list[in
 
     只供回報，不影響計算。日期已到而沒有得分、官方也沒標完賽的不列：延賽和沒打的預留場次都是這個樣子。
     """
-    completed = daily_chain_completed_games_sql("g")
+    official, by_score = daily_chain_completed_games_sql("g"), completed_games_sql(TAIPEI_TODAY_SQL)
     return [sno for (sno,) in c.execute(
-        f"""SELECT game_sno FROM (SELECT year, kind_code, game_sno, home_score, away_score,
-                                         coalesce(game_date, DATE '-infinity') AS game_date FROM cpbl.games) g
-            WHERE year = %s AND kind_code = %s
-              AND ({completed} OR (game_date <= {TAIPEI_TODAY_SQL} AND coalesce(home_score, 0) + coalesce(away_score, 0) > 0))
+        f"""SELECT game_sno FROM (SELECT year, kind_code, game_sno, coalesce(game_date, DATE '-infinity') AS game_date,
+                                         coalesce(home_score, 0) AS home_score, coalesce(away_score, 0) AS away_score FROM cpbl.games) g
+            WHERE year = %s AND kind_code = %s AND ({official} OR ({by_score}))
             ORDER BY game_sno""", (year, kind)).fetchall() if sno not in counted]
 
 

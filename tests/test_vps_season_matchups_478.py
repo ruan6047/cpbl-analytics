@@ -522,6 +522,15 @@ def test_a_scoreless_finished_game_is_counted(season, evidence):
     assert season.run()[1]["A"]["games"] == 2 and rows(YEAR)[2, 11] == (1, 1, 0)
 
 
+def test_seasons_in_the_base_keep_the_site_wide_rule(season):
+    """2026 以前照舊：例行賽有比分就算，不必有官方完賽；基底與 370 場核對是用這個判準算的。"""
+    with db.conn() as c:
+        for year in (YEAR - 1, YEAR):
+            play(c, year, "A", 5, date(YEAR - 1, 6, 1), (1, 11, "一安"), final=False)
+        old, new = (store.read_season(c, year, "A") for year in (YEAR - 1, YEAR))
+    assert (list(old.games), old.not_final) == ([5], []) and (list(new.games), new.not_final) == ([1], [5])
+
+
 NO_SCORE = pytest.mark.parametrize("home, away", [(None, 3), (3, None), (None, None)], ids=("主隊沒有比分", "客隊沒有比分", "兩隊都沒有比分"))
 
 
