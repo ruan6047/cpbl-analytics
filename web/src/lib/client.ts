@@ -1,8 +1,10 @@
 import type { PlayerFarmChampionships } from "@/components/farm-championships";
 import type { StaffChampionships } from "@/components/staff-championships";
+import type { PregameNotesResponse } from "./pregame-notes";
 import type { PregameResponse } from "./pregame-card";
 import type { GameFacts } from "./game-facts";
 import type { GameStatusResponse, LiveApiResponse } from "./live-game";
+import { type SeasonsPayload, seasonScope } from "./season-scope.ts";
 
 // 瀏覽器端 API base。prod 同源(經 nginx)→ 可留空走相對路徑；dev 指向 FastAPI。
 export const CLIENT_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
@@ -154,24 +156,31 @@ export type PlayerMatchupsData = {
   items: StatRow[];
 };
 
+/** 球季參數；未知時省略，由端點用本季。 */
+const seasonQs = (season?: number) => (season ? `&season=${season}` : "");
+
 export const detail = {
+  /** 本季（#490，API 的 current_season）；瀏覽器取數的頁用。請求失敗會拋出，由呼叫端當成「取不到」。 */
+  currentSeason: () => clientGet<SeasonsPayload>("/api/v1/seasons?kind_code=A")
+    .then((data) => seasonScope({ ok: true, data }, undefined).currentYear),
   roster: () => clientGet<Roster>("/api/v1/players/roster"),
   matchups: (hitter: string, pitcher: string) =>
     clientGet<MatchupsData>(`/api/v1/matchups?hitter=${hitter}&pitcher=${pitcher}`),
-  vsTeam: (id: string, role: "batting" | "pitching") =>
-    clientGet<VsTeamData>(`/api/v1/players/${id}/vs-team?role=${role}`),
+  vsTeam: (id: string, role: "batting" | "pitching", year?: number) =>
+    clientGet<VsTeamData>(`/api/v1/players/${id}/vs-team?role=${role}${year ? `&year=${year}` : ""}`),
   splits: (id: string, role: "batting" | "pitching", year: number, kind = "A") =>
     clientGet<SplitsData>(`/api/v1/players/${id}/splits?role=${role}&year=${year}&kind_code=${kind}`),
-  profile: (id: string) => clientGet<ProfileData>(`/api/v1/players/${id}/profile`),
+  profile: (id: string, season?: number) =>
+    clientGet<ProfileData>(`/api/v1/players/${id}/profile${season ? `?season=${season}` : ""}`),
   playerMatchups: (id: string, role: "batting" | "pitching", kind = "A") =>
     clientGet<PlayerMatchupsData>(`/api/v1/players/${id}/matchups?role=${role}&kind_code=${kind}`),
-  season: (id: string, kind: "A" | "D" = "A") =>
-    clientGet<{ batting: StatRow | null; pitching: StatRow | null }>(`/api/v1/players/${id}/season?kind=${kind}`),
-  trend: (id: string, role: "batting" | "pitching") =>
-    clientGet<{ items: StatRow[] }>(`/api/v1/players/${id}/trend?role=${role}`),
+  season: (id: string, kind: "A" | "D" = "A", season?: number) =>
+    clientGet<{ batting: StatRow | null; pitching: StatRow | null }>(`/api/v1/players/${id}/season?kind=${kind}${seasonQs(season)}`),
+  trend: (id: string, role: "batting" | "pitching", season?: number) =>
+    clientGet<{ items: StatRow[] }>(`/api/v1/players/${id}/trend?role=${role}${seasonQs(season)}`),
   trendCareer: (id: string, role: "batting" | "pitching", bucket = "half") =>
     clientGet<{ items: StatRow[] }>(`/api/v1/players/${id}/trend-career?role=${role}&bucket=${bucket}`),
-  fielding: (id: string, scope: "season" | "career" = "season", kind: "A" | "D" = "A") =>
+  fielding: (id: string, scope: "season" | "career" = "season", kind: "A" | "D" = "A", season?: number) =>
     clientGet<{
       items: StatRow[];
       from_year?: number;
@@ -179,7 +188,7 @@ export const detail = {
       league?: Record<string, { n: number; a9: number | null; dp9: number | null;
         tc9: number | null; fpct: number | null }>;
       qualify_outs?: number;
-    }>(`/api/v1/players/${id}/fielding?scope=${scope}&kind_code=${kind}`),
+    }>(`/api/v1/players/${id}/fielding?scope=${scope}&kind_code=${kind}${seasonQs(season)}`),
   career: (id: string, role: "batting" | "pitching") =>
     clientGet<{ seasons: StatRow[] }>(`/api/v1/players/${id}/${role}`),
   careerStats: (id: string) =>
@@ -208,14 +217,14 @@ export const detail = {
       coach_ambiguous?: boolean;
       coach_history?: { phase: string; league: string | null; team_raw: string; team_code: string | null; pos: string; from_year: number | null; to_year: number | null; needs_review: boolean }[];
     }>(`/api/v1/players/${id}/career`),
-  traits: (id: string, role: "batting" | "pitching") =>
+  traits: (id: string, role: "batting" | "pitching", season?: number) =>
     clientGet<{
       season: number; role: string;
       traits: Record<string, number | string | null> | null;
       league: { p_pa: number | null; go_fo: number | null; two_strike_k_pct: number | null };
-    }>(`/api/v1/players/${id}/traits?role=${role}`),
-  advanced: (id: string, kind: "A" | "D" = "A") =>
-    clientGet<{ batting: StatRow | null; pitching: StatRow | null }>(`/api/v1/players/${id}/advanced?kind_code=${kind}`),
+    }>(`/api/v1/players/${id}/traits?role=${role}${seasonQs(season)}`),
+  advanced: (id: string, kind: "A" | "D" = "A", season?: number) =>
+    clientGet<{ batting: StatRow | null; pitching: StatRow | null }>(`/api/v1/players/${id}/advanced?kind_code=${kind}${seasonQs(season)}`),
   pregame: () =>
     clientGet<PregameResponse>("/api/v1/outcome/pregame"),
   milestones: (sno: number, kind = "A", year?: number) =>
@@ -235,13 +244,13 @@ export const detail = {
       catcher?: { year: number; runs: number; games: number; outs: number; ra9: string | null;
         cs: number | null; sba: number | null; cs_pct: number | null }[];
     }>(`/api/v1/players/${id}/sabr?role=${role}`),
-  abilityCard: (id: string) =>
+  abilityCard: (id: string, season?: number) =>
     clientGet<{
       player_id: string;
       batting: { career: import("@/components/ability-card").Card; season: import("@/components/ability-card").Card };
       pitching: { career: import("@/components/ability-card").Card; season: import("@/components/ability-card").Card };
-    }>(`/api/v1/players/${id}/ability-card`),
-  discipline: (id: string, role: "batting" | "pitching", kind: "A" | "D" = "A") =>
+    }>(`/api/v1/players/${id}/ability-card${season ? `?season=${season}` : ""}`),
+  discipline: (id: string, role: "batting" | "pitching", kind: "A" | "D" = "A", season?: number) =>
     clientGet<{
       summary: Record<string, number | null>;
       quality: Record<string, number | null>;
@@ -249,12 +258,12 @@ export const detail = {
       points: { x: number; y: number; sw: boolean; wh: boolean; result: string; ev: number | null; la: number | null; pt: string | null }[];
       spray: { dir: number; dist: number; ev: number | null; la: number | null; result: string; pt: string | null }[];
       batted: { la: number; ev: number; result: string }[];
-    }>(`/api/v1/players/${id}/discipline?role=${role}&kind_code=${kind}`),
-  pitchMix: (id: string, role: "batting" | "pitching", kind: "A" | "D" = "A") =>
+    }>(`/api/v1/players/${id}/discipline?role=${role}&kind_code=${kind}${seasonQs(season)}`),
+  pitchMix: (id: string, role: "batting" | "pitching", kind: "A" | "D" = "A", season?: number) =>
     clientGet<{ items: { bucket: string; n: number; mix: { pitch_type: string; pct: number }[] }[] }>(
-      `/api/v1/players/${id}/pitch-mix?role=${role}&kind_code=${kind}`,
+      `/api/v1/players/${id}/pitch-mix?role=${role}&kind_code=${kind}${seasonQs(season)}`,
     ),
-  movement: (id: string, kind: "A" | "D" = "A") =>
+  movement: (id: string, kind: "A" | "D" = "A", season?: number) =>
     clientGet<{
       throws: string | null;
       points: { pt: string; hb: number; ivb: number }[];
@@ -266,17 +275,23 @@ export const detail = {
         summary: { pt: string; n: number; x: number | null; y: number | null; spread_cm: number | null }[];
         consistency_cm: number | null;
       };
-    }>(`/api/v1/players/${id}/movement?kind_code=${kind}`),
-  arsenal: (id: string, role: "batting" | "pitching") =>
+    }>(`/api/v1/players/${id}/movement?kind_code=${kind}${seasonQs(season)}`),
+  arsenal: (id: string, role: "batting" | "pitching", season?: number) =>
     clientGet<{ items: { pitch_type: string; n: number; usage: number; avg_speed: number | null;
       avg_spin: number | null; whiff_pct: number | null; avg_ev: number | null }[] }>(
-      `/api/v1/players/${id}/arsenal?role=${role}`,
+      `/api/v1/players/${id}/arsenal?role=${role}${seasonQs(season)}`,
     ),
   gameLive: (sno: number, kind = "A", year?: number) =>
     clientGet<LiveApiResponse>(`/api/v1/games/${sno}/live?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   gameStatus: (sno: number, kind = "A", year?: number) =>
     clientGet<GameStatusResponse>(`/api/v1/games/${sno}/status?kind_code=${kind}${year ? `&season=${year}` : ""}`),
+  // 例行賽賽前看點（#396）：開賽前保存的版本＋賽後實際結果
+  gamePregame: (sno: number, kind = "A", year?: number) =>
+    clientGet<PregameNotesResponse>(`/api/v1/games/${sno}/pregame?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   // 打席事實流（recap 五塊／linescore 展開／逐打席換底共用；ΔRE24 由後端算）
+  // 單場主審判決分布；年份未知時省略，由端點用本季。
+  umpireCard: <T>(sno: number, kind = "A", year?: number) =>
+    clientGet<T>(`/api/v1/games/${sno}/umpire?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   gameFacts: (sno: number, kind = "A", year?: number) =>
     clientGet<GameFacts>(`/api/v1/games/${sno}/facts?kind_code=${kind}${year ? `&season=${year}` : ""}`),
   // 全聯盟本季母體（算百分位 PR 用）

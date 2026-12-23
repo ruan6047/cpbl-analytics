@@ -3,7 +3,7 @@
 // 單場賽況頁的**殼**（UX-GAME-RECAP1 重構）：只負責「取數 + 輪詢 + 三態路由 + 頁籤狀態」。
 //
 // 三態設計原則＝**恆定骨架 ＋ 主區塊置換**（設計稿 `docs/design/GAME-PAGE-THREE-STATES.md`）：
-//   * 賽前：既有先發打線 + 賽前勝率卡（Wave 2 再做對戰卡主區塊）
+//   * 賽前：一軍例行賽先看賽前看點（#396）→ 賽前勝率卡 → 先發打線；其他賽別維持先發打線 + 勝率說明
 //   * 賽中：ESPN 板（`GameBoard`）——**不動**，僅逐打席分組換底到打席事實流
 //   * 賽後：`<RecapMain>` recap 五塊
 //
@@ -30,13 +30,15 @@ import { phaseTone, taipeiTime } from "@/lib/daily-summary";
 import BoxTabs, { type BoxTab } from "./box-tabs";
 import { WinProbChart, type WpPoint } from "@/components/win-prob-chart";
 import { PregameCard } from "@/components/pregame-card";
+import { PregameNotes } from "@/components/pregame-notes";
+import { gamePageTabs, type GamePageTab, type PregameNotesResponse } from "@/lib/pregame-notes";
 import { teamColor, teamShort } from "@/lib/teams";
 import { resolvePregameCard, type PregameCardModel } from "@/lib/pregame-card";
 import { GameOverview } from "./overview";
 import { methodologyHref } from "@/lib/methodology-anchors";
 import { StartingLineups } from "@/components/starting-lineups";
 import { LiveGameLineups } from "@/components/live-game-lineups";
-import { MainTabs, mainTabId } from "@/components/hierarchical-tabs";
+import { MainTabs, mainTabId, TabPanel } from "@/components/hierarchical-tabs";
 import { StickyNavBar } from "@/components/sticky-nav-bar";
 import { ProvisionalBadge } from "./parts/data-state-notice";
 import { RecapMain } from "./states/recap-main";
@@ -50,6 +52,7 @@ import {
   applyLiveSnapshot,
   canShowPostgameConclusions,
   FINAL_PENDING_LABEL,
+  hasStartedPlay,
   liveRefetchDue,
   nextPollDelay,
   officialCompletionOf,
@@ -60,7 +63,6 @@ import {
   type LiveSnapshot,
 } from "@/lib/live-game";
 
-type PageTab = "overview" | "pbp" | BoxTab;
 
 // 層級標記（例行賽一軍／二軍；季後：C＝台灣大賽、E＝季後挑戰賽、F＝二軍季後）。
 const KIND_LABEL: Record<string, string> = { A: "一軍", D: "二軍", C: "台灣大賽", E: "季後挑戰賽", F: "二軍季後" };
@@ -108,9 +110,11 @@ export default function GameLivePage() {
   const dbScoreRef = useRef<{ away_score?: unknown; home_score?: unknown }>({});
   const [idx, setIdx] = useState(0);
   // 頁面預設「比賽總覽」；逐打席為進階操作視圖
-  const [view, setView] = useState<PageTab>("overview");
+  const [view, setView] = useState<GamePageTab>("overview");
   const [wp, setWp] = useState<WpPoint[] | null>(null);
   const [pregame, setPregame] = useState<PregameCardModel | null>(null);
+  // #396 賽前看點：undefined＝載入中、null＝讀取失敗；只有一軍例行賽 A 會讀。
+  const [notes, setNotes] = useState<PregameNotesResponse | null | undefined>(undefined);
   const [milestones, setMilestones] = useState<{ player: string; text: string }[]>([]);
   const [facts, setFacts] = useState<GameFacts | null>(null);
   // undefined＝下一場目標尚在解析（#273 N38：解析前不畫連結，避免載入中換字換去向）；null＝沒有可靠下一場。
@@ -261,6 +265,18 @@ export default function GameLivePage() {
     return () => { disposed = true; };
   }, [kind, year]);
 
+  // #396：看點是保存好的內容，不跟著賽況輪詢；只在換場與階段改變（先發／打線公布、開打、完賽）時重讀。
+  const notesPhase = (data as (Live & { live_snapshot?: LiveSnapshot | null }) | null)?.live_snapshot?.phase ?? null;
+  useEffect(() => { setNotes(undefined); }, [sno, kind, year]);
+  useEffect(() => {
+    if (kind !== "A") return;
+    let disposed = false;
+    detail.gamePregame(Number(sno), kind, year)
+      .then((body) => { if (!disposed) setNotes(body); })
+      .catch(() => { if (!disposed) setNotes((current) => current ?? null); });
+    return () => { disposed = true; };
+  }, [sno, kind, year, notesPhase]);
+
   // #391：series_context 推得本場 not_needed 後停止即時輪詢（與呈現同一支 liveViewFor 判定）。
   const notNeededSlot = (kind === "E" || kind === "C")
     && arrangedSlotForGame(seriesContext, kind, Number(sno))?.display_status === "not_needed";
@@ -323,7 +339,15 @@ export default function GameLivePage() {
   //   * 賽後戰報總覽裡的記分板是**純顯示**（不標選中局），但**可點**：一次點擊即跳到逐打席
   //     頁籤並定位該半局（保住「進頁籤還要再點一次」的解法）。
   //   * 逐打席頁籤內部的記分板保留選中標示——那裡它是導航器，標示有功能意義。
-  const plainLinescore = completed && view === "overview";
+  //   * 「賽前」頁籤（#396）同樣是閱讀頁，記分板比照總覽。
+  const gameStarted = unconfirmedStarted || (liveSnapshot != null && hasStartedPlay(liveSnapshot));
+  const pageTabs = gamePageTabs({
+    kind: gameKind, started: gameStarted, completed, hasLivelog: data.livelog.length > 0,
+    hasBox: data.batting.length > 0, hasUmpire: !!data.detail?.head_umpire,
+    away: teamShort(String(g.away_team_code ?? "")), home: teamShort(String(g.home_team_code ?? "")),
+  });
+  const tab = pageTabs.some((t) => t.value === view) ? view : "overview";  // 選中的頁籤不在清單就退回總覽
+  const plainLinescore = completed && (tab === "overview" || tab === "pregame");
 
   // 關鍵打席／得分事實鏈／勝率曲線 → 切到逐打席頁籤並捲到該打席（與點記分板同語意）。
   const jumpToPa = (evt: string) => {
@@ -391,19 +415,59 @@ export default function GameLivePage() {
 
   const entry = reportEntry({ recapHref: recapReportLink(completed, sno, kind, g.year), backendFinal, kind, year, previewHref });
 
-  const boxTab: BoxTab | null = view === "away" || view === "home" || view === "ana" || view === "umpire" ? view : null;
-  const pageTabs: { value: PageTab; label: string }[] = [
-    { value: "overview", label: completed ? "賽後戰報" : "比賽總覽" },
-    { value: "pbp", label: "逐打席" },
-  ];
-  if (data.batting.length > 0) {
-    pageTabs.push(
-      { value: "away", label: teamShort(String(g.away_team_code ?? "")) },
-      { value: "home", label: teamShort(String(g.home_team_code ?? "")) },
-      { value: "ana", label: "分析" },
-    );
-    if (data.detail?.head_umpire) pageTabs.push({ value: "umpire", label: "主審判決" });
-  }
+  const boxTab: BoxTab | null = tab === "away" || tab === "home" || tab === "ana" || tab === "umpire" ? tab : null;
+  const pregameCard = pregame && !unconfirmedStarted && !notNeeded
+    ? <PregameCard model={pregame} homeName={String(g.home_team_name)} /> : null;
+  const hasNotes = gameKind === "A";  // 二軍、季後賽不出現賽前看點與頁籤
+
+  // 沒有逐打席時的終場比分、狀態與打線；一軍例行賽放進「總覽」頁籤，其他賽別直接顯示。
+  const finalScore = (
+    /* 已完賽但無逐打席（歷史場）：終場比分（共用比分元件；完整句子給螢幕閱讀器） */
+    <div className={pageTabs.length ? "" : "mb-6 rounded-md bg-surface px-4 py-4"}
+      aria-label={`終場：${String(g.away_team_name)}（客）${aw} 比 ${hs} ${String(g.home_team_name)}（主）`}>
+      <div className="mb-2 text-xs font-bold tracking-[0.06em] text-muted">終場・左客右主</div>
+      <Scoreline away={{ code: String(g.away_team_code ?? ""), name: String(g.away_team_name ?? ""), score: aw }}
+        home={{ code: String(g.home_team_code ?? ""), name: String(g.home_team_name ?? ""), score: hs }} />
+    </div>
+  );
+  const statusLine = (
+    <p className="flex items-center gap-2 text-sm text-muted">
+      {liveSnapshot
+        ? <StatusBadge tone={phaseTone(liveSnapshot.phase)}>{phaseLabel(liveSnapshot.phase)}</StatusBadge>
+        : notNeeded
+          ? <StatusBadge tone="done">{POSTSEASON_COPY.status.not_needed}</StatusBadge>
+          : unconfirmedStarted
+          ? <StatusBadge tone={phaseTone("unknown")}>{phaseLabel("unknown")}</StatusBadge>
+          : <span>尚未開賽</span>}
+    </p>
+  );
+  // 沒有總覽頁內容可併入的場次（歷史無逐打席、逐打席還沒進來）才在比分或狀態下方另列。
+  const tail = data.livelog.length === 0 && (
+    <>
+      {/* 延賽/保留：有總覽場已併入賽事資訊卡（裁判下方）；歷史無總覽場在此 fallback */}
+      {/* 狀態章只用官方 `delay_kind` 原文、不寫成因（全庫沒有任何欄位存得下延賽理由；
+          原「因雨」與 ☔ 依 #218 emoji 處置改為紅字狀態章）。 */}
+      {g.delay_kind && delayNote && (
+        <Notice className="mb-6" tone="hold" label={String(g.delay_kind)}>{delayNote}</Notice>
+      )}
+
+      {/* 決勝資訊已併入總覽焦點卡；僅歷史無逐打席場次（無總覽）時在此顯示 */}
+      {completed && (decisionItems.length > 0 || mvp) && (
+        <Card padding="px-4 py-3" className="mb-6 flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
+          {decisionItems.map((d) => (
+            <span key={d.label}><span className="text-muted">{d.label}</span>{" "}
+              <span className="font-medium text-ink">{d.pid ? <PlayerLink pid={d.pid} name={d.value} /> : d.value}</span>
+              {d.note ? <span className="ml-1 text-xs text-muted">{d.note}</span> : null}</span>
+          ))}
+          {data.people[String(g.mvp_id)] && (
+            <span><span className="text-muted">MVP</span>{" "}
+              <span className="font-medium text-ink"><PlayerLink pid={String(g.mvp_id ?? "")} name={String(data.people[String(g.mvp_id)])} /></span>
+              {data.decision_counts?.mvp ? <span className="ml-1 text-xs text-muted">本季第 {data.decision_counts.mvp} 次</span> : null}</span>
+          )}
+        </Card>
+      )}
+    </>
+  );
 
   return (
     <div>
@@ -428,15 +492,15 @@ export default function GameLivePage() {
         </div>
       ) : data.livelog.length > 0 ? (
         <section className="mb-8 space-y-4">
-          <GameBoard data={data} idx={idx} setIdx={setIdx} view={view === "pbp" ? "pbp" : "overview"} wp={wp ?? undefined} gameSno={sno}
+          <GameBoard data={data} idx={idx} setIdx={setIdx} view={tab === "pbp" ? "pbp" : "overview"} wp={wp ?? undefined} gameSno={sno}
             onNavigate={() => setView("pbp")}
             facts={facts?.plate_appearances ?? null}
             highlightSelection={!plainLinescore}
             tabs={<StickyNavBar label="賽況檢視" flush>
-              <MainTabs label="賽況檢視" value={view} onChange={setView} items={pageTabs} panelId="game-panel" />
+              <MainTabs label="賽況檢視" value={tab} onChange={setView} items={pageTabs} panelId="game-panel" />
             </StickyNavBar>}
-            panelId="game-panel" panelLabelledBy={mainTabId("game-panel", view)}>
-          {view === "overview" && (
+            panelId="game-panel" panelLabelledBy={mainTabId("game-panel", tab)}>
+          {tab === "overview" && (
             <>
               {isProvisional(facts) && showRecap && (
                 <div className="flex justify-end px-1"><ProvisionalBadge /></div>
@@ -475,59 +539,43 @@ export default function GameLivePage() {
               )}
             </>
           )}
+          {tab === "pregame" && <PregameNotes data={notes} started />}
           {boxTab && (
             <BoxTabs data={data} tab={boxTab} onTabChange={setView} showTabs={false} />
           )}
           </GameBoard>
         </section>
-      ) : completed ? (
-        /* 已完賽但無逐打席（歷史場）：終場比分（共用比分元件；完整句子給螢幕閱讀器） */
-        <div className="mb-6 rounded-md bg-surface px-4 py-4"
-          aria-label={`終場：${String(g.away_team_name)}（客）${aw} 比 ${hs} ${String(g.home_team_name)}（主）`}>
-          <div className="mb-2 text-xs font-bold tracking-[0.06em] text-muted">終場・左客右主</div>
-          <Scoreline away={{ code: String(g.away_team_code ?? ""), name: String(g.away_team_name ?? ""), score: aw }}
-            home={{ code: String(g.home_team_code ?? ""), name: String(g.home_team_name ?? ""), score: hs }} />
-        </div>
-      ) : (
+      ) : pageTabs.length > 0 ? (
+        /* 一軍例行賽已開打或完賽、但沒有逐打席：總覽放比分或狀態與打線，看點在「賽前」。 */
+        <section className="mb-8">
+          <StickyNavBar label="賽況檢視" flush>
+            <MainTabs label="賽況檢視" value={tab} onChange={setView} items={pageTabs} panelId="game-panel" />
+          </StickyNavBar>
+          <TabPanel id="game-panel" labelledBy={mainTabId("game-panel", tab)}>
+            {tab === "pregame"
+              ? <PregameNotes data={notes} started>{!completed && pregameCard}</PregameNotes>
+              : (
+                <div className="space-y-4">
+                  {completed ? finalScore : statusLine}
+                  {!completed && liveSnapshot && <LiveGameLineups snapshot={liveSnapshot} />}
+                  {tail}
+                </div>
+              )}
+          </TabPanel>
+        </section>
+      ) : completed ? finalScore : (
         /* 未開賽：固定語意的賽前勝率 */
         <div className="mb-8 space-y-4">
           {postseasonInfo}
-          <p className="flex items-center gap-2 text-sm text-muted">
-            {liveSnapshot
-              ? <StatusBadge tone={phaseTone(liveSnapshot.phase)}>{phaseLabel(liveSnapshot.phase)}</StatusBadge>
-              : notNeeded
-                ? <StatusBadge tone="done">{POSTSEASON_COPY.status.not_needed}</StatusBadge>
-                : unconfirmedStarted
-                ? <StatusBadge tone={phaseTone("unknown")}>{phaseLabel("unknown")}</StatusBadge>
-                : <span>尚未開賽</span>}
-          </p>
+          {statusLine}
+          {/* 一軍例行賽順序（#396 核定）：本季戰績 → 觀戰重點 → 賽前勝率 → 先發名單；其他賽別維持先發名單 → 勝率說明。 */}
+          {hasNotes && <PregameNotes data={notes} started={false}>{pregameCard}</PregameNotes>}
           {liveSnapshot && <LiveGameLineups snapshot={liveSnapshot} />}
-          {pregame && !unconfirmedStarted && !notNeeded && <PregameCard model={pregame} homeName={String(g.home_team_name)} />}
+          {!hasNotes && pregameCard}
         </div>
       )}
 
-      {/* 延賽/保留：有總覽場已併入賽事資訊卡（裁判下方）；歷史無總覽場在此 fallback */}
-      {/* 狀態章只用官方 `delay_kind` 原文、不寫成因（全庫沒有任何欄位存得下延賽理由；
-          原「因雨」與 ☔ 依 #218 emoji 處置改為紅字狀態章）。 */}
-      {g.delay_kind && delayNote && data.livelog.length === 0 && (
-        <Notice className="mb-6" tone="hold" label={String(g.delay_kind)}>{delayNote}</Notice>
-      )}
-
-      {/* 決勝資訊已併入總覽焦點卡；僅歷史無逐打席場次（無總覽）時在此顯示 */}
-      {completed && data.livelog.length === 0 && (decisionItems.length > 0 || mvp) && (
-        <Card padding="px-4 py-3" className="mb-6 flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
-          {decisionItems.map((d) => (
-            <span key={d.label}><span className="text-muted">{d.label}</span>{" "}
-              <span className="font-medium text-ink">{d.pid ? <PlayerLink pid={d.pid} name={d.value} /> : d.value}</span>
-              {d.note ? <span className="ml-1 text-xs text-muted">{d.note}</span> : null}</span>
-          ))}
-          {data.people[String(g.mvp_id)] && (
-            <span><span className="text-muted">MVP</span>{" "}
-              <span className="font-medium text-ink"><PlayerLink pid={String(g.mvp_id ?? "")} name={String(data.people[String(g.mvp_id)])} /></span>
-              {data.decision_counts?.mvp ? <span className="ml-1 text-xs text-muted">本季第 {data.decision_counts.mvp} 次</span> : null}</span>
-          )}
-        </Card>
-      )}
+      {pageTabs.length === 0 && tail}
     </div>
   );
 }

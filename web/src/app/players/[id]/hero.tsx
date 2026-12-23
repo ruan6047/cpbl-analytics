@@ -25,13 +25,15 @@ export function selectAbility(ability: Ability | null, role: Role, dataTab: Play
   return { eff, card };
 }
 
-export function PlayerHero({ profile, careerStats, ability, role, s, scope }: {
+export function PlayerHero({ profile, careerStats, ability, role, s, scope, currentSeason }: {
   profile: PlayerProfile;
   careerStats: CareerStats | null;
   ability: Ability | null;
   role: Role;
   s: StatRow | null;
   scope: PlayerScope;
+  /** API 回報的本季（#490）；取不到為 null、還在查為 undefined，兩者都只寫「本季」。 */
+  currentSeason: number | null | undefined;
 }) {
   // hero 隊伍：本季球員登錄隊 > 進行中執教隊（教練 tenure 未結束）> 生涯主隊（年資最長）
   const ongoingCoach = careerStats?.coach_tenures?.find((t) => t.to == null) ?? null;
@@ -43,6 +45,7 @@ export function PlayerHero({ profile, careerStats, ability, role, s, scope }: {
     : ongoingCoach ? codeFromName(ongoingCoach.team)
     : (primaryTeam?.code ?? null);
   const abSel = selectAbility(ability, role, scope);
+  const seasonText = currentSeason ? `${currentSeason} 本季` : "本季";
   const headline = (scope === "season" ? s
     : role === "batting" ? careerStats?.batting : careerStats?.pitching) as StatRow | null | undefined;
   const hasCareer = !!(careerStats?.batting || careerStats?.pitching);
@@ -136,8 +139,8 @@ export function PlayerHero({ profile, careerStats, ability, role, s, scope }: {
                 {/* 三圍（#218）：寬體大數字＋下方標籤；OPS 一行石油藍。投手：ERA／勝敗／局數。 */}
                 {headline && role === "batting" && (
                   <div className="shrink-0 rounded-md bg-surface-2 px-3 py-2.5 sm:bg-transparent sm:p-0 sm:text-right"
-                    aria-label={`${scope === "season" ? "2026 本季" : "生涯"}打擊率 ${f3(headline.avg)}、上壘率 ${f3(headline.obp)}、長打率 ${f3(headline.slg)}，OPS ${f3(headline.ops)}`}>
-                    <div className="mb-1 text-xs text-muted">{scope === "season" ? "2026 本季" : "生涯"}</div>
+                    aria-label={`${scope === "season" ? seasonText : "生涯"}打擊率 ${f3(headline.avg)}、上壘率 ${f3(headline.obp)}、長打率 ${f3(headline.slg)}，OPS ${f3(headline.ops)}`}>
+                    <div className="mb-1 text-xs text-muted">{scope === "season" ? seasonText : "生涯"}</div>
                     <div className="grid grid-cols-3 gap-x-3.5 sm:justify-end" aria-hidden="true">
                       {([["打擊率", headline.avg], ["上壘率", headline.obp], ["長打率", headline.slg]] as const).map(([k, v]) => (
                         <div key={k}>
@@ -151,7 +154,7 @@ export function PlayerHero({ profile, careerStats, ability, role, s, scope }: {
                 )}
                 {headline && role === "pitching" && (
                   <div className="shrink-0 rounded-md bg-surface-2 px-3 py-2.5 sm:bg-transparent sm:p-0 sm:text-right">
-                    <div className="mb-1 text-xs text-muted">{scope === "season" ? "2026 本季" : "生涯"}</div>
+                    <div className="mb-1 text-xs text-muted">{scope === "season" ? seasonText : "生涯"}</div>
                     <div className="font-[family-name:var(--font-wide)] text-[30px] font-black leading-none tabular-nums text-ink [font-stretch:70%]">{numOf(headline.era)?.toFixed(2) ?? "—"} <span className="text-base font-bold">ERA</span></div>
                     <div className="mt-1.5 text-sm tabular-nums text-muted">{headline.w ?? 0}-{headline.l ?? 0}・{fmtIP(headline.ip as number | string | null)} 局</div>
                   </div>
@@ -260,7 +263,7 @@ export function PlayerHero({ profile, careerStats, ability, role, s, scope }: {
           {abSel && (
             <div className="min-w-0 rounded-md bg-surface-2 px-3 py-2.5 lg:bg-transparent lg:p-0">
               <div className="mb-1 text-center text-[13px] font-bold text-ink">
-                {abSel.eff === "season" ? "2026 本季能力" : "生涯能力"}
+                {abSel.eff === "season" ? `${seasonText}能力` : "生涯能力"}
               </div>
               {/* 雷達單色（#218：石油藍線＋淡底），不吃隊色 */}
               <AbilityCard card={abSel.card} chartSize="hero" showChartOverall hideNote />

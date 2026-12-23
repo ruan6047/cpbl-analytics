@@ -94,7 +94,7 @@ export function sparsePitchNote(pitches: number | null | undefined): string | nu
 }
 
 export type DataGroup =
-  | "season" | "advanced" | "trend"
+  | "season" | "advanced" | "trend" | "traits"
   | "tracking" | "movement"
   | "splits"
   | "fielding"
