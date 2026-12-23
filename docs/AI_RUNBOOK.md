@@ -752,6 +752,9 @@ lane 照樣啟動、印出 `held_no_policy` 並回 0；二軍發布端是 system
 
 提醒由 `.github/workflows/season-reminders.yml` 自動開 Issue（2 月年度授權、3 月賽程未進站、12 月下旬是否暫停賽程）。
 
+**投打對戰不在這裡**：2027 投打對戰（本季與生涯）不由賽季寫入 lane 更新，由 #478 另一個 PR 處理；做完下面的步驟，對戰資料仍停在既有內容。
+lane 另有兩個需求方已接受的限制（[裁定留言](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-7983351019)）：比分分項可能分錯、當季 SABR 可能照舊數字算，條件與影響見 `ops/vps/README.md`〈賽季寫入 lane〉的「已知限制」。
+
 **前提**：已過 1 月 1 日；需求方核准；依 vNext 取得正式庫與 VPS 的資源租用；避開 VPS 10:05–13:30 與主站部署。以下 `<年>` 是新球季、`<上季>` 是前一年。
 需求方只核准與告知球場已公布，操作都由該卡執行者做。
 
