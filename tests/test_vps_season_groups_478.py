@@ -657,8 +657,8 @@ def test_pg_conflicting_existing_row_is_left_alone(stats, tmp_path):
 @pytest.mark.usefixtures("isolated_db")
 def test_pg_sabr_writes_only_the_current_year(tmp_path):
     # 完賽判定用資料庫當天日期，所以這裡用今年已過去的日子。
-    year = datetime.now(TZ).year
-    day = datetime.now(TZ).date() - timedelta(days=2)
+    now = datetime.now(TZ)
+    year, day = now.year, now.date() - timedelta(days=2)
     with db.conn() as c:
         _game(c, year, "A", 1, day, 0, 1, away_team="AAA011", home_team="ACN011")
         for n, half in enumerate(("1", "1", "1", "2", "2", "2"), 1):
@@ -681,7 +681,7 @@ def test_pg_sabr_writes_only_the_current_year(tmp_path):
                 _insert(c, "run_expectancy", span="2018-2025", kind_code="A", bases=bases, outs=outs, re=0.5, samples=1)
         _insert(c, "team_der", year=year - 1, team_id="AAA", bf=1, h=1, hr=0, bb=0, hbp=0, so=0, der=0.5)
         _insert(c, "batter_wsb", year=year - 1, player_id="H1", sb=1, cs=0, opp=1, wsb=0.5)
-    run = _run(tmp_path, datetime.now(TZ))
+    run = _run(tmp_path, now)
     assert lane_sabr.execute(run, year, {}, _expiry())["reason"] == "derived_sabr_season_totals_pending"
     _receipt(tmp_path, year=year, as_of=(day + timedelta(days=1)).isoformat())
     state = lane_sabr.execute(run, year, {}, _expiry())
