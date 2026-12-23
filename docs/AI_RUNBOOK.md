@@ -752,8 +752,8 @@ lane 照樣啟動、印出 `held_no_policy` 並回 0；二軍發布端是 system
 
 提醒由 `.github/workflows/season-reminders.yml` 自動開 Issue（2 月年度授權、3 月賽程未進站、12 月下旬是否暫停賽程）。
 
-**投打對戰不在這裡**：2027 投打對戰（本季與生涯）不由賽季寫入 lane 更新，由 #478 另一個 PR 處理；做完下面的步驟，對戰資料仍停在既有內容。
-lane 另有兩個需求方已接受的限制（[裁定留言](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-7983351019)）：比分分項可能分錯、當季 SABR 可能照舊數字算，條件與影響見 `ops/vps/README.md`〈賽季寫入 lane〉的「已知限制」。
+**投打對戰**：本季與生涯由同一條 lane 的 `matchups` 組更新，但 2027 開季前要先做一次性補正（見下方〈投打對戰的一次性補正〉），拿到基底指紋才能放進授權檔。之後每年不用結轉，指紋沿用前一年授權檔裡的那個值。
+lane 有三個需求方已接受的限制：官網單場補件可能白排一次、情境分項可能分錯、當季 SABR 可能照舊數字算，條件與影響見 `ops/vps/README.md`〈賽季寫入 lane〉的「已知限制」。
 
 **前提**：已過 1 月 1 日；需求方核准；依 vNext 取得正式庫與 VPS 的資源租用；避開 VPS 10:05–13:30 與主站部署。以下 `<年>` 是新球季、`<上季>` 是前一年。
 需求方只核准與告知球場已公布，操作都由該卡執行者做。
@@ -781,8 +781,9 @@ lane 另有兩個需求方已接受的限制（[裁定留言](https://github.com
 3. **產生授權**：在私有暫存目錄執行，輸出不得提交到 repo。
    ```bash
    python3 -I ops/vps/season-lane/render_policy.py --year <年> --model-root <模型資料目錄> \
-     --career-base-sha256 <步驟 2 的新指紋> --dest <新的暫存目錄>
+     --career-base-sha256 <步驟 2 的新指紋> --matchup-base-sha256 <投打對戰補正輸出的指紋> --dest <新的暫存目錄>
    ```
+   還沒做投打對戰補正就不要給 `--matchup-base-sha256`，那一組會整個關著，其他組照常。
    得到兩份授權檔（`approved.json`、`daily-approved.json`）與三個啟用檔，產出時五個都是 0600、擁有者是執行的人。
 4. **安裝**：擁有者與權限要換成下面的樣子，內容一個位元組都不能動（啟用檔綁授權檔的 SHA-256）。權限不對時 lane 印 `held`、回 78。
    ```bash
@@ -802,6 +803,7 @@ lane 另有兩個需求方已接受的限制（[裁定留言](https://github.com
 
 **首次安裝（只有 2027）**：這裡是順序與每一步的停止條件；**執行時必須同時照 #478 規劃 WP6 全文做**（次數上限、回復方式在那裡），兩邊不一致就停下回報。
 順序是：a、b → 步驟 1（備份）→ c → 步驟 2（含〈2026 併入基底〉）→ d → e～h → 步驟 5～7。步驟 3、4 併在 g、h 裡做。
+〈投打對戰的一次性補正〉在步驟 2 之後、g 之前做；趕不上就先不給它的指紋，其他照裝。
 
 a. **開工前的檢查**（WP6 步驟 0，唯讀）：
    - 已取得正式庫與 VPS 的資源租用；主站沒有部署在跑，而且含這一版程式的主站部署已完成；`locks/` 下沒有任何鎖、沒有 `cpbl393-` 開頭的容器。有不認得的鎖就停，不刪。
@@ -899,6 +901,49 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
   否則下一輪 10:10 會用官方的延賽歷程把它寫回去。不要為此新增抓官網的路徑。
 
 **停用與回復**：把當年啟用檔移出 `enabled/`，下一輪就不寫；正在跑的那一輪讓它結束。生涯基底由步驟 1 的備份還原。刪除或還原正式資料要另外授權。
+
+### 投打對戰的一次性補正（#478；只做一次，2027 第一場例行賽前）
+
+官方對戰清單 2026 季末後不再更新，也漏了一部分配對與季後賽。補正把 2018 年起的逐打席補進生涯列、把 2026 年度列補到季末，並留下「到 2026 季末」的基底，2027 起每日更新在上面累加。
+**硬性期限**：2027 第一場例行賽的打席寫入前做完。做不完就先不開 `matchups` 組，對戰維持現況。
+
+每一條都在已部署的 API 容器執行：`docker exec prod_cpbl_api python -m cpbl.ingest.matchup_correction …`。工具不呼叫 `migrate()`、不連官網。
+**前提**：需求方授權寫入正式庫；已取得正式庫資源租用；避開 VPS 10:05–13:30 與主站部署；本機演練時整段約 20 秒、最多用約 350 MiB，主機會慢得多，先看 `free -m`。
+
+1. **備份**：整庫備份並驗證，另存一份 `cpbl.batter_pitcher_matchups` 單表匯出檔。
+2. **建表**：對正式庫**只套** `migrations/082_matchup_career_base.sql`，不執行整套 migrate。讀回三張新表都存在、都沒有任何列。
+3. **`plan`**（唯讀）：`state` 必須是 `ready`、`reasons` 是空的。把 `checks` 給 PM 看過。加 `--names` 會列出球員代號，只留在主機，不貼到留言。
+   `reasons` 有任何一項就停，不要硬套：`matchup_table_is_not_the_backup` 對戰表在 2026-12-21 備份之後被寫過；`official_2026_rows_do_not_match` 自算和官方 2026 年度列不同；
+   `game_checks_changed` 逐場核對不符的場次不是已知那 10 場；`active_hitters_incomplete` 2026 出賽打者少太多打席；`played_on_fetch_day` 官方抓取當天有交手，無法判斷有沒有算進去。
+4. **`apply --expect <plan 的 digest>`**：一筆交易內存快照、建基底、換 2026 年度列、寫回生涯列。記下輸出的 `matchup_base_sha256`，給 `render_policy.py` 用。再跑一次會被拒（`already_applied`）。
+5. **核對**：2026-12-21 備份的演練結果是基底 A 32,665、C 1,814、E 953 組，寫回生涯列 A 27,123、C 1,615、E 793 列，2026 年度列 A 8,630、C 167、E 157 列，不顯示生涯對戰的打者 711 人。正式庫應該相同。
+   指紋也應該相同：`eb2484f71cbe67e4bacdfe956f731ca589d0f61d940a346e2b332ebb1551bf23`。
+6. **看頁面**：球員頁與對戰頁各抽幾位，含一位補回季後賽生涯的球員。
+
+**回復**（都要另外授權；每一條各自一筆交易）：
+
+| 情況 | 做法 | 回到 |
+|---|---|---|
+| 每日更新寫壞了 | 重產授權檔、不給 `--matchup-base-sha256`，換上授權檔與啟用檔；再跑 `reset-daily`：刪 2027 起的年度列、生涯列回到基底 | 補正剛完成時 |
+| 補正本身要撤回 | 同上先關掉 `matchups` 組；再跑 `restore`：整張表換回快照，清掉基底與不顯示名單 | 補正之前，逐列相同 |
+| 程式要撤回 | 還原 PR；讀取端沒有改，新表留著不影響 | 部署前 |
+
+- 快照表 `cpbl.batter_pitcher_matchups_official_snapshot` 在 2027 球季結束前不刪。`restore` 之後快照還在，要再補正一次得先取得授權清空它。
+- **季後官方才更正**：當年由每日更新自己跟上。跨年後 lane 不再算去年，用 `season --year <年>` 手動重算那一季，不寫的條件和每日更新相同。2026 以前的更正不會跟上。
+
+**已知限制**（隨補正上線）：
+
+1. 滾地、飛球出局：失誤上壘的球型分不出來，年度列約 0.3% 的配對差 1。
+2. 揮棒率、滾地球率等 8 個比例欄沒有值；2026 年度列原本的值只留在快照表。
+3. 官方沒列出的配對只含 2018 年起的交手。顯示中的 2026 打者例行賽總共最多少 4 個打席；季後賽沒有總數可以核對。
+4. 2018–2025 有 10 場逐打席和官方單場成績不符。沾到又有官方列的配對照用官方數字；沒有官方列的用自算，可能差 1 個打席。
+5. 雙方都在 2018 年前就出賽、又有官方列的配對，官方當時有沒有漏記看不出來。
+6. 一組代打的打席，官方對戰頁記給被換下的打者；這裡依官方單場成績記給代打者，和官網對戰頁差 1 個打席。
+7. 4 位 2026 打者的例行賽合計和官方季表差 1 到 4 個打席（−4、−1、−1、+1）。
+8. 711 位打者不顯示生涯對戰（現在本來就沒有），回鍋後只有年度列。
+9. 2018 年前就出賽的打者，季後賽的生涯合計沒有總數可以核對；投手那一側的生涯清單沒有另外檢查完整性。
+10. 二軍對戰停在 2026-09-29，不顯示。
+11. 官網列出、但沒有完成任何打席的配對不顯示。
 
 ### 開季切回（#392）：執行者取得需求方授權後，一條指令切回賽季中
 
@@ -1114,7 +1159,7 @@ production 映像尚未部署，先停止同步並完成正常 main deploy，不
 | `cpbl-shadow-game-tm [year] [kind] [window_days]` / `--report` | Gate 3 shadow harness：抓賽程 shadow（`games/schedule`，GameStatus 分桶）+ 只對 FINISHED 場打單場 API，寫隔離 `cpbl.game_tm_shadow_*` 表並唯讀對帳正式 `pitch_tracking`；`--report` 只印最近一次 run 摘要 | 14 天觀測窗期間每日手動跑；**不寫** `cpbl.pitch_tracking`、不影響正式 refresh |
 | `cpbl-live-worker [--once]` | stats 單場 API → Redis canonical snapshot；集中式 lock／kill switch／adaptive polling | **已 production cutover（2026-07-30）**，生產以 `prod_cpbl_live_worker` 常駐；碼內預設 `LIVE_GAME_WORKER_ENABLED=false`，本機須顯式開啟 |
 | `cpbl-scrape-advanced` | 官方進階 + 官方 PR(stats.cpbl) | 進階數據刷新 |
-| `cpbl-scrape-detail` / `cpbl-scrape-fighting` | 選手對戰各隊/分項 / 投打對決 | **分項/vs各隊已改重算停爬**（見 build-splits）；detail 僅剩季後 C/E 生涯補抓、fighting 供投打對決 |
+| `cpbl-scrape-detail` / `cpbl-scrape-fighting` | 選手對戰各隊/分項 / 投打對決 | **分項/vs各隊已改重算停爬**（見 build-splits）；detail 僅剩季後 C/E 生涯補抓、fighting 是補正前的官方來源，補正後**不要再跑**：會把官方舊值寫回生涯列 |
 | `cpbl-refresh-recent [fast]` | 抓昨天/今天：games+累計+(增量)對戰/逐球 + **重算分項寫回**，寫 `refresh_log` | 每日增量（本機跑） |
 | `cpbl-build-splits [year] [kinds]` | **重算**本季 splits+vs各隊四表並寫回 + 生涯(base+本季)（純 DB 不爬，**生產可自跑**） | 已含於 refresh；手動重建分項 |
 | `cpbl-anchor-career <season> <csv_dir>` | 錨定生涯基底（官方生涯−官方本季同刻相減，一次性/重錨） | 只在需要重錨時用；跨年結轉改用 `python -m cpbl.ingest.career_rollover`（〈每年開季〉） |
@@ -1620,7 +1665,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 - 逐場：`games`、`game_scoreboard`、`game_livelog`、`batting_gamelog`、`pitching_gamelog`、`game_features`、
   `pitching_game_flags`（migration 073：stats.cpbl 單場 API 逐投手官方旗標，救援成功／失敗等）。
 - 當季累計：`batting_current`、`pitching_current`、`team_current`、`fielding_current`。**口徑不一致**：`team_current`＝當前半季，batting/pitching＝全年（fielding 已排除半季）——見 §8 陷阱與 [`reference/GLOSSARY.md`](reference/GLOSSARY.md)。
-- 對戰/分項：`matchups`、`vs_team_splits`、`batting_splits`、`pitching_splits`。
+- 對戰/分項：`batter_pitcher_matchups`（生涯列＝`batter_pitcher_matchup_career_base` ＋ 2027 起各年；`batter_pitcher_matchup_career_hidden` 列的打者沒有生涯列）、`vs_team_splits`、`batting_splits`、`pitching_splits`。
 - 進階：`advanced_stats`、`pitch_tracking`、`team_standings`、`refresh_log`。
 - 慣例：無 ORM、psycopg3 參數化(`%s`)、走 `cpbl.db.conn()`；新 migration `00X_*.sql` 須 `IF NOT EXISTS`（migrate() 每次全跑）；player_id 10 碼字串對齊 opendata。
 
