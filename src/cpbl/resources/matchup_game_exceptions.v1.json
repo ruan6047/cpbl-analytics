@@ -1,0 +1,15 @@
+{
+  "description": "逐打席與官方單場成績不符、已由人確認的場次（#478 投打對戰）。每日更新遇到清單內的場次不因此停寫；建立生涯基底時，沾到清單內場次的配對不拿自算值更正官方數字。新增一筆要寫原因與確認依據。",
+  "games": [
+    {"year": 2018, "kind_code": "A", "game_sno": 33, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2018, "kind_code": "A", "game_sno": 116, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2019, "kind_code": "A", "game_sno": 83, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2019, "kind_code": "A", "game_sno": 173, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2021, "kind_code": "A", "game_sno": 38, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2021, "kind_code": "A", "game_sno": 75, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2023, "kind_code": "A", "game_sno": 29, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2024, "kind_code": "A", "game_sno": 343, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2025, "kind_code": "A", "game_sno": 151, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"},
+    {"year": 2025, "kind_code": "A", "game_sno": 240, "reason": "來源不符，未修", "source": "#478 全量核對 2026-12-23"}
+  ]
+}

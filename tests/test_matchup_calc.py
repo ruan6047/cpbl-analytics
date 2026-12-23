@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cpbl.ingest import splits_calc, splits_pa_merge
+from cpbl.ingest import matchup_store, splits_calc, splits_pa_merge
 from cpbl.ingest.matchup_calc import (
     COUNT_FIELDS,
     box_mismatches,
@@ -221,3 +221,10 @@ def test_splits_output_is_the_same_as_before_matchups_shared_the_boundaries(monk
 
 GOLDEN_COUNTS = (44, 6, [340, 126, 125])
 GOLDEN_SHA256 = "bf572621b08919e1049ed59f873c0b58cda28cf90f56f6f3e07d71bcd90ab977"
+
+
+def test_every_accepted_game_is_listed_once_with_a_reason() -> None:
+    listed = json.loads(matchup_store.EXCEPTIONS.read_text(encoding="utf-8"))["games"]
+    assert len(matchup_store.exceptions()) == len(listed) and all(g["reason"] and g["source"] for g in listed)
+    # 2026 以前就是建立基底時核對過的那 10 場；之後新增的只影響每日更新
+    assert sum(g["year"] < matchup_store.FIRST_SEASON for g in listed) == 10

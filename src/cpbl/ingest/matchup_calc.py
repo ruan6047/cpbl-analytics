@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +45,8 @@ BATTING_BOX_FIELDS: tuple[str, ...] = ("plate_appearances", "at_bats", "hits", "
 PITCHING_BOX_FIELDS: tuple[str, ...] = ("plate_appearances", "hits", "home_runs", "sac_hit",
                                         "sac_fly", "bb", "ibb", "hbp", "so")
 COUNT_FIELDS: tuple[str, ...] = (*BATTING_BOX_FIELDS, "ground_out", "fly_out")
+RATE_FIELDS: tuple[str, ...] = ("avg", "obp", "slg", "ops", "goao")
+IDENTITY_FIELDS: tuple[str, ...] = ("hitter_name", "pitcher_name", "hitter_team_no", "pitcher_team_no")
 
 
 @dataclass(frozen=True)
@@ -149,15 +151,26 @@ def pair_rows(
         pa = latest[pair][1]
         away, home = games[pa.game_sno]["away_team_code"], games[pa.game_sno]["home_team_code"]
         batting, pitching = (away, home) if pa.half == "1" else (home, away)
-        rates = _bat_rates(total + Counter({"ground_outs": total["ground_out"], "fly_outs": total["fly_out"]}))
         out.append({
             "hitter_acnt": pair[0], "pitcher_acnt": pair[1],
             "hitter_name": pa.hitter_name, "pitcher_name": pa.pitcher_name,
             "hitter_team_no": batting, "pitcher_team_no": pitching,
             **{field: total[field] for field in COUNT_FIELDS},
-            **{name: value or 0 for name, value in rates.items()},
+            **_rates(total),
         })
     return out
+
+
+def combine(rows: Sequence[Row]) -> dict[str, Any]:
+    """同一組配對的多列（由舊到新）→ 一列：計數相加、比率重算，姓名與隊碼取最新的一列。"""
+    total = Counter({field: sum(row[field] for row in rows) for field in COUNT_FIELDS})
+    return {**{name: rows[-1][name] for name in ("hitter_acnt", "pitcher_acnt", *IDENTITY_FIELDS)},
+            **{field: total[field] for field in COUNT_FIELDS}, **_rates(total)}
+
+
+def _rates(total: Counter) -> dict[str, float]:
+    rates = _bat_rates(total + Counter({"ground_outs": total["ground_out"], "fly_outs": total["fly_out"]}))
+    return {name: value or 0 for name, value in rates.items()}
 
 
 def box_mismatches(
