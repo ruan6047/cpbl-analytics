@@ -23,27 +23,37 @@ const PLAY = {
   result_action: "全壘打", outcome_family: null, start_event_no: "1", end_event_no: "1", member_event_nos: ["1"],
   runs_on_play: 2, delta_re24: 1.5, delta_wp: 0.3, wp_before: 0.55, wp_after: 0.85, unavailable_reason: null, garbage_time: false,
 } as unknown as PaFact;
+const WP = "勝率由模型推算，很高或很低時可能差 4–6 個百分點；變化量受影響較小。";
 const keyPlays = (signal: "delta_wp" | "delta_re24", plays = [PLAY]) => renderToStaticMarkup(
   <KeyPlays plays={plays} selection={{ signal, min_abs: 0.03, degraded: signal === "delta_re24", reason: null }}
     homeName="中信兄弟" awayName="味全龍" homeCode="ACN011" awayCode="AAA011" />);
 
 test("關鍵打席：怎麼挑收在圖標；沒有勝率時標題留「依得分期望」並換驚嘆號", () => {
   const normal = keyPlays("delta_wp");
-  assert.deepEqual(dots(normal), [{ kind: "info", label: "關鍵打席說明", text: "挑勝率變化最大的幾個打席，照時間排。勝率變化由模型推算。" }]);
+  assert.deepEqual(dots(normal), [{ kind: "info", label: "關鍵打席說明", text: `挑勝率變化最大的打席，增減都算，照時間排。 ${WP}` }]);
   assert.match(seen(normal), /選取方法/);
-  assert.doesNotMatch(seen(normal), /依得分期望|挑勝率變化|選出/);
+  assert.doesNotMatch(seen(normal), /依得分期望|挑勝率變化|百分點|選出/);
 
   const degraded = keyPlays("delta_re24", [{ ...PLAY, delta_wp: null } as PaFact]);
-  assert.deepEqual(dots(degraded), [{ kind: "limited", label: "關鍵打席說明，數據有限", text: "這場沒有勝率資料，改挑得分期望變化最大的打席。" }]);
-  assert.match(seen(degraded), /關鍵打席 依得分期望/);
-  assert.match(seen(keyPlays("delta_wp", [])), /本場沒有明顯的關鍵打席。/);
+  assert.deepEqual(dots(degraded), [{ kind: "limited", label: "關鍵打席說明，數據有限", text: "這場沒有勝率資料，改挑得分期望變化最大的打席，增減都算，照時間排。" }]);
+  assert.match(seen(degraded), /關鍵打席 依得分期望 選取方法/);
+});
+
+test("關鍵打席沒有入選：依哪個準則、降級短標與方法入口都還在", () => {
+  const normal = keyPlays("delta_wp", []);
+  assert.equal(seen(normal), "關鍵打席 選取方法 本場沒有明顯的關鍵打席。");
+  assert.deepEqual(dots(normal), [{ kind: "info", label: "關鍵打席說明", text: `挑勝率變化最大的打席，增減都算，變化太小的不列。 ${WP}` }]);
+  const degraded = keyPlays("delta_re24", []);
+  assert.equal(seen(degraded), "關鍵打席 依得分期望 選取方法 本場沒有明顯的關鍵打席。");
+  assert.deepEqual(dots(degraded), [{ kind: "limited", label: "關鍵打席說明，數據有限",
+    text: "這場沒有勝率資料，改挑得分期望變化最大的打席，增減都算，變化太小的不列。" }]);
 });
 
 test("勝率變化：限制收在曲線標題旁；擺動數字不再帶原生 title", () => {
   const items = Array.from({ length: 5 }, (_, i): WpPoint => ({ evt: String(i), inning: 1, half: "1", hitter: "甲", away: 0, home: 0, wp: 0.5 }));
   const html = renderToStaticMarkup(<WinProbChart items={items} homeName="中信兄弟" awayName="味全龍" homeColor="#000" onSelect={() => {}} />);
   assert.deepEqual(dots(html), [{ kind: "info", label: "勝率變化說明",
-    text: "只看比分、壘包、出局數和主場優勢推算，沒算進兩隊戰力和先發投手。 勝率很高或很低時，可能差 4–6 個百分點。" }]);
+    text: "依局數、上下半局、比分、壘包、出局數和主場優勢推算，沒算進兩隊戰力和先發投手。 勝率很高或很低時，可能差 4–6 個百分點。" }]);
   assert.equal(seen(html), "勝率變化 中信兄弟 視角");
   const badge = renderToStaticMarkup(<WpSwingBadge value={0.3} homeName="中信兄弟" awayName="味全龍" homeColor="#000" awayColor="#111" />);
   assert.doesNotMatch(badge, /title=/);

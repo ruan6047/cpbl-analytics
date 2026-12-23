@@ -4,7 +4,7 @@
 // 每點=打席開始時的主隊勝率；完賽補終點。開局值 ≈ 該模型 span 的聯盟主場基準，
 // 會隨 span 重建而變動——勿在 UI 或註解寫死百分比（要對數字請打 winprob 端點看首點）。
 // 模型的適用邊界與已知偏差（UX-WP-DISCLOSURE1）收在標題旁的圖標（#498 G3），數字出自
-// GAME-RECAP-WP-VAL1/CAL1 時間外驗證；全站只在這裡寫一次，避免兩處文案各自漂移。
+// GAME-RECAP-WP-VAL1/CAL1 時間外驗證；勝率變化旁的那一句是 `WP_SWING_NOTE`（wp-swing-badge.tsx）。
 // 點擊任一點 → onSelect(evt) 跳到該打席（由父層切到逐打席視圖）。
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { chartTooltip, useChartTheme } from "@/lib/chart-theme";
@@ -36,7 +36,7 @@ export function WinProbChart({ items, homeName, awayName, homeColor, onSelect }:
     <Card>
       <div className="mb-1 flex items-center gap-1 text-sm font-semibold">
         勝率變化 <span className="text-xs font-normal text-faint">{homeName} 視角</span>
-        <InfoDot label="勝率變化說明" content={["只看比分、壘包、出局數和主場優勢推算，沒算進兩隊戰力和先發投手。",
+        <InfoDot label="勝率變化說明" content={["依局數、上下半局、比分、壘包、出局數和主場優勢推算，沒算進兩隊戰力和先發投手。",
           "勝率很高或很低時，可能差 4–6 個百分點。"]} />
       </div>
       <ResponsiveContainer width="100%" height={190}>

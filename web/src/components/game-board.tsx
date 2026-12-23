@@ -10,6 +10,7 @@ import { phaseTone } from "@/lib/daily-summary";
 import { isCurrentTeam, teamColor, teamPageCode } from "@/lib/teams";
 import { PITCH_CALL, PA_KIND } from "@/lib/chart-theme";
 import type { WpPoint } from "@/components/win-prob-chart";
+import { WP_SWING_NOTE } from "@/components/wp-swing-badge";
 import { buildPaGroups, wpSwingLabel, type PaFact } from "@/lib/game-facts";
 import { PlayCard, type PlayCardTeams } from "@/components/play-card";
 import { buildPaCardVM, paCardHitterName, paCardLabel, paScoreLineOf, type PaCardEvent } from "@/lib/pa-card";
@@ -485,7 +486,9 @@ function PlayByPlay({ log, events, halfKey, idx, setIdx, userAction, facts, wp, 
 
   return (
     <div className="order-1 rounded-md bg-surface p-4">
-      <div className="mb-2 text-sm font-semibold">逐打席</div>
+      <div className="mb-2 flex items-center gap-1 text-sm font-semibold">
+        逐打席{wp && wp.length > 0 && <InfoDot label="逐打席說明" content={WP_SWING_NOTE} />}
+      </div>
       {/* 內容過長時只捲動本區塊（不動整頁）*/}
       <ul className="max-h-[65vh] space-y-1 overflow-y-auto pr-1">
         {groups.map((g, gk) => {
