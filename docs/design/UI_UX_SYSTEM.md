@@ -236,8 +236,13 @@
 4. 完全沒資料、載入失敗、頁尾用文字，一句話。
 5. 不寫操作提示，不用原生 `title` 放說明。
 
-`web/src/components/screen-notes.test.ts` 會擋下直接寫在 `.tsx`、超過 14 個中文字的說明；既有的合理長句登記允許處數，只能減少。
-寫在 `lib/*.ts` 常數或後端給的句子它抓不到，審核時要看。
+`web/src/components/screen-notes.test.ts` 會擋下直接寫在 `.tsx` 元素裡、超過 14 個中文字的說明；既有的合理長句登記允許處數，只能減少。
+它抓不到下面這些，審核時要看：
+
+- 寫在 `lib/*.ts` 常數或後端給的句子。
+- 整棵跳過的元素：`InfoDot`、`EmptyState`、`ErrorState`、`Notice`、`Tooltip`、`StatAbbr`、`details`、`button`、`a`、`Link`、`table`、`th`、`label`、`title`、`option`，以及 `sr-only`。
+- 整檔跳過：方法頁、單場與球隊的報告、`dev`／`demo` 頁、測試檔。
+- 例外按檔案計處數，不比對內容：同一檔拿掉一句舊的、換上一句新的，也會通過。
 
 ---
 
