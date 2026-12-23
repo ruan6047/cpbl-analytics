@@ -56,3 +56,16 @@ test("靜態內容不得寫死 training instance id：每次重訓都會換號�
     "methodology 靜態文案不得出現 outcome-simple-<epoch> 這種訓練實例編號",
   );
 });
+
+test("#478：WP 驗證段寫明只驗到 2026-08-07 的 240 場，不承諾季末重跑或隨賽季更新", () => {
+  const entry = METHODOLOGY_CONTENT["winprob-validation"];
+  assert.equal(
+    entry.period,
+    "一軍例行賽逐打席；訓練資料 2018 年起，逐季驗證 2021–2026（2026 年只驗證到 2026-08-07 的 240 場，之後的場次不在驗證範圍）。",
+  );
+  const all = JSON.stringify(entry);
+  assert.ok(all.includes("母體固定在資料截止日（as-of 2026-08-07），不隨賽季更新。"));
+  for (const stale of ["季末須重跑", "進行中賽季", "持續增加", "數字變動是正常狀態"]) {
+    assert.equal(all.includes(stale), false, `不得出現「${stale}」`);
+  }
+});

@@ -57,9 +57,10 @@ def test_three_surfaces_are_enumerated_from_git_not_hand_listed() -> None:
         p for p in si._git_ls(si.SCRIPTS_GLOB) if Path(p).name not in si.NON_ENTRY_BASENAMES
     }
     assert by_surface["research"] == set(si._git_ls(si.RESEARCH_GLOB))
-    assert len(by_surface["cli"]) == 52, (
-        "pyproject [project.scripts] 應為 52 支（47＋#284 cpbl-roster＋#287 cpbl-build-team-comparison"
-        "＋#357 cpbl-check-livelog／cpbl-replay-livelog-extra＋#469 cpbl-champion-autofill）")
+    assert len(by_surface["cli"]) == 53, (
+        "pyproject [project.scripts] 應為 53 支（47＋#284 cpbl-roster＋#287 cpbl-build-team-comparison"
+        "＋#357 cpbl-check-livelog／cpbl-replay-livelog-extra＋#469 cpbl-champion-autofill"
+        "＋#396 cpbl-pregame-publish）")
     assert len(entries) == sum(len(v) for v in by_surface.values())
 
 
@@ -933,8 +934,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "scripts/pi_night_results.py", "scripts/pi_night_source.py",
     }
     assert {entry.ident for entry in scripts if entry.ident in pi_handoff} == pi_handoff
-    assert len(scripts) == 52 + len(pi_handoff), (
-        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；舊腳本預算為 52。"
+    assert len(scripts) == 53 + len(pi_handoff), (
+        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；舊腳本預算為 53。"
 
         "49（基準 33c7c3f）＋ 1（DEV-SCRIPT-INVENTORY1 的 script_inventory.py）"
         "＋ 3（OPS-SCHEDULE-FAILURE-BLIND1／#132：schedule_watch.py、"
@@ -954,7 +955,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 1（#393 WP4：jobs.py，六個既有工作的 Linux 適配入口；不負責排程或新取源工具）"
         "− 2（#416 需求方核准：rehearsal_backfill.py、verify_deep_tm_backfill.py；"
         "見 APPROVED_SCRIPT_DELETIONS）"
-        "＋ 1（#494：compare_head_managers.py，總教練校正檔與三個端點的唯讀比對，部署前後與每次改校正檔時跑）")
+        "＋ 1（#494：compare_head_managers.py，總教練校正檔與三個端點的唯讀比對，部署前後與每次改校正檔時跑）"
+        "＋ 1（#396：pregame_rehearsal.py，看點歷史演練的常設工具，只接受本機隔離庫）")
     assert len(research) == 24, (
         "19（基準）＋ 1（OPS-SCHEDULE-FAILURE-BLIND1／#132："
         "docs/research/OPS-SCHEDULE-FAILURE-BLIND1/measure_notification_delivery.py，"
@@ -974,7 +976,7 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "守衛只擋得住 --help、無參數仍直接寫生產）"
         "＋ 1（#457 WP1：docs/research/ISSUE-457/rebas_id_map.py，REBAS playerId ↔ 官方 acnt "
         "對照的一次性唯讀快照與純計算。住在自己卡的目錄裡，符合 oneshot 的位置規則）")
-    assert len(cli) == 52, (
+    assert len(cli) == 53, (
         "47 ＋ 1（#284 S03：cpbl-roster，季後 32 人資格名單的本機唯一會員 writer；"
         "放在 cpbl.ingest 底下以受 test_cli_help_guard 的 --help 零副作用探針涵蓋）"
         "＋ 1（#287 S06：cpbl-build-team-comparison，隊伍比較背景摘要的本機離線 builder；"
@@ -982,8 +984,9 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 2（#357 WP2：cpbl-check-livelog 唯讀檢查、cpbl-replay-livelog-extra 預設 dry-run 的"
         "回補工具；同樣放在 cpbl.ingest 底下受 --help 探針涵蓋）"
         "＋ 1（#469 規劃修訂 r2：cpbl-champion-autofill，VPS timer 在 prod_cpbl_api 內執行的新球季冠軍補列；"
-        "刻意不 migrate，入口放在 cpbl.ingest 底下受 --help 零副作用探針涵蓋）")
-    assert len(scripts) + len(research) + len(cli) == 128 + len(pi_handoff), (
+        "刻意不 migrate，入口放在 cpbl.ingest 底下受 --help 零副作用探針涵蓋）"
+        "＋ 1（#396：cpbl-pregame-publish，例行賽賽前看點的發布入口；同樣不 migrate）")
+    assert len(scripts) + len(research) + len(cli) == 130 + len(pi_handoff), (
         "#393 P1A：新增四個具名 Pi 常設模組；原三面合計 126 的核對基準＋1（#469 的 cpbl-champion-autofill CLI）。"
         "119＋1（#132 的量測工具）＋1（#100 的重測工具）＋1（#201 的收集工具）"
         "＋1（#268 的 postseason-evening.sh）＋1（#284 的 cpbl-roster CLI）"
@@ -993,7 +996,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "−5（#405 移除的舊制工具鏈四支＋roadmap_lines.py，見 APPROVED_SCRIPT_DELETIONS）"
         "＋1（#393 WP4 的既有六工作 Linux jobs.py 適配入口）"
         "−3（#416 需求方核准刪除的三支）＋1（#457 的 rebas_id_map.py）"
-        "＋1（#494 的 compare_head_managers.py）")
+        "＋1（#494 的 compare_head_managers.py）"
+        "＋2（#396 的 cpbl-pregame-publish CLI 與 scripts/pregame_rehearsal.py 演練工具）")
 
 
 def test_invariant_proof_enumerates_every_entry(capsys: pytest.CaptureFixture) -> None:

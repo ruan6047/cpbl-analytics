@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { clientGet, type StatRow } from "@/lib/client";
+import { detail, type StatRow } from "@/lib/client";
 import { fmtIPParts } from "@/lib/format";
 import { Card, PlayerLink, TeamLogo, Skeleton, ErrorState, EmptyState, ENTITY_LINK } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
@@ -268,9 +268,8 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
     if (tab === "umpire" && !umpCard && !umpError && data.game) {
       let cancelled = false;
       setUmpLoading(true);
-      const season = Number(data.game.year || 2026);
       const kindCode = String(data.game.kind_code || "A");
-      clientGet<UmpireCardData>(`/api/v1/games/${gameSno}/umpire?season=${season}&kind_code=${kindCode}`)
+      detail.umpireCard<UmpireCardData>(Number(gameSno), kindCode, Number(data.game.year) || undefined)
         .then((c) => {
           if (cancelled) return;   // 換場後才回來的舊請求：捨棄，不覆寫新場次 state
           setUmpCard(c);

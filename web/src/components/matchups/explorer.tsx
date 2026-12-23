@@ -31,6 +31,7 @@ import InsightSection from "./insight-section";
 import OpponentsTable from "./opponents-table";
 import PairCard from "./pair-card";
 import PaSimPanel from "./pa-sim-panel";
+import type { SeasonAnswer } from "@/lib/season-answer";
 import SearchCombobox, { type ComboHit } from "./search-combobox";
 import { rowFranchises } from "./team-affiliation";
 import { MainTabs, TabPanel, mainTabId } from "@/components/hierarchical-tabs";
@@ -44,6 +45,16 @@ const PAIR_VIEWS: readonly { value: PairView; label: string }[] = [
   { value: "simulation", label: "如果現在對決" },
 ];
 const PAIR_PANEL = "pair-panel";
+
+/** 決定對手清單與洞察內容的條件（不含選定的對手）。 */
+const listKey = (c: MatchupControls) => [c.kind, c.scope, c.fromYear, c.toYear, c.team, c.sort, c.order].join("|");
+
+/** 上一個確定的值：傳入 undefined（還在確認）時維持不變。 */
+function useSettled<T>(value: T | undefined): T | undefined {
+  const [held, setHeld] = useState(value);
+  if (value !== undefined && value !== held) setHeld(value);
+  return held;
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -78,6 +89,7 @@ export default function MatchupExplorer({
   enablePaSim = false,
   chrome = "card",
   currentSeason,
+  season,
 }: {
   /** 主角球員；空字串＝尚未選定（/matchups 首開），只顯示控制列與提示。 */
   pid: string;
@@ -100,15 +112,26 @@ export default function MatchupExplorer({
   chrome?: "card" | "bar";
   /** API 的本季＝年度選單上限；host 不提供「指定年度範圍」時免傳。 */
   currentSeason?: number;
+  /** host 自己確認本季時傳入（球員頁）；"pending"＝還在確認，先不送查詢。不傳＝由 API 決定本季。 */
+  season?: SeasonAnswer | "pending";
 }) {
   const { kind, scope, fromYear, toYear, team, opp, pick, sort, order } = controls;
   const headingId = useId();
   const maxYear = currentSeason ?? toYear;
   const years = Array.from({ length: maxYear - MIN_YEAR + 1 }, (_, i) => maxYear - i);
 
+  // 查詢用的條件（sent）與年份一起生效：本季還在確認時維持上一次的查詢，確認後才換。
+  // 選單照常立即反映使用者的選擇；畫面上的結果若屬於上一個條件，先顯示載入中。
+  const pending = season === "pending";
+  const sent = useSettled(pending ? undefined : controls);
+  const answer = useSettled(pending ? undefined : season);
+  const listStale = !sent || listKey(sent) !== listKey(controls);
+  const subject = sent ? pid : "";
+  const { kind: qKind, scope: qScope, fromYear: qFrom, toYear: qTo, team: qTeam, opp: qOpp, sort: qSort, order: qOrder } = sent ?? controls;
   const query: MatchupQuery = useMemo(
-    () => ({ role, kind, scope, fromYear: scope === "range" ? fromYear : null, toYear: scope === "range" ? toYear : null }),
-    [role, kind, scope, fromYear, toYear],
+    () => ({ role, kind: qKind, scope: qScope, fromYear: qScope === "range" ? qFrom : null,
+      toYear: qScope === "range" ? qTo : null, season: answer?.year }),
+    [role, qKind, qScope, qFrom, qTo, answer],
   );
 
   // ---- 對手名稱（cold deep-link 時補抓 profile；pair 回應也會回填） ----
@@ -130,7 +153,8 @@ export default function MatchupExplorer({
 
   const [list, setList] = useState<MatchupList | null>(null);
   const [listErr, setListErr] = useState(false);
-  const [listLoading, setListLoading] = useState(false);
+  const [listFetching, setListFetching] = useState(false);
+  const listLoading = listFetching || listStale;
   // 該主角在目前 role／範圍下實際交手過的球隊（franchise code）。
   // 用來把對手下拉收斂成「有對戰過的隊」，濾掉從未交手的解散隊與自家隊。
   //
@@ -138,16 +162,16 @@ export default function MatchupExplorer({
   // 未篩隊時更新，導致一旦選了隊就沒有母體可推導，下拉會退回全部球隊（含三商虎等
   // 已解散隊）。未篩隊時兩個請求 URL 相同、可由 HTTP 快取吸收；多這一個唯讀請求
   // 換取「可選集合與是否篩隊無關」的單一來源。
-  const scopeKey = `${pid}|${role}|${kind}|${scope}|${query.fromYear}|${query.toYear}`;
+  const scopeKey = `${pid}|${role}|${qKind}|${qScope}|${query.fromYear}|${query.toYear}`;
   const [faced, setFaced] = useState<{ key: string; codes: string[] } | null>(null);
   useEffect(() => {
-    if (!pid) {
+    if (!subject) {
       setFaced(null);
       return;
     }
     let stale = false;
     matchupApi
-      .list(pid, query)
+      .list(subject, query)
       .then((d) => {
         if (stale) return;
         const codes = new Set<string>();
@@ -162,18 +186,18 @@ export default function MatchupExplorer({
       stale = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- scopeKey 由 pid 與 query 決定
-  }, [pid, query]);
+  }, [subject, query]);
 
   useEffect(() => {
-    if (!pid) {
+    if (!subject) {
       setList(null);
       return;
     }
     let stale = false;
-    setListLoading(true);
+    setListFetching(true);
     setListErr(false);
     matchupApi
-      .list(pid, query, { team, sort, order })
+      .list(subject, query, { team: qTeam, sort: qSort, order: qOrder })
       .then((d) => {
         if (stale) return;
         setList(d);
@@ -185,17 +209,17 @@ export default function MatchupExplorer({
         }
       })
       .finally(() => {
-        if (!stale) setListLoading(false);
+        if (!stale) setListFetching(false);
       });
     return () => {
       stale = true;
     };
-  }, [pid, query, team, sort, order]);
+  }, [subject, query, qTeam, qSort, qOrder]);
 
   const [insights, setInsights] = useState<InsightsResponse | null>(null);
   const [insightsErr, setInsightsErr] = useState(false);
   useEffect(() => {
-    if (!pid || opp) {
+    if (!subject || qOpp) {
       setInsights(null);
       return;
     }
@@ -203,7 +227,7 @@ export default function MatchupExplorer({
     setInsights(null);
     setInsightsErr(false);
     matchupApi
-      .insights(pid, query, team)
+      .insights(subject, query, qTeam)
       .then((d) => {
         if (!stale) setInsights(d);
       })
@@ -213,26 +237,26 @@ export default function MatchupExplorer({
     return () => {
       stale = true;
     };
-  }, [pid, opp, query, team]);
+  }, [subject, qOpp, query, qTeam]);
 
   const [pair, setPair] = useState<PairDetail | null>(null);
   const [pairErr, setPairErr] = useState(false);
   useEffect(() => {
-    if (!pid || !opp) {
+    if (!subject || !qOpp) {
       setPair(null);
       return;
     }
     let stale = false;
     setPair(null);
     setPairErr(false);
-    const hitter = role === "batting" ? pid : opp;
-    const pitcher = role === "batting" ? opp : pid;
+    const hitter = role === "batting" ? subject : qOpp;
+    const pitcher = role === "batting" ? qOpp : subject;
     matchupApi
       .pair(hitter, pitcher, query)
       .then((d) => {
         if (!stale) {
           setPair(d);
-          rememberName(opp, role === "batting" ? d.items[0]?.pitcher_name ?? null : d.items[0]?.hitter_name ?? null);
+          rememberName(qOpp, role === "batting" ? d.items[0]?.pitcher_name ?? null : d.items[0]?.hitter_name ?? null);
         }
       })
       .catch(() => {
@@ -241,7 +265,7 @@ export default function MatchupExplorer({
     return () => {
       stale = true;
     };
-  }, [pid, opp, role, query, rememberName]);
+  }, [subject, qOpp, role, query, rememberName]);
 
   // ---- 對某人：優先列「已交手對手」（含退役者），再補當季名單搜尋 ----
   const oppRole: Role = role === "batting" ? "pitching" : "batting";
@@ -294,12 +318,13 @@ export default function MatchupExplorer({
   const facedCodes = faced && faced.key === scopeKey ? new Set(faced.codes) : null;
   const visibleFranchises = visibleOpponentFranchises(franchises, facedCodes, team);
 
+  const pairReady = pair && qOpp === opp; // 換對手、還在確認本季時，手上仍是上一位的
   // 單組對決的歷史實績（有無 tab 都是同一份內容）。對決卡自身分 A/C/E 段呈現，範圍標籤只帶資料範圍不帶賽事類型。
   const pairHistory = (
     <>
       {pairErr && <ErrorState>對決資料載入失敗，請重試。</ErrorState>}
-      {!pair && !pairErr && <TableSkeleton rows={4} cols={4} />}
-      {pair && <PairCard data={pair} role={role} scopeLabel={scopeLabel} kind={kind} />}
+      {!pairReady && !pairErr && <TableSkeleton rows={4} cols={4} />}
+      {pairReady && <PairCard data={pair} role={role} scopeLabel={scopeLabel} kind={kind} />}
     </>
   );
 
@@ -482,7 +507,7 @@ export default function MatchupExplorer({
               )}
             </div>
 
-            {listErr && <ErrorState>對戰資料載入失敗，請重試。</ErrorState>}
+            {listErr && !listLoading && <ErrorState>對戰資料載入失敗，請重試。</ErrorState>}
             {listLoading && <TableSkeleton rows={8} cols={7} />}
 
             {list && !listLoading && list.items.length === 0 && (
@@ -532,10 +557,10 @@ export default function MatchupExplorer({
             )}
           </section>
 
-          {insightsErr && (
+          {insightsErr && !listStale && (
             <p className="mt-8 text-sm text-faint">洞察服務暫時無法載入；基礎實績不受影響。</p>
           )}
-          {insights && (
+          {insights && !listStale && (
             <InsightSection
               data={insights}
               role={role}
