@@ -1,0 +1,29 @@
+name: Season reminders
+
+# #478：球季日期提醒。到期就開一張 Issue 指派給 repo 擁有者；同一件事只開一次。
+# 排程只有合併到 main 之後才會生效。GitHub 會在 repo 連續 60 天沒有活動時停用排程。
+# 手動執行（workflow_dispatch）只試跑、不開 Issue。
+on:
+  schedule:
+    - cron: "17 4 * * *"   # 台北 12:17；在 VPS 每日 11:10 的更新之後
+  workflow_dispatch:
+
+# issues: write 只用來查與開 Issue；contents: read 只用來取出腳本。不使用任何自訂 secret。
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/season_reminders.py --create
+      - if: github.event_name != 'schedule'
+        run: python3 scripts/season_reminders.py

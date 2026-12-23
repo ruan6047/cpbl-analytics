@@ -31,6 +31,9 @@ from cpbl.ingest.pa_build import Taxonomy, event_sort_key, is_non_pa_action, loa
 
 log = logging.getLogger("cpbl.sabr")
 
+# 盜壘得分係數採用的期間：只有這一段算過係數。不得隨球季推移——改成「到去年為止」會去找不存在的期間而失敗。
+RUN_VALUE_SPAN = "2018-2025"
+
 # 更換事件守位中文 → 代碼（livelog defend_station_code 同一套代碼）
 POS_ZH = {"投手": "P", "捕手": "C", "一壘手": "1B", "二壘手": "2B", "三壘手": "3B",
           "游擊手": "SS", "左外野手": "LF", "中外野手": "CF", "右外野手": "RF",
@@ -813,8 +816,8 @@ def build_current_season(year: int) -> dict:
     為什麼存在：這些表原本只由手動 ``cpbl-build-sabr`` 建，不在每日鏈，2026 列停在
     約 07-05（DER 與球風區塊因此不一致，#222）。
 
-    - team_der（pitching_current）、batter_wsb（batting_current＋係數 span 2018-(year-1)，
-      與全量 CLI 同年一致；缺係數即報錯，不靜默略過）。
+    - team_der（pitching_current）、batter_wsb（batting_current＋固定係數期間 ``RUN_VALUE_SPAN``；
+      缺係數即報錯，不靜默略過）。
     - livelog 系（fielding_innings→catcher_runs、traits、re24）只取完賽場，四者同一份清單；
       re24 沿用 builder 預設 RE 矩陣 span（與 pa_facts／winprob 同一生產 span，勿各自挑）。
     - 各組獨立 try，每表單一交易：失敗只進 ``errors``（呼叫端轉 exit 69），保留上一輪值。
@@ -836,7 +839,7 @@ def build_current_season(year: int) -> dict:
             out["seconds"][name] = round(time.monotonic() - t0, 1)
 
     run("team_der", lambda: build_team_der(year))
-    run("batter_wsb", lambda: build_wsb(f"2018-{year - 1}", year))
+    run("batter_wsb", lambda: build_wsb(RUN_VALUE_SPAN, year))
     try:
         snos = completed_livelog_snos(year, kind)
     except Exception as exc:  # noqa: BLE001 — 同上

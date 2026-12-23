@@ -2,7 +2,7 @@
 
 DER／wSB／守備局數／捕手失分／選手特性／RE24 原本只由手動 cpbl-build-sabr 建，2026 列停在
 約 07-05。這裡守住：
-1. 當季入口以當年、A、同一份完賽場清單呼叫各 builder；wSB 係數 span＝2018-(year-1)；
+1. 當季入口以當年、A、同一份完賽場清單呼叫各 builder；wSB 係數期間固定 2018-2025（#478）；
    RE24 不傳 span（沿用生產矩陣 span）。
 2. 各 builder 失敗互不連坐；fielding_innings 失敗則不寫 catcher_runs；完賽清單為空不覆寫。
 3. main() 把錯誤轉成 refresh_log ok=false＋note＋69，後續步驟照跑；fast 不跑；季外 skipped。
@@ -64,6 +64,15 @@ def test_entry_calls_every_builder_for_current_year_with_completed_games(
         ("build_re24", (2026, "A"), {"snos": SNOS}),   # 不傳 span
     ]
     assert out["errors"] == [] and out["completed_games"] == 3
+
+
+@pytest.mark.parametrize("year", [2027, 2030])
+def test_stolen_base_weights_do_not_follow_the_season(monkeypatch: pytest.MonkeyPatch, year: int) -> None:
+    """#478：係數只算過 2018-2025；跟著球季推移會在 2027 找不到 2018-2026 而失敗。"""
+    calls: list = []
+    _patch_builders(monkeypatch, calls)
+    sabr.build_current_season(year)
+    assert ("build_wsb", ("2018-2025", year), {}) in calls
 
 
 @pytest.mark.parametrize("failing", ["build_team_der", "build_wsb", "build_traits", "build_re24"])
