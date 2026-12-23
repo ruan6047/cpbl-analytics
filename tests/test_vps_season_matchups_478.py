@@ -359,6 +359,16 @@ def test_a_withdrawn_game_is_accepted_only_after_the_count_is_lowered_by_hand(se
     assert season.run()[0] == 0 and rows(YEAR) == {} and rows(CAREER)[1, 11] == (10, 3, 7)
 
 
+def test_the_count_is_saved_even_when_no_row_changes(season):
+    season.new_game()
+    season.run()
+    before = dump()
+    _do(f"UPDATE {store.SEASON_GAMES} SET games = 1 WHERE year = %s", YEAR)
+    assert season.run()[0] == 0 and dump() == before
+    with db.conn() as c:
+        assert c.execute(f"SELECT kind_code, games FROM {store.SEASON_GAMES}").fetchall() == [("A", 2)]
+
+
 def _count_is_kept(season, before):
     """上一輪寫完就中斷；之後少了一場，下一輪必須擋下。"""
     assert rows(YEAR)[2, 11] == (1, 1, 0) and dump() != before

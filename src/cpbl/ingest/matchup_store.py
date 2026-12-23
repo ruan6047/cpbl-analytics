@@ -112,6 +112,13 @@ def base_fingerprint(c) -> str:
     return _digest({"base": base, "hidden": sorted(hidden_hitters(c).items())})
 
 
+def corrected(c) -> bool:
+    """這個資料庫做過一次性補正（基底有資料）。082 還沒建、還沒補正，或已經 ``restore`` 時是 ``False``。"""
+    if c.execute("SELECT to_regclass(%s)", (BASE,)).fetchone()[0] is None:
+        return False
+    return c.execute(f"SELECT EXISTS (SELECT 1 FROM {BASE})").fetchone()[0]
+
+
 def hidden_hitters(c) -> dict[str, int]:
     return dict(c.execute(f"SELECT hitter_acnt, pa_difference FROM {HIDDEN}").fetchall())
 

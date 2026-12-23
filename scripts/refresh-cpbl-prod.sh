@@ -717,6 +717,26 @@ sync_table() {
     echo "CREATE TEMP TABLE _stg (LIKE cpbl.${t} INCLUDING DEFAULTS) ON COMMIT DROP;"
     docker exec "$LOCAL_DB" pg_dump -U cpbl -d cpbl --data-only -t "cpbl.${t}" \
       | sed -e "s/^COPY cpbl\.${t} /COPY _stg /" -e '/^\\restrict /d' -e '/^\\unrestrict /d'
+    # 正式庫做過投打對戰補正後，一軍（A、C、E）的對戰由每日自算更新；本機是官方舊值，不送（#478）。
+    # 在正式庫那一端判斷：基底表不存在（082 還沒建）或是空的（還沒補正、已 restore）就照舊全部同步。
+    # 先鎖表：補正正在寫時等它提交再判斷。
+    if [ "$t" = batter_pitcher_matchups ]; then
+      cat <<'SQL'
+LOCK TABLE cpbl.batter_pitcher_matchups IN ROW EXCLUSIVE MODE;
+DO $guard$
+DECLARE skipped bigint;
+BEGIN
+  IF to_regclass('cpbl.batter_pitcher_matchup_career_base') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM cpbl.batter_pitcher_matchup_career_base) THEN
+      DELETE FROM _stg WHERE kind_code IN ('A', 'C', 'E');
+      GET DIAGNOSTICS skipped = ROW_COUNT;
+      RAISE WARNING '正式庫已做過投打對戰補正：略過本機 % 列一軍對戰，只同步二軍', skipped;
+    END IF;
+  END IF;
+END
+$guard$;
+SQL
+    fi
     echo "INSERT INTO cpbl.${t} AS tgt SELECT * FROM _stg${schedule_filter} ON CONFLICT (${pk}) DO UPDATE SET ${set_clause}" \
       "WHERE ROW(${tgt_row%,}) IS DISTINCT FROM ROW(${new_row%,});"
   } | ssh -o BatchMode=yes "$VPS" \
@@ -1631,7 +1651,14 @@ else
   # 需要時以 WITH_DETAIL=1 觸發（每隔幾週跑一次即可）。
   if [ -n "${WITH_DETAIL:-}" ]; then
     echo "    + 選手細項（耗時較長：投打對決生涯 + 對戰各隊 + 分項）"
-    uv run --group scrape cpbl-scrape-fighting 9999 1.2 cur
+    # 78＝本機庫做過投打對戰補正，那支拒絕寫（#478）：略過這一步，其餘照跑。
+    fighting_rc=0
+    uv run --group scrape cpbl-scrape-fighting 9999 1.2 cur || fighting_rc=$?
+    case "$fighting_rc" in
+      0) ;;
+      78) echo "    ⏭ 略過投打對決爬取（本機庫已做過投打對戰補正）" ;;
+      *) exit "$fighting_rc" ;;
+    esac
     uv run --group scrape cpbl-scrape-detail 1.2
   fi
 fi

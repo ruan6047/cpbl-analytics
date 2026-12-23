@@ -100,9 +100,12 @@ def _outside_roster(data):
 # 純新增（72 行、刪除 0 行）。區塊之後 84894 bytes 未變、ROSTER_ONLY 區塊未動。
 # 舊值：區塊之前 4cf7b059d22bdf4efdab4b09c5a2fea8dd613890dd2e837c6adb240511c3a876（24717 bytes，origin/main 5c8d725c）。
 # #393 P1A 原席審核通過兩段 Mac 交接差異；#316 本體仍獨立逐位元組比對。
+# #478（需求方裁定 #478 issuecomment-8006635508：補正後不得把官方舊值寫回；只改「區塊之後」基準、保護不減）：
+# sync_table 只對 batter_pitcher_matchups 多送一段在正式庫端判斷的 SQL，cpbl-scrape-fighting 回 78 時略過該步
+# （86580 → 87836 bytes）；區塊之前與 ROSTER_ONLY 區塊未動。舊值：區塊之後 0b983ca6…37ef（origin/main 9f76a43a）。
 OUTSIDE_ROSTER_SHA256 = (
     "c618a084b27ea51d3aa82b3dc225dda1cf38d98958de039a3436d5c0473471f4",   # 區塊之前（33893 bytes）
-    "0b983ca684dd10ce6c5fe53e74a8bb2b71cc4c20d4fcfb09dd8f852c460237ef",   # 區塊之後（86580 bytes）
+    "daa489f046cfb9b88752242a9e6082b6b8ef6ab1b157c3296526c09e882a9fc4",   # 區塊之後（87836 bytes）
 )
 # #316 的成果（ROSTER_ONLY 區塊本身）以 main 上合併後的版本為準：#293 不得改動它。
 ROSTER_RESULT = "a473695dfca536e365b08c44aa2e85374e8f3e69"
