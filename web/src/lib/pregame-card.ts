@@ -296,3 +296,28 @@ export function resolvePregameCard(input: ResolvePregameInput): PregameCardModel
     methodologyHref: HREF,
   };
 }
+
+/** 賽前看點（#396）保存的當時輸出：機率與模型版本、降級狀態在發布當下一起存下，故同樣是同源的一份。 */
+export type SavedPregameOutput = {
+  model_version: string | null;
+  trained_through: number | null;
+  degradation: PregameDegradation | null;
+  home_win_probability: number;
+  signals: Record<string, PregameItemSignal> | null;
+};
+
+/** 當時輸出 → 同一張卡；⛔ 不和現在的 response 混用。 */
+export function resolveSavedPregameCard(saved: SavedPregameOutput, game: PregameGameRef): PregameCardModel {
+  return resolvePregameCard({
+    game,
+    response: {
+      available: true,
+      trained_through: saved.trained_through ?? undefined,
+      items: [{
+        season: game.season, game_sno: game.game_sno, game_date: "", home: "", away: "",
+        home_win_probability: saved.home_win_probability, signals: saved.signals ?? {},
+      }],
+      serving: { status: "serving_current", serving_version: saved.model_version, degradation: saved.degradation },
+    },
+  });
+}
