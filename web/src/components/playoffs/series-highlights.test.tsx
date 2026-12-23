@@ -102,3 +102,20 @@ test("方法說明在累計榜標題旁圖標；沒有逐場焦點時不寫（#4
   assert.ok(dots(html(<SeriesSummaryBlock summary={withK3} />))[0].text.endsWith(HIGHLIGHTS_NOTE));
   assert.doesNotMatch(dots(html(<SeriesSummaryBlock summary={SUMMARY} />))[0].text, /逐場焦點/);
 });
+
+test("累計榜圖標：平常三句、每種狀態只一種挑法；畫面看得到的不重說（#498）", () => {
+  const tip = (change = {}, turning = {}) => {
+    const s = { ...structuredClone(SUMMARY), year: 2026, context_version: "cv1" };
+    Object.assign(s.previous!, change);
+    if (s.previous!.turning_points) Object.assign(s.previous!.turning_points, turning);
+    return dots(html(<SeriesSummaryBlock summary={s} />))[0];
+  };
+  const [own, pick, dash] = ["累計榜由本站計算，不是官方獎項。", "轉折依模型推算的勝率變化挑選。", "逐場焦點的「—」是沒有符合的標籤。"];
+  const partial = { status: "partial", games_covered: 3, missing_games: [1] };
+  const degraded = { signal: "delta_re24", degraded: true };
+  assert.deepEqual(tip(), { kind: "info", label: "累計榜與轉折計算說明", text: [own, pick, dash].join(" ") });
+  assert.equal(tip(partial, { scope: "covered_only" }).text, ["第 1 場資料還沒到，沒算進來。", own, pick, dash].join(" "));
+  assert.equal(tip({}, degraded).text, ["有場次缺勝率，轉折改依得分期望變化挑選。", own, dash].join(" "));
+  assert.equal(tip(partial, { ...degraded, scope: "covered_only" }).text, ["第 1 場資料還沒到，沒算進來。", "有場次缺勝率，轉折改依得分期望變化挑選。", own, dash].join(" "));
+  assert.equal(tip({ status: "unavailable", batters: [], pitchers: [], turning_points: null }).text, ["累計榜暫時無法讀取，比分和官方 MVP 不受影響。", dash].join(" "));
+});

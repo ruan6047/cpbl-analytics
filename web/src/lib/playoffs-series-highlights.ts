@@ -81,4 +81,4 @@ export function highlightsRows(data: HighlightsPayload): HighlightsRow[] {
 }
 
 /** 逐場焦點的說明，併入累計榜標題旁圖標。 */
-export const HIGHLIGHTS_NOTE = "逐場焦點沿用單場賽況頁的「本場焦點」標籤（含球迷用語）；沒有符合條件的場次顯示「—」，資料還沒到顯示「待更新」。";
+export const HIGHLIGHTS_NOTE = "逐場焦點的「—」是沒有符合的標籤。";

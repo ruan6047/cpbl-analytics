@@ -184,14 +184,12 @@ export function coverageTag(b: SeriesSummaryBlock): string | null {
   return b.status === "partial" || b.status === "pending_pa" ? `${b.games_covered}/${b.games_total} 場` : null;
 }
 
-const turningPick = (t: SeriesTurning, metric: string) =>
-  `${t.scope === "full" ? "本系列" : "已算到的場次裡"}${metric}變化最大的打席，最多 3 個，增減都算，照時間排。`;
-
-/** 轉折平常怎麼挑；沒有轉折資料或改用得分期望時回 null（後者整句寫在 `summaryLimits`，兩種算法不並列）。 */
+/** 轉折平常怎麼挑（勝率是模型推算的，要說）；沒有轉折資料或改用得分期望時回 null（後者寫在 `summaryLimits`，兩種算法不並列）。
+ *  涵蓋範圍由小標（三大轉折／已涵蓋場次轉折）與「n/N 場」短標承載，這裡不重說。 */
 export function turningNote(b: SeriesSummaryBlock): string | null {
   const t = b.turning_points;
   if (!boardReady(b) || !t || t.degraded) return null;
-  return `${t.scope === "full" ? "三大轉折" : "轉折"}挑${turningPick(t, "勝率")}勝率由模型推算，變化量受已知偏差影響較小。`;
+  return "轉折依模型推算的勝率變化挑選。";
 }
 
 /** 累計榜與轉折「數據有限」的原因（依資料；都不成立時為空）。 */
@@ -202,15 +200,12 @@ export function summaryLimits(b: SeriesSummaryBlock): string[] {
     // 整場排除＝逐打席到了但不完整，不能說「還沒到」
     const broken = b.excluded_games.map((e) => e.series_game_no);
     const absent = b.missing_games.filter((n) => !broken.includes(n));
-    const gaps = [absent.length && `${gameNos(absent)}還沒到`, broken.length && `${gameNos(broken)}資料不完整`].filter(Boolean);
-    out.push(`只算到 ${coverageTag(b)}，${gaps.join("，")}。`);
+    const gaps = [absent.length && `${gameNos(absent)}資料還沒到`, broken.length && `${gameNos(broken)}資料不完整`].filter(Boolean);
+    out.push(`${gaps.join("，")}，沒算進來。`);
   }
   if (b.pitcher_unattributed > 0) out.push(`有 ${b.pitcher_unattributed} 個打席無法判定責任投手，沒算進投手榜。`);
   if (b.mvp_missing_games.length) out.push(`${gameNos(b.mvp_missing_games)} MVP 還沒取得，次數沒算進去。`);
-  const t = b.turning_points;
-  if (boardReady(b) && t?.degraded) {
-    out.push(`勝率資料不完整，${t.scope === "full" ? "三大轉折" : "轉折"}改挑${turningPick(t, "得分期望")}`);
-  }
+  if (boardReady(b) && b.turning_points?.degraded) out.push("有場次缺勝率，轉折改依得分期望變化挑選。");
   return out;
 }
 

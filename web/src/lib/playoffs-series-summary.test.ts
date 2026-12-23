@@ -31,14 +31,14 @@ test("真實樣本：C 0 場不渲染、E 照排；完整涵蓋時沒有「數�
 
 test("沒涵蓋完：說算到幾場；還沒到與不完整分開說，短標留在畫面", () => {
   const partial = E({ status: "partial", games_covered: 3, missing_games: [2] });
-  assert.deepEqual(summaryLimits(partial), ["只算到 3/4 場，第 2 場還沒到。"]);
+  assert.deepEqual(summaryLimits(partial), ["第 2 場資料還沒到，沒算進來。"]);
   assert.equal(coverageTag(partial), "3/4 場");
   const excluded_games = [{ series_game_no: 4, reason: "terminal_event_missing" }];
   assert.deepEqual(summaryLimits(E({ status: "partial", games_covered: 2, missing_games: [2, 4], excluded_games })),
-    ["只算到 2/4 場，第 2 場還沒到，第 4 場資料不完整。"]);
+    ["第 2 場資料還沒到，第 4 場資料不完整，沒算進來。"]);
   const pending = E({ status: "pending_pa", games_covered: 0, missing_games: [1, 2, 3, 4], batters: [], pitchers: [] });
   assert.equal(boardReady(pending), false);
-  assert.deepEqual(summaryLimits(pending), ["只算到 0/4 場，第 1、2、3、4 場還沒到。"]);
+  assert.deepEqual(summaryLimits(pending), ["第 1、2、3、4 場資料還沒到，沒算進來。"]);
 });
 
 test("讀不到、責任投手無法判定、缺單場 MVP 各一句", () => {
@@ -49,13 +49,12 @@ test("讀不到、責任投手無法判定、缺單場 MVP 各一句", () => {
 
 test("轉折怎麼挑：每種狀態只說一種算法，範圍跟著小標", () => {
   const block = (turning: object, change: Partial<SeriesSummaryBlock> = {}) => { const b = E(change); b.turning_points = { ...TURNING, ...turning } as never; return b; };
-  const wp = "增減都算，照時間排。勝率由模型推算，變化量受已知偏差影響較小。";
-  assert.deepEqual([turningNote(block({})), summaryLimits(block({}))], [`三大轉折挑本系列勝率變化最大的打席，最多 3 個，${wp}`, []]);
-  assert.equal(turningNote(block({ scope: "covered_only" }, { status: "partial" })), `轉折挑已算到的場次裡勝率變化最大的打席，最多 3 個，${wp}`);
+  const wp = "轉折依模型推算的勝率變化挑選。";
+  assert.deepEqual([turningNote(block({})), summaryLimits(block({}))], [wp, []]);
+  assert.equal(turningNote(block({ scope: "covered_only" }, { status: "partial" })), wp);
   const both = block({ scope: "covered_only", degraded: true, signal: "delta_re24" }, { status: "partial", games_covered: 3, missing_games: [2] });
   assert.equal(turningNote(both), null);
-  assert.deepEqual(summaryLimits(both), ["只算到 3/4 場，第 2 場還沒到。",
-    "勝率資料不完整，轉折改挑已算到的場次裡得分期望變化最大的打席，最多 3 個，增減都算，照時間排。"]);
+  assert.deepEqual(summaryLimits(both), ["第 2 場資料還沒到，沒算進來。", "有場次缺勝率，轉折改依得分期望變化挑選。"]);
   for (const status of ["pending_pa", "unavailable"] as const) {
     const b = E({ status }); b.turning_points = null;
     assert.equal(turningNote(b), null);

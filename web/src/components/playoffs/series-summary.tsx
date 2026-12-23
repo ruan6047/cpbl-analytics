@@ -166,7 +166,7 @@ function BoardHead({ block, showHighlights }: { block: SeriesSummaryBlock; showH
     <div className="mb-2 flex items-center gap-1.5 text-xs text-muted">
       <span>累計貢獻與轉折</span>
       <InfoDot label="累計榜與轉折計算說明" {...dotNotes([
-        boardReady(block) && "累計榜依本系列已完賽場逐打席 ΔRE24 計算（打者得分期望、投手轉號壓制貢獻），非官方獎項。",
+        boardReady(block) && "累計榜由本站計算，不是官方獎項。",
         turningNote(block),
         showHighlights && HIGHLIGHTS_NOTE,
       ], summaryLimits(block))} />
