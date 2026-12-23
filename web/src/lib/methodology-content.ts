@@ -184,7 +184,7 @@ export const METHODOLOGY_CONTENT: Record<MethodologySection, MethodologyEntry> =
     validation: [
       "合成宇宙回收測試：已知 tau² 的模擬資料上估計偏差 +7.6%（容忍帶內）；曾把有缺陷的估法測出 −78% 偏差並修正。",
       "聯盟 wOBA（0.3197）可由官方季表加總復現；敏感度分析同時掃顯示閘門、先驗強度與對手 baseline 門檻，任一動搖名單即標示 stable=false。",
-      "寧缺勿錯的 fail-closed：主角資料覆蓋率 <60%（投手側常見，因官方生涯只被現役打者的對戰覆蓋）、可估先驗的配對不足 20 組、或季後賽／二軍缺同賽事類型官方 baseline 時，一律誠實回空，不硬給排行。",
+      "寧缺勿錯的 fail-closed：主角資料覆蓋率 <60%（部分打者沒有生涯對戰資料，2018 年前的交手也可能缺漏）、可估先驗的配對不足 20 組、或季後賽／二軍缺同賽事類型官方 baseline 時，一律誠實回空，不硬給排行。",
     ],
     limits: [
       "高 credibility 表示「方向可信」，不表示差異巨大；樣本數、覆蓋率與 credibility 一律隨數字揭露。",

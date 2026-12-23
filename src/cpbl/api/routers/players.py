@@ -1110,8 +1110,8 @@ _INSIGHT_DISCLAIMER = (
     "小樣本已回縮並以可信度與覆蓋率閘門過濾。"
 )
 
-# 主角覆蓋率閘門：對戰樣本觀察機會數 / 官方生涯機會數。打者側近 100%，投手側
-# 中位數僅約 47%（只被本季登錄打者對戰覆蓋、缺退休打者），故投手多會 fail-closed。
+# 主角覆蓋率閘門：對戰樣本觀察機會數 / 官方生涯機會數。部分打者沒有
+# 生涯對戰資料，2018 年前的交手也可能缺漏，覆蓋不足時 fail-closed。
 _COVERAGE_GATE = 0.60
 
 
@@ -1193,7 +1193,7 @@ def player_matchup_insights(
         if code and row["opp_id"] not in first:
             opp_prefixes.setdefault(row["opp_id"], set()).add(code)
 
-    # 覆蓋率（全 scope）：對戰列不含全部打者（#478 不顯示名單、2018 年前未列出的配對），投手側尤其不完整。
+    # 覆蓋率（全 scope）：對戰列不含全部打者（#478 不顯示名單），2018 年前的交手也可能缺漏。
     # 主角覆蓋率 = 全體對戰樣本觀察機會數 / 官方生涯機會數；不足即 fail-closed。
     subject_opps = universe.hitter_opps if role == "batting" else universe.pitcher_opps
     official_opps = subject_opps.get(player_id, 0)
@@ -1238,8 +1238,8 @@ def player_matchup_insights(
     query_opps = sum(item_opps[opp] for opp in query_opponents)
 
     if not coverage_ok:
-        # fail-closed：全 scope 覆蓋率不足（多為投手，官方生涯只被本季登錄打者
-        # 對戰覆蓋不到六成），不輸出方向性結論，僅回報覆蓋率與原因。
+        # fail-closed：全 scope 覆蓋率不足（部分打者沒有生涯對戰資料，2018 年前的交手
+        # 也可能缺漏），不輸出方向性結論，僅回報覆蓋率與原因。
         sensitivity, advantages, disadvantages = None, [], []
         eligible, gated_out = 0, len(pairs)
         note = (

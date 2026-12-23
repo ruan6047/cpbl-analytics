@@ -44,7 +44,7 @@ export const FIXTURE_NO_BASELINE_CE: InsightsResponse = {
   method: { metric: "woba_generic_v1", credibility_gate: 0.75 },
 };
 
-/** fail-closed #1：全 scope 覆蓋率未過閘門（投手側常態，如官方生涯缺退休打者對戰）。 */
+/** fail-closed #1：全 scope 覆蓋率未過閘門（部分打者沒有生涯對戰資料，2018 年前的交手也可能缺漏）。 */
 export const FIXTURE_LOW_COVERAGE: InsightsResponse = {
   ...base,
   player_id: "0000001234",
