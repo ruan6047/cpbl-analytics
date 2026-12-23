@@ -20,7 +20,7 @@ from cpbl.ingest import vps_pitch_weekly, vps_season_daily
 from cpbl.ingest.live_game_worker import StatsLiveSource
 from cpbl.ingest.vps_derived import SHA, _finish, _need, _still_current, _transaction
 
-DAILY = {"canonical", "labels", "pa", "advanced", "www", "splits", "matchups", "sabr", "f_box"}
+DAILY = {"canonical", "labels", "pa", "advanced", "www", "splits", "sabr", "f_box"}
 MODEL_FILES = {"mv2023.csv", "mv2024.csv", "mv2025.csv"}
 LEDGER_LIMIT = 2 * 1024 * 1024  # 季末兩軍合計估 1.4 MiB；其中分項的逐場記憶用隨機假資料量是 0.82 MiB（真的資料重複多、更小）
 

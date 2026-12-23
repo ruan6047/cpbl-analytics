@@ -42,7 +42,7 @@ def main():
     common={"version":1,"year":args.year,"expires_at":f"{args.year}-12-31T23:59:59+08:00",
             "allow_stats":True,"allow_www":True,"weekly":{"recent_days":14,"max_games":30}}
     for lane,name,features in (("weekly","approved.json",["www"]),
-                    ("daily","daily-approved.json",["canonical","pa","labels","advanced","splits","www","matchups","sabr","f_box"])):
+                    ("daily","daily-approved.json",["canonical","pa","labels","advanced","splits","www","sabr","f_box"])):
         extra={"career_base_sha256":args.career_base_sha256} if lane=="daily" else {}
         digest=write(args.dest/name,{**common,**extra,"daily":features,"models":entries if lane=="daily" else {}})
         write(args.dest/f"{lane}-pitches-vps-{args.year}-writer-go",

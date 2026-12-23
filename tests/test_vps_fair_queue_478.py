@@ -1,4 +1,4 @@
-"""#478：官網 box 補件與對戰每輪只處理兩、三場；前面幾場一直失敗時，後面的場次仍要輪得到。
+"""#478：官網 box 補件每輪只處理兩場；前面幾場一直失敗時，後面的場次仍要輪得到。
 
 以真的每日／每週流程連跑多輪，記錄實際送出的場次順序。選場、製票、票的檢查都是真的；清單、額度與收條也是真的；只有 Pi 的回覆與最後寫入是替身。
 需要 ``CPBL_ISOLATED_TEST_DSN``；球員與比分都是假值。
@@ -35,7 +35,6 @@ from cpbl.ingest import (
 )
 from cpbl.ingest._replay import ReplayError
 from tests import test_vps_splits_correction_478 as season_data
-from tests.season_clock_478 import Clock
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
 from tests.test_vps_season_clock_478 import YEAR, _at, _played, host  # noqa: F401
 
@@ -51,33 +50,11 @@ def _fill(sno):
                       "WHERE (year, kind_code, game_sno) = (%s, 'A', %s)", (YEAR, sno))
 
 
-HITTER, PITCHER = "0000000478", "0000000479"
-GROUPS = ("www", "matchups")
-LIMIT = {"www": 2, "matchups": 3}
-# 一場可能出錯的每一個點。source／response 是來源那邊的錯，會停掉這一輪剩下的；其餘都只能影響那一場。
+LIMIT = 2
+# 一場可能出錯的每一個點。source／response／garbled 是來源那邊的錯，會停掉這一輪剩下的；其餘都只能影響那一場。
 STOPS = ("source", "response", "garbled")
-COMMON = (*STOPS, "receipt", "held", "writer", "values", "ticket")
-FAILS = {"www": (*COMMON, "shape"), "matchups": (*COMMON, "teams", "reference")}
-CASES = [(group, mode) for group in GROUPS for mode in FAILS[group]]
-UNSENT = ("ticket", "shape", "teams", "reference")       # 這幾種在送出之前就失敗
-
-
-def _published_plate(c, sno, pitcher, hitters):
-    """已發布的打席，對戰的票只從這裡來；每位打者一個事件。"""
-    build = c.execute("SELECT build_id FROM cpbl.game_recap_builds WHERE (year, kind_code, game_sno) = (%s, 'A', %s) "
-                      "AND state = 'published'", (YEAR, sno)).fetchone()[0]
-    c.execute("DELETE FROM cpbl.game_livelog WHERE (year, kind_code, game_sno) = (%s, 'A', %s)", (YEAR, sno))
-    row = c.execute("INSERT INTO cpbl.game_plate_appearances (pa_id, build_id, year, kind_code, game_sno, pa_index, start_event_no, "
-                    "event_order_version, state) VALUES (gen_random_uuid(), %s, %s, 'A', %s, 0, '1001', 'x', 'ready') "
-                    "RETURNING pa_row_id, pa_id", (build, YEAR, sno)).fetchone()
-    for at in range(hitters):
-        event = f"1{at + 1:03d}"
-        season_data._insert(c, "game_livelog", year=YEAR, kind_code="A", game_sno=sno, main_event_no=event, inning_seq=1,
-                            visiting_home_type="2", hitter_acnt=f"T{at:09d}" if at else HITTER, pitcher_acnt=pitcher)
-        season_data._insert(c, "game_pa_events", pa_row_id=row[0], pa_id=row[1], year=YEAR, kind_code="A", game_sno=sno, event_no=event,
-                            event_position=at, event_fingerprint="x")
-
-
+UNSENT = ("ticket", "shape")                             # 這兩種在送出之前就失敗
+FAILS = (*STOPS, "receipt", "held", "writer", "values", *UNSENT)
 SECONDS = 1.2     # 官網一次操作的時間；清單規定每次至少隔一秒
 
 
@@ -89,8 +66,8 @@ class Pi:
 
     def __init__(self, host, monkeypatch, folder):  # noqa: F811
         self.host, self.mode, self.bad, self.asked = host, "source", set(), []
-        self.groups, self.operations, self.before_matchups = ["www"], [], 0
-        self.tickets, self.seen, self.ticket = [], set(), None
+        self.operations, self.late, self.slow = [], 0, {}
+        self.seen, self.ticket = set(), None
         self.requests, self.inbox = folder / "requests", folder / "inbox"
         self.requests.mkdir()
         self.requests.chmod(0o2750)
@@ -112,10 +89,9 @@ class Pi:
         for module in (_job_source, pi_www_scoped_broker, vps_pi_pipeline, vps_derived):
             monkeypatch.setattr(module, "datetime", host.clock.python())
         policy = host.policy
-        monkeypatch.setattr(host, "policy", lambda: {**policy(), "daily": self.groups, "allow_www": True,
+        monkeypatch.setattr(host, "policy", lambda: {**policy(), "daily": ["www"], "allow_www": True,
                                                      "career_base_sha256": None})
-        execute, rows = pi_www_scoped_broker.execute, pi_www_scoped_broker._career_rows
-        project = pi_www_residual.project_verified
+        execute, project = pi_www_scoped_broker.execute, pi_www_residual.project_verified
 
         def receipt(raw, *args, **kwargs):
             self.ticket = json.loads(raw)
@@ -124,12 +100,10 @@ class Pi:
                 packet["broker_proof"]["raw_batch_rc"] = 1
             return packet
 
-        def garble(run):
-            def parse(ticket, *args):
-                if self.fails(ticket["game"], "garbled"):
-                    raise KeyError("PitcherAcnt")
-                return run(ticket, *args)
-            return parse
+        def parse(ticket, *args):
+            if self.fails(ticket["game"], "garbled"):
+                raise KeyError("GameSno")
+            return project(ticket, *args)
 
         def apply_box(execution, bound, _digest, _data):
             if self.fails(bound["game"], "writer"):
@@ -142,14 +116,7 @@ class Pi:
             _fill(bound["game"][2])
             return 0
 
-        def apply_career(_run, ticket, _digest, _packet):
-            if self.fails(ticket["game"], "writer"):
-                raise ValueError("www_receiver_career_reference_changed")
-            if self.fails(ticket["game"], "values"):
-                raise DataError("value too long")
-            return {"changed": 0, "held": int(self.fails(ticket["game"], "held")), "unobserved_pairs": 0}
-
-        capture, basis = vps_www_residual.capture_reference, vps_pi_pipeline._career_basis
+        capture = vps_www_residual.capture_reference
 
         def reference(c, ticket):
             if self.fails(ticket["game"], "ticket"):
@@ -158,25 +125,17 @@ class Pi:
                 raise TypeError("unreadable")
             return capture(c, ticket)
 
-        def career_reference(c, ticket):
-            if self.fails(ticket["game"], "reference"):
-                raise ValueError("www_receiver_career_reference_unreadable")
-            return basis(c, ticket)
+        box = vps_pi_pipeline.run_box
 
-        career = vps_pi_pipeline.run_career
-
-        def later(*args, **kwargs):                            # 對戰之前的其他組已經用掉的時間
-            host.clock.at += timedelta(seconds=self.before_matchups)
-            return career(*args, **kwargs)
+        def later(*args, **kwargs):                            # 補件之前的其他組已經用掉的時間
+            host.clock.at += timedelta(seconds=self.late)
+            return box(*args, **kwargs)
 
         monkeypatch.setattr(pi_www_scoped_broker, "execute", receipt)
-        monkeypatch.setattr(pi_www_scoped_broker, "_career_rows", garble(rows))
-        monkeypatch.setattr(pi_www_residual, "project_verified", garble(project))
+        monkeypatch.setattr(pi_www_residual, "project_verified", parse)
         monkeypatch.setattr(vps_pi_pipeline.box, "apply_bound", apply_box)
-        monkeypatch.setattr(vps_pi_pipeline, "_career_apply", apply_career)
         monkeypatch.setattr(vps_www_residual, "capture_reference", reference)
-        monkeypatch.setattr(vps_pi_pipeline, "_career_basis", career_reference)
-        monkeypatch.setattr(vps_pi_pipeline, "run_career", later)
+        monkeypatch.setattr(vps_pi_pipeline, "run_box", later)
 
     def fails(self, game, mode):
         return self.mode == mode and game[2] in self.bad
@@ -189,21 +148,19 @@ class Pi:
         game = self.ticket["game"]
         if manifest["manifest_id"] not in self.seen:
             self.seen.add(manifest["manifest_id"])
-            self.tickets.append(self.ticket)
             self.asked[-1].append(game[2])
             self.operations[-1] += len(manifest["requests"])
         if self.fails(game, "source"):
             return
-        self.host.clock.at += timedelta(seconds=SECONDS * len(manifest["requests"]))
+        self.host.clock.at += timedelta(seconds=self.slow.get(game[2], SECONDS * len(manifest["requests"])))
         broken = self.fails(game, "response")
 
         class Driver:
             def page(self, *_):
-                return None, ('<input name="__RequestVerificationToken" value="hidden">'
-                              "getFightingScore: function() { RequestVerificationToken: 'score' }")
+                return None, '<input name="__RequestVerificationToken" value="hidden">'
 
             def post(self, *_):
-                return 200, json.dumps({"Success": not broken, "FightingScore": "[]"})
+                return 200, json.dumps({"Success": not broken})
 
             def observation(self):
                 return {}
@@ -218,16 +175,10 @@ class Pi:
             "manifest_id": manifest["manifest_id"], "manifest_sha256": www_fetch.digest(raw), "raw_batch_rc": 0, "raw_batch_waited": True,
             "index_sha256": www_fetch.digest((bundle / "index.json").read_bytes())}))
 
-    def play(self, *numbers, day=FIRST, hitters=1):
+    def play(self, *numbers, day=FIRST):
         with db.conn() as c:
             for sno in numbers:
                 _played(c, "A", sno, day)
-                wrong = sno in self.bad and self.groups == ["matchups"]
-                # 真的資料錯：投手代碼不合格式，或主客隊同一隊；製票時由授權檢查擋下
-                _published_plate(c, sno, "P9" if wrong and self.mode == "ticket" else PITCHER, hitters)
-                if wrong and self.mode == "teams":
-                    c.execute("UPDATE cpbl.games SET away_team_code = home_team_code WHERE (year, kind_code, game_sno) = (%s, 'A', %s)",
-                              (YEAR, sno))
 
     def rounds(self, count, *, start=1, lane="daily", before=lambda _: None):
         first = len(self.asked)
@@ -241,7 +192,7 @@ class Pi:
         return self.asked[first:]
 
     def queue(self, lane="daily"):
-        return self.host.files()[f"vps-season-{lane}-{YEAR}.json"]["www_queue" if self.groups == ["www"] else "career_queue"]
+        return self.host.files()[f"vps-season-{lane}-{YEAR}.json"]["www_queue"]
 
 
 @pytest.fixture
@@ -249,27 +200,27 @@ def pi(host, monkeypatch, tmp_path_factory):  # noqa: F811
     return Pi(host, monkeypatch, tmp_path_factory.mktemp("pi"))
 
 
-@pytest.mark.parametrize(("group", "mode"), CASES)
-def test_later_games_get_their_turn_whatever_the_first_ones_fail_at(pi, group, mode):
-    pi.groups, pi.mode, pi.bad = [group], mode, {1, 2, 3, 4, 5}
+@pytest.mark.parametrize("mode", FAILS)
+def test_later_games_get_their_turn_whatever_the_first_ones_fail_at(pi, mode):
+    pi.mode, pi.bad = mode, {1, 2, 3, 4, 5}
     pi.play(*range(1, 8))
     turns = pi.rounds(12)
-    assert all(len(turn) <= LIMIT[group] for turn in turns)
+    assert all(len(turn) <= LIMIT for turn in turns)
     counted = Counter(sno for turn in turns for sno in turn)
     assert counted[6] == counted[7] == 1, turns                              # 補好的送一次就夠
     if mode in UNSENT:
         assert set(counted) == {6, 7}                                        # 票不合格的，任何一輪都沒有送出去
-        assert pi.code == 69 and set(pi.detail["held_games"][group]) <= {f"A-{sno}" for sno in pi.bad}
+        assert pi.code == 69 and set(pi.detail["held_games"]["www"]) <= {f"A-{sno}" for sno in pi.bad}
         return
     failing = [counted[sno] for sno in pi.bad]
     assert min(failing) >= 1 and max(failing) - min(failing) <= 1, turns     # 一直失敗的也輪流，不是只試前幾場
 
 
-@pytest.mark.parametrize(("group", "mode"), CASES)
+@pytest.mark.parametrize("mode", FAILS)
 @pytest.mark.parametrize("arrivals", ["good", "bad"])
-def test_new_games_every_round_starve_nobody(pi, group, mode, arrivals):
+def test_new_games_every_round_starve_nobody(pi, mode, arrivals):
     """每一輪都有新場次，而且第一場就出錯：舊的失敗場次與新場次都要在有限輪內送到。"""
-    pi.groups, pi.mode, pi.bad = [group], mode, {1, 2, 3} | (set(range(10, 60)) if arrivals == "bad" else set())
+    pi.mode, pi.bad = mode, {1, 2, 3} | (set(range(10, 60)) if arrivals == "bad" else set())
     pi.play(1, 2, 3)
     pi.rounds(4)
     fresh = iter(range(10, 60))
@@ -286,29 +237,26 @@ def test_new_games_every_round_starve_nobody(pi, group, mode, arrivals):
         assert all(len(turn) == 1 for turn in turns), turns                  # 來源報錯就不再打官網
 
 
-@pytest.mark.parametrize(("group", "mode"), [case for case in CASES if case[1] not in STOPS])
-def test_one_games_own_problem_does_not_stop_the_same_round(pi, group, mode):
-    pi.groups, pi.mode, pi.bad = [group], mode, {1}
+@pytest.mark.parametrize("mode", [mode for mode in FAILS if mode not in STOPS])
+def test_one_games_own_problem_does_not_stop_the_same_round(pi, mode):
+    pi.mode, pi.bad = mode, {1}
     pi.play(1, 2, 3)
-    assert set(range(2, LIMIT[group] + 1)) <= set(pi.rounds(1)[0]) and pi.code == 69
+    assert set(range(2, LIMIT + 1)) <= set(pi.rounds(1)[0]) and pi.code == 69
     assert "held_lanes" not in pi.detail
 
 
-@pytest.mark.parametrize("group", GROUPS)
 @pytest.mark.parametrize("mode", STOPS)
-def test_results_before_a_source_error_are_kept(pi, group, mode):
-    pi.groups, pi.mode, pi.bad = [group], mode, {2}
+def test_results_before_a_source_error_are_kept(pi, mode):
+    pi.mode, pi.bad = mode, {2}
     pi.play(1, 2, 3)
     assert pi.rounds(1) == [[1, 2]] and pi.code == 69
-    assert pi.detail["held_lanes"] == {group: {
-        "source": "ReplayError", "garbled": "KeyError",
-        "response": "www_residual_source_shape" if group == "www" else "www_career_response_shape"}[mode]}
+    assert pi.detail["held_lanes"] == {"www": {
+        "source": "ReplayError", "garbled": "KeyError", "response": "www_residual_source_shape"}[mode]}
     assert set(pi.queue()["waiting"]) == {"A-2", "A-3"} and "A-1" in pi.queue()["verified"]
 
 
-@pytest.mark.parametrize("group", GROUPS)
-def test_a_game_leaves_no_trace_in_the_queue_once_it_is_done(pi, group):
-    pi.groups, pi.mode, pi.bad = [group], "held", {1, 2, 3}
+def test_a_game_leaves_no_trace_in_the_queue_once_it_is_done(pi):
+    pi.mode, pi.bad = "held", {1, 2, 3}
     pi.play(1, 2, 3)
     pi.rounds(3)
     assert set(pi.queue()["tried"]) == set(pi.queue()["waiting"]) == {"A-1", "A-2", "A-3"}
@@ -326,10 +274,8 @@ def test_a_game_filled_by_someone_else_leaves_the_queue_without_being_sent(pi):
     assert pi.queue()["waiting"] == {} and pi.queue()["tried"] == []
 
 
-@pytest.mark.parametrize("group", GROUPS)
-def test_order_survives_a_run_that_dies_midway(pi, monkeypatch, group):
+def test_order_survives_a_run_that_dies_midway(pi, monkeypatch):
     """第一場讓整個程序中斷：記過才送，所以下一輪從別場開始；第一個位置也照樣換人。"""
-    pi.groups = [group]
     pi.play(1, 2, 3)
 
     def die(_seconds):
@@ -342,65 +288,49 @@ def test_order_survives_a_run_that_dies_midway(pi, monkeypatch, group):
     assert pi.asked == [[1], [2], [3], [1]]
 
 
-# ── 額度：每輪 90 次操作、210 秒；對戰一場＝每位打者 2 次，正常 40～54 次 ─────────────────────────
+# ── 額度：每輪 90 次操作、210 秒；box 一場 2 次、一輪最多兩場 ─────────────────────────
 
-def test_a_game_the_budget_cannot_cover_keeps_its_place(pi):
-    """審核反例：兩場各 48 次操作，第一場送得出去但永遠補不齊。第二場放不下時沒有送出，就不能算送過。"""
-    pi.groups, pi.mode, pi.bad = ["matchups"], "held", {1}
-    pi.play(1, 2, hitters=24)
-    assert pi.rounds(4) == [[1], [2], [1], [1]]
-    assert max(pi.operations) <= 90 and set(pi.queue()["waiting"]) == {"A-1"}
-
-
-@pytest.mark.parametrize("mode", ["source", "held", "writer"])
-def test_real_game_sizes_all_get_sent(pi, mode):
-    """大小不一、壞的也不少：真的送出的次數平均分給每一場，一輪不超過額度。"""
-    pi.groups, pi.mode, pi.bad = ["matchups"], mode, {1, 2, 4, 6}
-    for sno, hitters in enumerate((21, 27, 20, 24, 22, 23, 25, 21), 1):
-        pi.play(sno, hitters=hitters)
-    turns = pi.rounds(16)
-    counted = Counter(sno for turn in turns for sno in turn)
-    assert set(counted) == set(range(1, 9)) and all(turns), turns
-    assert all(counted[sno] == 1 for sno in (3, 5, 7, 8)) and max(pi.operations) <= 90
-    failing = [counted[sno] for sno in pi.bad]
-    assert min(failing) >= 2 and max(failing) - min(failing) <= 2, turns
+def test_a_round_stays_far_below_the_source_limits(pi):
+    """每一場的清單都是 2 次操作，一輪最多 4 次：次數與單場大小都碰不到 90 次的上限，隊首送不出去時後面的也一樣。"""
+    pi.mode, pi.bad = "held", set(range(1, 8))
+    pi.play(*range(1, 8))
+    turns = pi.rounds(4)
+    assert [len(turn) for turn in turns] == [2, 2, 2, 2] and pi.operations == [4, 4, 4, 4]
 
 
-def test_a_game_larger_than_a_whole_round_is_reported_and_blocks_nobody(pi):
-    """46 位打者要 92 次操作，任何一輪都送不出去：留在隊伍、每輪回報，但不占位置。"""
-    pi.groups, pi.mode = ["matchups"], "held"
-    pi.play(1, hitters=46)
-    pi.play(2, 3, hitters=22)
-    assert pi.rounds(2) == [[2, 3], []] and pi.code == 69
-    assert pi.detail["held_games"] == {"matchups": {"A-1": "www_source_budget_per_game"}}
-    assert pi.queue()["waiting"] == {"A-1": 1} and pi.queue()["tried"] == []
-
-
-@pytest.mark.parametrize("left", [-1, 5, 10, 40], ids=lambda left: f"{left}s-left")
+@pytest.mark.parametrize("left", [-1, 5, 10, 10.9])
 def test_time_used_by_other_groups_moves_nobody(pi, left):
-    """整輪十分鐘是共用的。剩下的時間連清單規定的間隔都不夠（48 次至少 47 秒、另留 10 秒收尾）就不送，下一輪從同一場開始。"""
-    pi.groups, pi.before_matchups = ["matchups"], 600 - left
-    pi.play(1, 2, hitters=24)
-    pi.mode, pi.bad = "held", {1, 2}
-    assert pi.rounds(3) == [[], [], []] and pi.code == 69 and list(pi.detail["held_lanes"]) == ["matchups"]
-    assert pi.queue()["tried"] == [] and pi.queue()["waiting"] == {"A-1": 1, "A-2": 2}
-    pi.before_matchups = 0
-    assert pi.rounds(3, start=4) == [[1], [2], [1]]
+    """整輪十分鐘是共用的。兩次操作至少隔 1 秒、另留 10 秒收尾；放不下就不送，下一輪從同一場開始。"""
+    pi.late, pi.mode, pi.bad = 600 - left, "held", {1, 2, 3}
+    pi.play(1, 2, 3)
+    assert pi.rounds(3) == [[], [], []] and pi.code == 69 and list(pi.detail["held_lanes"]) == ["www"]
+    assert pi.queue()["tried"] == [] and pi.queue()["waiting"] == {"A-1": 1, "A-2": 2, "A-3": 3}
+    pi.late = 0
+    assert pi.rounds(2, start=4) == [[1, 2], [3, 1]]
 
 
-def test_the_first_place_is_not_lost_to_a_slow_day(pi):
-    """第二場排得進名額，但第一場把時間用完了：第二場保留順位，下一輪就是第一個。"""
-    pi.groups, pi.before_matchups = ["matchups"], 600 - 70
-    pi.play(1, 2, 3, hitters=20)
-    pi.mode, pi.bad = "held", {1, 2, 3}
-    assert pi.rounds(4) == [[1], [2], [3], [1]]
+@pytest.mark.parametrize(("left", "second"), [(10.9, []), (11.1, [2])])
+def test_the_second_game_is_not_sent_into_too_little_time(pi, left, second):
+    """審核反例的 box 版：第一場很慢、仍補不齊，留給第二場的時間不夠。第二場不匯出、順位不變，下一輪就是第一個。"""
+    pi.slow, pi.mode, pi.bad = {1: 210 - 1 - left}, "held", {1}
+    pi.play(1, 2)
+    assert pi.rounds(1) == [[1, *second]] and pi.code == 69
+    if not second:
+        assert pi.detail["held_lanes"] == {"www": "www_source_budget_exhausted"} and pi.queue()["waiting"] == {"A-1": 3, "A-2": 2}
+        assert pi.rounds(1, start=2) == [[2, 1]] and set(pi.queue()["waiting"]) == {"A-1"}
 
 
-@pytest.mark.parametrize("group", GROUPS)
+@pytest.mark.parametrize(("limit", "turns"), [("3", [[1], [2]]), ("1", [[], []])])
+def test_the_operation_limit_is_checked_where_the_list_is_exported(pi, monkeypatch, limit, turns):
+    monkeypatch.setenv("CPBL_JOBS_SOURCE_MAX_OPERATIONS", limit)
+    pi.play(1, 2)
+    assert pi.rounds(1) == turns[:1] and pi.detail["held_lanes"] == {"www": "www_source_budget_exhausted"}
+    assert pi.rounds(1, start=2) == turns[1:] and max(pi.operations) <= int(limit)
+
+
 @pytest.mark.parametrize("at", ["before-export", "after-export"])
-def test_a_run_that_always_dies_on_one_game_reaches_the_others(pi, monkeypatch, group, at):
+def test_a_run_that_always_dies_on_one_game_reaches_the_others(pi, monkeypatch, at):
     """程序每次都死在 A-1（匯出清單之前或之後）：下一輪換別場，A-1 不會一直占著第一個位置。"""
-    pi.groups = [group]
     pi.play(1, 2, 3)
     execute, wait = pi_www_scoped_broker.execute, _job_source.time.sleep
 
@@ -421,10 +351,8 @@ def test_a_run_that_always_dies_on_one_game_reaches_the_others(pi, monkeypatch, 
     assert {sno for turn in pi.asked for sno in turn} >= {2, 3}
 
 
-@pytest.mark.parametrize("group", GROUPS)
-def test_a_local_failure_that_is_not_the_budget_does_not_hold_the_first_place(pi, monkeypatch, group):
+def test_a_local_failure_that_is_not_the_budget_does_not_hold_the_first_place(pi, monkeypatch):
     """清單寫不出去、但額度還夠：不是額度的問題，再試也一樣，換別場先。"""
-    pi.groups = [group]
     pi.play(1, 2)
     parse = www_fetch.parse_manifest
 
@@ -436,28 +364,8 @@ def test_a_local_failure_that_is_not_the_budget_does_not_hold_the_first_place(pi
     assert pi.rounds(2) == [[], [2]]
 
 
-def test_a_game_whose_reference_cannot_be_read_keeps_its_place(pi):
-    """對照值讀不出來就沒有送出：順位與號碼不變，也不算送過；別場照送。"""
-    pi.groups, pi.mode, pi.bad = ["matchups"], "reference", {1}
-    pi.play(1, 2)
-    assert pi.rounds(1) == [[2]] and pi.queue()["waiting"] == {"A-1": 1} and pi.queue()["tried"] == []
-    pi.bad = set()
-    pi.play(3, day=FIRST + timedelta(days=1))
-    assert pi.rounds(1, start=2) == [[1, 3]]
-
-
-@pytest.mark.parametrize(("count", "remaining", "allowed"), [
-    (1, 10.0, False), (1, 10.1, True), (90, 200.0, True), (91, 200.0, False), (90, 5.0, False)])
-def test_the_source_budget_rule_itself(count, remaining, allowed):
-    """送出前先看的與匯出前擋下的是同一條規則：次數不超過上限，而且要留 10 秒收尾。"""
-    session = Budget(Clock(_at(4, 1)), [], None)
-    assert session.room(count, remaining) is allowed
-
-
-@pytest.mark.parametrize("group", GROUPS)
-def test_a_problem_before_anything_is_sent_moves_nobody(pi, monkeypatch, group):
+def test_a_problem_before_anything_is_sent_moves_nobody(pi, monkeypatch):
     """來源設定錯、授權到期是整輪的事：沒有任何一場被記成送過。"""
-    pi.groups = [group]
     pi.play(1, 2, 3)
     monkeypatch.setenv("CPBL_JOBS_SOURCE_MAX_SECONDS", "1")
     assert pi.rounds(1) == [[]] and pi.code == 69 and pi.queue()["tried"] == []
@@ -466,34 +374,20 @@ def test_a_problem_before_anything_is_sent_moves_nobody(pi, monkeypatch, group):
     def expired(_expiry):
         raise ValueError("derived_scope_expired")
     monkeypatch.setattr(vps_pi_pipeline, "_still_current", expired)
-    assert pi.rounds(1, start=2) == [[]] and pi.detail["held_lanes"] == {group: "derived_scope_expired"}
+    assert pi.rounds(1, start=2) == [[]] and pi.detail["held_lanes"] == {"www": "derived_scope_expired"}
     assert pi.queue()["tried"] == []
 
 
-@pytest.mark.parametrize("group", GROUPS)
-def test_an_unknown_commit_result_stops_everything(pi, monkeypatch, group):
-    pi.groups = [group]
+def test_an_unknown_commit_result_stops_everything(pi, monkeypatch):
     pi.play(1, 2, 3)
 
     def lost(first, *_):
         first.retain_lock = True
         raise ValueError("www_receiver_commit_unknown")
     monkeypatch.setattr(vps_pi_pipeline.box, "apply_bound", lost)
-    monkeypatch.setattr(vps_pi_pipeline, "_career_apply", lost)
     with pytest.raises(ValueError, match="www_receiver_commit_unknown"):
         pi.rounds(1)
     assert pi.asked == [[1]]
-
-
-def test_only_pairs_from_the_published_plays_are_ever_sent(pi):
-    """失敗隔離沒有放寬授權：送出去的票，球員、對手隊伍、場次都還是由已發布的打席推出。"""
-    pi.groups, pi.mode, pi.bad = ["matchups"], "ticket", {1, 3}
-    pi.play(1, 2, 3, 4)
-    pi.rounds(3)
-    assert [ticket["game"] for ticket in pi.tickets] == [[YEAR, "A", 2], [YEAR, "A", 4]]
-    assert all(ticket["pairs"] == [{"hitter_acnt": HITTER, "opponent_team_no": "V", "pitcher_acnts": [PITCHER]}]
-               for ticket in pi.tickets)
-    assert pi.detail["held_games"]["matchups"] == {"A-1": "www_career_pair_authority", "A-3": "www_career_pair_authority"}
 
 
 def test_weekly_box_requests_take_turns_even_when_the_checked_games_rotate(pi, monkeypatch):
@@ -527,98 +421,69 @@ def test_a_closed_league_leaves_the_places_to_the_other_one():
     assert [queue.next(eligible) for _ in range(3)] == ["D-1", "D-2", None] and "A-1" in state["waiting"]
 
 
-class Budget(_job_source.SourceSession):
-    """只換掉傳輸：次數、秒數與夠不夠送的判斷都是正式的那一份。"""
-
-    def __init__(self, clock, sent, die):
-        self.clock, self.sent, self.die = clock, sent, die
-        self.max_ops, self.budget, self.operations, self.short = 90, 210.0, 0, False
-        self.deadline = clock.at.timestamp() + self.budget
-
-    def _fetch(self, requests, on_export=None):
-        remaining = self.deadline - self.clock.at.timestamp()
-        self.short = not self.room(len(requests), remaining)
-        assert not self.short                                                # 送出前就該看出來，不該走到這裡才發現
-        if self.die == "before":
-            raise SystemExit
-        if self.die == "local":
-            raise ReplayError("source_batch_failed")
-        self.operations += len(requests)
-        on_export()
-        self.sent.append(len(requests))
-        assert (len(requests) - 1) * 1.0 <= remaining - 10 and self.operations <= 90
-        self.clock.at += timedelta(seconds=len(requests) * 1.2)
-        if self.die == "after":
-            raise SystemExit
-        if self.die == "source":
-            raise ReplayError("source_batch_failed")
-
-
-@pytest.mark.parametrize("seed", range(60))
+@pytest.mark.parametrize("seed", range(20))
 def test_waiting_is_bounded_for_any_mix_of_failures(monkeypatch, tmp_path, seed):
-    """任意到來順序、大小、壞場、剩餘時間與停掉的位置，只算真的匯出的清單：
+    """任意到來順序、壞場與停掉的位置：第一個動手的一定是等最久的；時間不夠的輪次誰的順位都不變。
 
-    額度夠送最久那一場的輪次，第一個送的一定是它；不夠的輪次，誰都不送、誰的順位都不變。
-    所以每一場最多等「入隊時前面能送的人數」個這樣的輪次。
+    所以每一場最多等「入隊時前面的人數」個真的動過隊首的輪次。
     """
-    pick = random.Random(seed)
-    clock = Clock(_at(4, 1))
-    for module in (pi_www_scoped_broker, vps_pi_pipeline, vps_derived):
-        monkeypatch.setattr(module, "datetime", clock.python())
-    monkeypatch.setattr(pi_www_scoped_broker, "time", SimpleNamespace(monotonic=lambda: clock.at.timestamp()))
-    state, broken, size, bound, real = {}, set(), {}, {}, 0
-    monkeypatch.setattr(pi_www_scoped_broker, "operations", lambda raw, _digest, task: size[json.loads(raw)["name"]])
+    pick, day = random.Random(seed), _at(4, 1)
+    monkeypatch.setattr(vps_pi_pipeline, "_still_current", lambda _: None)
+    state, broken, bound, moved_rounds = {}, set(), {}, 0
 
-    def execute(raw, _digest, session, *, task, on_export):
-        name = json.loads(raw)["name"]
-        order.append(name)
-        session._fetch([None] * size[name], on_export)
+    def execute(raw, _digest, session, *, on_export):
+        name, fate = json.loads(raw)["name"], pick.choice((*(None,) * 6, "short", "before", "after", "local", "source"))
+        calls.append((name, fate))
+        if fate == "before":
+            raise SystemExit
+        if fate in ("short", "local"):
+            session.short = fate == "short"
+            raise ReplayError("source_batch_failed")
+        on_export()
+        if fate == "after":
+            raise SystemExit
+        if fate == "source":
+            raise ReplayError("source_batch_failed")
         return {"name": name}
     monkeypatch.setattr(pi_www_scoped_broker, "execute", execute)
     monkeypatch.setattr(vps_pi_pipeline, "_exact_receipt", lambda packet: packet)
     monkeypatch.setattr(vps_pi_pipeline, "_unseen", lambda *_: "x")
 
+    def source(*_):
+        session = SimpleNamespace(short=False)
+        return nullcontext(SimpleNamespace(session=lambda: session))
+    monkeypatch.setattr(vps_pi_pipeline, "job_source", source)
+
     for turn in range(150):
-        saved = []
-        queue = vps_pi_pipeline.Turns(state, lambda: saved.append(json.dumps(state)))
+        saved, calls = [], []
+        queue = vps_pi_pipeline.Turns(state, lambda s=state, out=saved: out.append(json.dumps(s)))
         if turn < 100:
             arrived = {f"{pick.choice('AD')}-{pick.randrange(1, 400)}" for _ in range(pick.randrange(4))} - {*state["waiting"]}
             broken |= {name for name in arrived if pick.random() < 0.2}
-            size |= {name: pick.choice((2, 38, 44, 46, 50, 54, 91, 120)) for name in arrived}
             queue.wait(arrived)
-        left = pick.choice((600, 600, 600, 150, 60, 45, 20, 5))
-        expiry = clock.at + timedelta(seconds=left)
-        line = [name for name in sorted(state["waiting"], key=state["waiting"].get) if name not in broken and size[name] <= 90]
-        enough = bool(line) and size[line[0]] - 1 <= left - 10
+        line = [name for name in sorted(state["waiting"], key=state["waiting"].get) if name not in broken]
         for ahead, name in enumerate(line):
-            assert real <= bound.setdefault(name, real + ahead), name
-        before, order, sent = dict(state["waiting"]), [], []
-        session = Budget(clock, sent, pick.choice((None,) * 6 + ("before", "after", "local", "source")))
-        monkeypatch.setattr(vps_pi_pipeline, "job_source", lambda *_: nullcontext(SimpleNamespace(session=lambda s=session: s)))
+            assert moved_rounds <= bound.setdefault(name, moved_rounds + ahead), name
+        before = dict(state["waiting"])
         run = SimpleNamespace(root=tmp_path, detail={}, retain_lock=False, accepted_www_receipts=set())
         died = False
         try:
             results = vps_pi_pipeline._send(
-                run, "matchups", "scrape-daily", "career_matchup", pick.choice((1, 2, 3)), expiry, queue, lambda _: True,
-                lambda name: None if name in broken else {"name": name, "end": expiry.isoformat()}, lambda ticket: ticket,
+                run, LIMIT, day, queue, lambda _: True, lambda name: None if name in broken else {"name": name, "end": day.isoformat()},
                 lambda *_: {})
         except SystemExit:
             died, results = True, {}
-        assert order[:1] == (line[:1] if enough else []) and len(set(order)) == len(order)
-        untouched = {name for name in before if name not in order}
-        assert all(state["waiting"][name] == before[name] for name in untouched)       # 沒送的，順位一律不變
-        if not died:
-            assert enough or not line or run.detail["held_lanes"] or size[line[0]] > 90
-        real += enough
-        for name in order:
+        order, moved = [name for name, _ in calls], {name for name, fate in calls if fate != "short"}
+        assert order[:1] == line[:1] and len(set(order)) == len(order) <= LIMIT
+        assert all(state["waiting"][name] == number for name, number in before.items() if name not in moved)
+        moved_rounds += bool(calls) and calls[0][1] != "short"
+        for name in moved:
             bound.pop(name)
         for name in results:
             if pick.random() < 0.4:
                 queue.done(name)
         state = json.loads(saved[-1] if died else json.dumps(state))                   # 死掉時只剩最後一次存檔
-        if died and session.die == "before":
-            assert state["trying"] == order[-1]
-        clock.at += timedelta(days=1)
+        assert state.get("trying") == (calls[-1][0] if died and calls[-1][1] == "before" else None)
     assert set(state["tried"]) <= set(state["waiting"])
 
 

@@ -306,7 +306,7 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
     last_observations = weekly_games or {}
     known = set(recent)
     for name in sorted(set(ledger.get("pending",{})) | set(last_observations)
-                       | {name for queue in ("www_queue","career_queue") for name in ledger.get(queue,{}).get("waiting",())}
+                       | set(ledger.get("www_queue",{}).get("waiting",()))
                        | {name for name,item in ledger.get("canonical",{}).items() if item.get("state")=="pending"}):
         if not derived.KEY.fullmatch(name):
             continue
@@ -402,16 +402,6 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
                     if item["build_state"] == "published":
                         ledger.setdefault(lane, {})[key] = chosen[lane][key]
             save(ledger)
-    if "matchups" in policy["daily"]:
-        from cpbl.ingest import vps_pi_pipeline
-
-        if policy.get("allow_www",False):
-            if vps_pi_pipeline.run_career(run,ledger.setdefault("career_queue",{}),work,expiry,lambda:save(ledger),
-                                          eligible=_eligible(year,kinds)):
-                code=69
-        else:
-            run.detail["career_state"]="held_no_pi_source_authority"
-            code=69
     if _advanced_group(run,policy,ledger,kinds,recent,expiry,save):
         code = 69
     if _splits(run,policy,ledger,kinds,work,expiry):

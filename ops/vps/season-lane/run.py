@@ -58,9 +58,7 @@ def launch(lane):
         raise ValueError("season_image")
     policy=json.loads(body)
     config=("-f",str(BASE/"compose.season-models.yml")) if lane=="daily" and "labels" in policy.get("daily",[]) else ()
-    if policy.get("allow_www") is True and (
-        "www" in policy.get("daily",[]) or lane=="daily" and "matchups" in policy.get("daily",[])
-    ):
+    if policy.get("allow_www") is True and "www" in policy.get("daily",[]):
         config+=("-f",str(BASE/"compose.season-pi-source.yml"))
     env={"PATH":"/usr/bin:/bin","LC_ALL":"C","LANG":"C","VPS_SEASON_POLICY_FILE":str(card),
          "VPS_SEASON_POLICY_SHA256":hashvalue,"VPS_SEASON_JOB":job,"VPS_SEASON_IMAGE":image}

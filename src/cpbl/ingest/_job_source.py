@@ -110,20 +110,11 @@ class SourceSession:
         budget = float(os.environ["CPBL_JOBS_SOURCE_MAX_SECONDS"])
         if not 1 <= self.max_ops <= 600 or not math.isfinite(budget) or budget <= 10:
             raise ReplayError("source_budget_required")
-        self.budget = budget
         self.deadline = time.monotonic() + budget
         self.window_end = datetime.now(UTC) + timedelta(seconds=budget)
         self.operations, self.batch, self.pages = 0, 0, {}
         self.exported = None
         self.short = False       # 上一批是因為額度或時間不夠而沒有匯出
-
-    def fits(self, count):
-        """整份額度都給這一批，送不送得完。送不完的，換哪一輪都一樣。"""
-        return count <= self.max_ops and (count - 1) * MIN_GAP_S <= self.budget - 10
-
-    def room(self, count, remaining):
-        """這一輪剩下的次數與秒數還准不准送這一批；``remaining`` 是這一批最多能用的秒數。"""
-        return remaining > 10 and self.operations + count <= self.max_ops
 
     def _fetch(self, requests, on_export=None):
         """``on_export`` 在清單放到 Pi 看得到的位置前一刻呼叫；沒呼叫過就是沒有送出。"""
@@ -131,7 +122,9 @@ class SourceSession:
             raise ReplayError("source_stopped")
         try:
             remaining = self.deadline - time.monotonic()
-            self.short = not self.room(len(requests), remaining)
+            # 扣掉收尾的 10 秒，連清單規定的間隔都放不下的，送出去也做不完。
+            self.short = (remaining - 10 <= (len(requests) - 1) * MIN_GAP_S
+                          or self.operations + len(requests) > self.max_ops)
             if self.short:
                 raise ReplayError("source_budget_exhausted")
             self.batch += 1
