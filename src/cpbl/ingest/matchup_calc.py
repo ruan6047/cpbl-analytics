@@ -39,12 +39,12 @@ _COLUMN = {"pa": "plate_appearances", "ab": "at_bats", "h": "hits", "singles": "
            "tb": "total_bases", "sh": "sac_hit", "sf": "sac_fly", "bb": "bb", "ibb": "ibb",
            "hbp": "hbp", "so": "so", "go": "ground_out", "fo": "fly_out"}
 # 官方單場成績也有的欄位，逐場核對用
-BATTING_BOX_FIELDS = ("plate_appearances", "at_bats", "hits", "rbi", "singles", "doubles",
-                      "triples", "home_runs", "total_bases", "sac_hit", "sac_fly", "bb", "ibb",
-                      "hbp", "so")
-PITCHING_BOX_FIELDS = ("plate_appearances", "hits", "home_runs", "sac_hit", "sac_fly", "bb",
-                       "ibb", "hbp", "so")
-COUNT_FIELDS = (*BATTING_BOX_FIELDS, "ground_out", "fly_out")
+BATTING_BOX_FIELDS: tuple[str, ...] = ("plate_appearances", "at_bats", "hits", "rbi", "singles", "doubles",
+                                       "triples", "home_runs", "total_bases", "sac_hit", "sac_fly",
+                                       "bb", "ibb", "hbp", "so")
+PITCHING_BOX_FIELDS: tuple[str, ...] = ("plate_appearances", "hits", "home_runs", "sac_hit",
+                                        "sac_fly", "bb", "ibb", "hbp", "so")
+COUNT_FIELDS: tuple[str, ...] = (*BATTING_BOX_FIELDS, "ground_out", "fly_out")
 
 
 @dataclass(frozen=True)
@@ -77,6 +77,8 @@ def plate_appearances(rows: Iterable[Row]) -> tuple[list[PlateAppearance], Count
                     names[row[f"{side}_acnt"]] = row[f"{side}_name"]
         for island, note in _merged_islands(sno, game_rows, notes):
             why, outcome = _disposition(island, PA_OUTCOME)
+            if outcome is None:
+                continue
             if why == "unknown_action":
                 unknown[outcome] += 1
             if why == "counted":
@@ -85,7 +87,7 @@ def plate_appearances(rows: Iterable[Row]) -> tuple[list[PlateAppearance], Count
                 pitcher = called["pitcher_acnt"]
             else:
                 continue
-            hitter = (note and note["charged_hitter"]) or island[0]["hitter_acnt"]
+            hitter: str = (note["charged_hitter"] if note else None) or island[0]["hitter_acnt"]
             out.append(PlateAppearance(
                 sno, str(island[0]["visiting_home_type"]), hitter, pitcher,
                 names.get(hitter), names.get(pitcher), outcome, _counts(island, outcome)))
@@ -147,7 +149,7 @@ def pair_rows(
         pa = latest[pair][1]
         away, home = games[pa.game_sno]["away_team_code"], games[pa.game_sno]["home_team_code"]
         batting, pitching = (away, home) if pa.half == "1" else (home, away)
-        rates = _bat_rates(Counter(total, ground_outs=total["ground_out"], fly_outs=total["fly_out"]))
+        rates = _bat_rates(total + Counter({"ground_outs": total["ground_out"], "fly_outs": total["fly_out"]}))
         out.append({
             "hitter_acnt": pair[0], "pitcher_acnt": pair[1],
             "hitter_name": pa.hitter_name, "pitcher_name": pa.pitcher_name,
