@@ -129,14 +129,15 @@ export function pregameServingNotice(axis: PregameServingMeta): string | null {
  *  `saved`＝賽前看點保存的當時輸出：那是發布當下的模型，不說「目前用的」（#498 裁定 2026-12-23）。 */
 export function pregameServingLimit(axis: PregameServingMeta, saved = false): string | null {
   if (axis.degradation == null && axis.status !== "serving_previous") return null;
+  const when = saved ? "當時" : "目前";
   switch (axis.degradation) {
     case "serving_gate_failed":
       return "這個模型沒有通過上線檢查，機率可能不準。";
     case "gate_failed":
     case "version_mismatch":
-      return `${saved ? "當時" : "目前"}用的模型不是最新回測的那一版。`;
+      return `${when}用的模型不是最新回測的那一版。`;
     default:
-      return "無法確認目前的模型是不是最新一版。";
+      return `無法確認${when}的模型是不是最新一版。`;
   }
 }
 

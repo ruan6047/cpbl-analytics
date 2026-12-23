@@ -48,10 +48,15 @@ test("同一版號在開打前後顯示同一個勝率，都是這一版存下�
 
 test("#498 保存版勝率卡（含先前版本）的提示說當時用的模型，不說目前", () => {
   assert.ok(real.earlier.length > 0);
-  for (const started of [false, true]) {
-    const tips = dots(render(real, started)).filter((d) => d.label.startsWith("賽前勝率說明"));
-    assert.deepEqual(tips.map((d) => d.text),
-      Array(1 + real.earlier.length).fill("當時用的模型不是最新回測的那一版。 由模型估算，模型資料到 2025 季。"));
+  type Saved = NonNullable<NotesVersion["payload"]["win_probability"]>;
+  const as = (v: NotesVersion, degradation: Saved["degradation"]): NotesVersion =>
+    ({ ...v, payload: { ...v.payload, win_probability: { ...v.payload.win_probability!, degradation } } });
+  for (const [degradation, reason] of [
+    ["version_mismatch", "當時用的模型不是最新回測的那一版。"], ["version_unknown", "無法確認當時的模型是不是最新一版。"],
+  ] as const) for (const started of [false, true]) {
+    const data = { ...real, current: as(current, degradation), earlier: real.earlier.map((v) => as(v, degradation)) };
+    const tips = dots(render(data, started)).filter((d) => d.label.startsWith("賽前勝率說明"));
+    assert.deepEqual(tips.map((d) => d.text), Array(1 + real.earlier.length).fill(`${reason} 由模型估算，模型資料到 2025 季。`));
   }
 });
 
