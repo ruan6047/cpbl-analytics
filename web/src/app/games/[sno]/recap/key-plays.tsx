@@ -46,7 +46,8 @@ export function KeyPlays({ plays, selection, homeName, awayName, homeCode, awayC
 }) {
   const homeColor = teamColor(String(homeCode ?? ""));
   const awayColor = teamColor(String(awayCode ?? ""));
-  // 降級＝後端拿不到 WP 模型時退回 |ΔRE24| 選取（signal 由後端揭露，前端不自行推斷）。
+  // 降級＝後端無法依 |ΔWP| 挑選時退回 |ΔRE24|（signal 由後端揭露，前端不自行推斷）。
+  // 勝率曲線另外取數、可能仍有資料，提示只說這一區的挑選，不得說整場沒有勝率（#498）。
   const degraded = selection?.signal === "delta_re24";
   // 兩種準則都按變化的絕對值排，過門檻才列（`pa_facts.key_plays`）。
   const how = `最大的打席，增減都算，${plays.length ? "照時間排" : "變化太小的不列"}。`;
@@ -58,7 +59,7 @@ export function KeyPlays({ plays, selection, homeName, awayName, homeCode, awayC
           {degraded && <span className="text-xs font-normal text-muted">依得分期望</span>}
           <InfoDot label="關鍵打席說明" {...dotNotes(
             degraded ? [] : [`挑勝率變化${how}`, WP_SWING_NOTE],
-            [degraded && `這場沒有勝率資料，改挑得分期望變化${how}`])} />
+            [degraded && `無法依勝率挑選，改挑得分期望變化${how}`])} />
         </span>
         <Link href={methodologyHref("key-plays")}
           className="text-[10px] text-muted underline-offset-2 hover:underline">

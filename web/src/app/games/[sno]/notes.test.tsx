@@ -28,14 +28,14 @@ const keyPlays = (signal: "delta_wp" | "delta_re24", plays = [PLAY]) => renderTo
   <KeyPlays plays={plays} selection={{ signal, min_abs: 0.03, degraded: signal === "delta_re24", reason: null }}
     homeName="中信兄弟" awayName="味全龍" homeCode="ACN011" awayCode="AAA011" />);
 
-test("關鍵打席：怎麼挑收在圖標；沒有勝率時標題留「依得分期望」並換驚嘆號", () => {
+test("關鍵打席：怎麼挑收在圖標；無法依勝率挑選時標題留「依得分期望」並換驚嘆號", () => {
   const normal = keyPlays("delta_wp");
   assert.deepEqual(dots(normal), [{ kind: "info", label: "關鍵打席說明", text: `挑勝率變化最大的打席，增減都算，照時間排。 ${WP}` }]);
   assert.match(seen(normal), /選取方法/);
   assert.doesNotMatch(seen(normal), /依得分期望|挑勝率變化|百分點|選出/);
 
   const degraded = keyPlays("delta_re24", [{ ...PLAY, delta_wp: null } as PaFact]);
-  assert.deepEqual(dots(degraded), [{ kind: "limited", label: "關鍵打席說明，數據有限", text: "這場沒有勝率資料，改挑得分期望變化最大的打席，增減都算，照時間排。" }]);
+  assert.deepEqual(dots(degraded), [{ kind: "limited", label: "關鍵打席說明，數據有限", text: "無法依勝率挑選，改挑得分期望變化最大的打席，增減都算，照時間排。" }]);
   assert.match(seen(degraded), /關鍵打席 依得分期望 選取方法/);
 });
 
@@ -46,7 +46,21 @@ test("關鍵打席沒有入選：依哪個準則、降級短標與方法入口�
   const degraded = keyPlays("delta_re24", []);
   assert.equal(seen(degraded), "關鍵打席 依得分期望 選取方法 本場沒有明顯的關鍵打席。");
   assert.deepEqual(dots(degraded), [{ kind: "limited", label: "關鍵打席說明，數據有限",
-    text: "這場沒有勝率資料，改挑得分期望變化最大的打席，增減都算，變化太小的不列。" }]);
+    text: "無法依勝率挑選，改挑得分期望變化最大的打席，增減都算，變化太小的不列。" }]);
+});
+
+test("關鍵打席降級、同一場曲線仍有勝率：提示只說挑選方式，不說整場沒有勝率", () => {
+  // 兩區各自取數：關鍵打席可能因二軍分布未建置、沒有可評分的打席等原因降級，曲線照樣畫得出來。
+  const items = Array.from({ length: 5 }, (_, i): WpPoint => ({ evt: String(i), inning: i + 1, half: "1", hitter: "甲", away: 0, home: i, wp: 0.5 + i / 10 }));
+  const curve = renderToStaticMarkup(<WinProbChart items={items} homeName="中信兄弟" awayName="味全龍" homeColor="#000" onSelect={() => {}} />);
+  for (const [plays, tail] of [[[{ ...PLAY, delta_wp: null } as PaFact], "照時間排"], [[], "變化太小的不列"]] as const) {
+    const page = keyPlays("delta_re24", [...plays]) + curve;
+    assert.match(seen(page), /關鍵打席 依得分期望 選取方法 .*勝率變化 中信兄弟 視角/);
+    const [key, wp] = dots(page);
+    assert.deepEqual([key.label, wp.label], ["關鍵打席說明，數據有限", "勝率變化說明"]);
+    assert.doesNotMatch(key.text, /這場|整場|本場|沒有勝率|勝率資料/);
+    assert.equal(key.text, `無法依勝率挑選，改挑得分期望變化最大的打席，增減都算，${tail}。`);
+  }
 });
 
 test("勝率變化：限制收在曲線標題旁；擺動數字不再帶原生 title", () => {
