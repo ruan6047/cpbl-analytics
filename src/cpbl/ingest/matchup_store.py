@@ -16,13 +16,14 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from cpbl.completion import completed_games_sql_with_evidence
+from cpbl.completion import completed_games_sql_with_evidence, daily_chain_completed_games_sql
 from cpbl.ingest import matchup_calc as calc
 from cpbl.ingest.vps_derived import _digest, _need
 
 TABLE = "cpbl.batter_pitcher_matchups"
 BASE = "cpbl.batter_pitcher_matchup_career_base"
 HIDDEN = "cpbl.batter_pitcher_matchup_career_hidden"
+SEASON_GAMES = "cpbl.batter_pitcher_matchup_season_games"
 KINDS = ("A", "C", "E")
 CAREER = 9999
 FIRST_SEASON = 2027  # 這一季起由年度列累加；之前的都在基底裡
@@ -38,6 +39,7 @@ Row = Mapping[str, Any]
 class Season:
     """一季一個賽別的計算結果。``problems`` 不是空的就不能寫。"""
     games: dict[int, dict[str, Any]]
+    not_final: list[int] = field(default_factory=list)                # 日期已到、有比分，官方還沒宣告完賽（保留賽或狀態未更新）
     appearances: list[calc.PlateAppearance] = field(default_factory=list)
     problems: dict[str, list[int]] = field(default_factory=dict)      # 原因 → 場次
     mismatches: list[tuple] = field(default_factory=list)             # box_mismatches 的輸出，含清單內的場次
@@ -61,12 +63,19 @@ def exceptions() -> frozenset[tuple[int, str, int]]:
 
 
 def read_season(c, year: int, kind: str) -> Season:
-    """逐場讀取，不一次載入整季的逐打席原文。未完賽的場次不讀。"""
+    """逐場讀取，不一次載入整季的逐打席原文。未完賽的場次不讀。
+
+    2027 起三個賽別都只認官方完賽或完賽證據，比分不算數：保留賽停在中止比分時，三份來源可能剛好相符，要等續完才整場計入。
+    2026 以前沿用全站判準（一軍例行賽有比分就算），基底與 370 場核對都是用它算的。
+    """
     cur = c.cursor(row_factory=dict_row)
-    season = Season({g["game_sno"]: g for g in cur.execute(
-        f"""SELECT game_sno, game_date, home_team_code, away_team_code FROM cpbl.games g
-            WHERE year = %s AND kind_code = %s AND {completed_games_sql_with_evidence("g")}
-            ORDER BY game_sno""", (year, kind)).fetchall()})
+    listed = completed_games_sql_with_evidence("g")
+    final = daily_chain_completed_games_sql("g") if year >= FIRST_SEASON else "true"
+    found = cur.execute(
+        f"""SELECT game_sno, game_date, home_team_code, away_team_code, {final} AS final FROM cpbl.games g
+            WHERE year = %s AND kind_code = %s AND {listed} ORDER BY game_sno""", (year, kind)).fetchall()
+    season = Season({g["game_sno"]: g for g in found if g.pop("final")})
+    season.not_final = [g["game_sno"] for g in found if g["game_sno"] not in season.games]
     accepted = exceptions()
     for sno in season.games:
         key = (year, kind, sno)
@@ -160,33 +169,42 @@ def write_rows(c, year: int, kind: str, rows: Mapping[Pair, Row], pairs: Collect
                  for pair, row in sorted(rows.items()) if pairs is None or pair in pairs))
 
 
-def refresh_season(c, year: int, kind: str, *, games_before: int = 0) -> dict[str, Any]:
-    """重算一季一個賽別並寫入年度列與生涯列。來源不完整時丟 :class:`Held`，什麼都不寫。
+def refresh_season(c, year: int, kind: str) -> dict[str, Any]:
+    """重算一季一個賽別並寫入年度列、生涯列與場數。來源不完整時丟 :class:`Held`，什麼都不寫。
 
-    ``games_before``：上次成功時的已完賽場數。內容沒變時不寫，``changed`` 為 ``False``。
+    上次成功時的場數和資料在同一筆交易寫入，所以不管上次是誰寫的、寫完後有沒有中斷，比的都是表內現有資料的場數。
+    內容沒變時不寫，``changed`` 為 ``False``。
     """
-    _need(year >= FIRST_SEASON, "matchups_season_in_base")
-    season = read_season(c, year, kind)
-    if len(season.games) < games_before:
-        season.problems["matchups_completed_games_decreased"] = []
+    _need(FIRST_SEASON <= year < CAREER, "matchups_season_out_of_range")
+    season, before = read_season(c, year, kind), read_rows(c, year, kind)
+    games = len(season.games)
+    found = c.execute(f"SELECT games FROM {SEASON_GAMES} WHERE (year, kind_code) = (%s, %s)", (year, kind)).fetchone()
+    counted = found[0] if found else 0
+    if before and not found:
+        season.problems["matchups_games_baseline_absent"] = []
+    if games < counted:
+        season.problems["matchups_completed_games_decreased"] = [counted, games]
     if season.problems:
         raise Held(season.problems)
-    now, before = season.rows(), read_rows(c, year, kind)
+    now = season.rows()
     hidden = hidden_hitters(c)
     met = {pair for pair in now.keys() | before.keys() if pair[0] not in hidden}    # 含更正後不再有交手的
     career, existing = career_rows(c, kind, year, now, met), read_rows(c, CAREER, kind)
     touched = {pair for pair in met if career.get(pair) != existing.get(pair)}
-    result = {"games": len(season.games), "pairs": len(now), "changed": bool(now != before or touched),
-              "hidden_hitters": sorted({pair[0] for pair in now} & hidden.keys())}
+    result = {"games": games, "pairs": len(now), "changed": bool(now != before or touched or games != counted),
+              "hidden_hitters": sorted({pair[0] for pair in now} & hidden.keys()), "not_final": season.not_final}
     if now != before:
         write_rows(c, year, kind, now)
     if touched:
         write_rows(c, CAREER, kind, career, touched)
+    if games != counted:
+        c.execute(f"""INSERT INTO {SEASON_GAMES} (year, kind_code, games) VALUES (%s, %s, %s)
+                      ON CONFLICT (year, kind_code) DO UPDATE SET games = EXCLUDED.games, updated_at = now()""", (year, kind, games))
     return result
 
 
 class Held(ValueError):
-    """來源不完整或對不上：這個賽別不寫，保留舊值。``problems`` 是原因 → 場次。"""
+    """來源不完整或對不上：這個賽別不寫，保留舊值。``problems`` 是原因 → 場次；場數變少時是 [上次, 這次]。"""
 
     def __init__(self, problems: Mapping[str, list[int]]):
         super().__init__(",".join(sorted(problems)))

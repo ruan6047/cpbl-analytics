@@ -52,6 +52,14 @@ test("比例欄有值：照常顯示，個別空格用破折號；真的 0 不�
   assert.match(card, /進階（計數與比例）/);
 });
 
+test("比例欄只有平飛、飛球有值：整塊照常顯示，有值的不變成破折號", () => {
+  const card = render({ ld_pct: 20, fb_pct: 40 });
+  assert.match(card, /滾地／平飛／飛球比例<\/span><span[^>]*>—／20\.0%／40\.0%/);
+  assert.match(card, /好球率<\/span><span[^>]*>—/);
+  assert.match(render({ ld_pct: 20 }), /—／20\.0%／—/);
+  assert.match(render({ fb_pct: 40 }), /—／—／40\.0%/);
+});
+
 test("來源說明在圖標裡，跟著查詢範圍換；畫面上沒有長句", () => {
   const career = render({}, "career");
   assert.equal(dots(career).length, 1);

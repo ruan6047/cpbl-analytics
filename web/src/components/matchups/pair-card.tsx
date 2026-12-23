@@ -28,6 +28,8 @@ function KindSection({ row, role }: { row: PairRow; role: Role }) {
     row.whiff_pct,
     row.first_pitch_swing_pct,
     row.gb_pct,
+    row.ld_pct,
+    row.fb_pct,
   ].every((value) => value == null)
     ? []
     : [
@@ -35,7 +37,7 @@ function KindSection({ row, role }: { row: PairRow; role: Role }) {
         ["揮棒率", fmtPct(row.swing_pct)],
         ["揮空率", fmtPct(row.whiff_pct)],
         ["首球揮棒率", fmtPct(row.first_pitch_swing_pct)],
-        ["滾地／平飛／飛球比例", row.gb_pct == null ? "—" : `${fmtPct(row.gb_pct)}／${fmtPct(row.ld_pct)}／${fmtPct(row.fb_pct)}`],
+        ["滾地／平飛／飛球比例", [row.gb_pct, row.ld_pct, row.fb_pct].every((value) => value == null) ? "—" : `${fmtPct(row.gb_pct)}／${fmtPct(row.ld_pct)}／${fmtPct(row.fb_pct)}`],
       ];
   return (
     <section aria-label={KIND_LABEL[row.kind_code]} className="border-t border-line pt-3 first:border-t-0 first:pt-0">

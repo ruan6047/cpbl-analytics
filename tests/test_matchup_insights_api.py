@@ -150,6 +150,8 @@ def test_batter_insights_use_official_baseline_and_pass_coverage(client):
     assert body["league"]["source"] == "official_season_aggregates"
     assert body["method"]["baseline_source"].startswith("official")
     assert "官方完整季彙總" in body["disclaimer"]
+    # 年度範圍的對戰觀察值全部由逐打席計算，說明不得講成官方紀錄（#478）。
+    assert body["method"]["observed_source"] == "逐打席計算" and "官方對戰紀錄" not in body["disclaimer"]
 
 
 def test_pitcher_insights_fail_closed_on_low_coverage(client):

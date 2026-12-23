@@ -1,7 +1,7 @@
--- #478：投打對戰自算用的三張表（只新增、冪等；正式站只單獨執行本檔）。
+-- #478：投打對戰自算用的五張表（只新增、冪等；正式站只單獨執行本檔）。
 --
 -- 生涯列（batter_pitcher_matchups.year=9999）＝基底（到 2026 季末）＋2027 起各年年度列合計，讀取端不變。
--- 三張表都只由 python -m cpbl.ingest.matchup_correction 寫入，每日更新只讀前兩張。
+-- 基底、不顯示名單、快照與收據只由 python -m cpbl.ingest.matchup_correction 寫入；場數由每日更新與手動重算寫入。
 
 -- 到 2026 季末的生涯基底，只含一軍例行賽 A、台灣大賽 C、季後挑戰賽 E。沒有打席的配對不成列。
 CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchup_career_base (
@@ -49,4 +49,22 @@ CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchup_career_hidden (
 CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchups_official_snapshot (
     LIKE cpbl.batter_pitcher_matchups INCLUDING DEFAULTS,
     PRIMARY KEY (year, kind_code, hitter_acnt, pitcher_acnt)
+);
+
+-- 補正的收據，只有一列：補正當下快照與基底的指紋。還原、重設、手動重算前先比對，來源缺了或被改過就不做。
+CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchup_correction (
+    only_one        boolean PRIMARY KEY DEFAULT true CHECK (only_one),
+    snapshot_rows   int  NOT NULL CHECK (snapshot_rows > 0),
+    snapshot_sha256 text NOT NULL,
+    base_sha256     text NOT NULL,
+    applied_at      timestamptz NOT NULL DEFAULT now()
+);
+
+-- 2027 起每季每個賽別上次成功寫入時算進去的完賽場數，和年度列、生涯列在同一筆交易寫入。之後讀到的場數比這裡少就不寫。
+CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchup_season_games (
+    year       int  NOT NULL CHECK (year BETWEEN 2027 AND 9998),
+    kind_code  text NOT NULL CHECK (kind_code IN ('A', 'C', 'E')),
+    games      int  NOT NULL CHECK (games >= 0),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (year, kind_code)
 );

@@ -19,7 +19,8 @@
 沒有打席的配對不成列。打者沒有官方生涯列、而且例行賽合計與季表生涯打席不同時，不顯示他的生涯對戰
 （``batter_pitcher_matchup_career_hidden``），基底照留。
 
-``apply`` 在一筆交易內重算、核對、寫入，任何一步失敗就整筆回滾；只能做一次（快照表已有資料就拒絕）。
+``apply`` 在一筆交易內重算、核對、寫入，任何一步失敗就整筆回滾；只能做一次（補正用的表已有資料就拒絕）。
+``restore``、``reset-daily``、``season`` 先核對快照或基底和補正當下的指紋相同，不同就拒絕。
 輸出預設只有數字；``--names`` 會列出球員代號，只留在執行的機器上，不貼到公開的地方。
 
 結束碼：0＝可套用／已完成；1＝被擋下（原因在 ``reasons``），資料庫未變更。
@@ -36,6 +37,7 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
+from cpbl.completion import TAIPEI_TODAY_SQL
 from cpbl.db import conn
 from cpbl.ingest import matchup_calc as calc
 from cpbl.ingest import matchup_store as store
@@ -44,6 +46,8 @@ from cpbl.ingest.vps_derived import _digest, _transaction
 SEASONS = range(2018, store.FIRST_SEASON)
 LAST = store.FIRST_SEASON - 1
 SNAPSHOT = "cpbl.batter_pitcher_matchups_official_snapshot"
+RECEIPT = "cpbl.batter_pitcher_matchup_correction"
+WRITTEN = (SNAPSHOT, store.BASE, store.HIDDEN, RECEIPT, store.SEASON_GAMES)   # 補正前必須全空
 MAX_DIFFERENCE = 10      # 2026 出賽打者與季表的差額上限（打席）
 MAX_INCOMPLETE = 0.05    # 同上，不完整人數的上限（占比）
 _RATIOS = ("strike_pct", "ball_pct", "swing_pct", "first_pitch_swing_pct", "whiff_pct", "gb_pct", "ld_pct", "fb_pct")
@@ -55,9 +59,14 @@ Pair = store.Pair
 
 @dataclass(frozen=True)
 class Origin:
-    """補正只能套在這一份資料上：2026-12-21 正式站整庫備份的對戰表。"""
+    """補正只能套在這一份資料上：2026-12-21 正式站整庫備份。
+
+    場數與配對數是該有的總數，不能從讀到的資料推：少一場的時候，只核對讀到的場次看不出來。
+    """
     rows: int = 62353
     latest_update: str = "2026-10-07 04:19:51.938239+00:00"
+    games: tuple[int, ...] = (360, 6, 4)             # 2026 完賽場數，依 store.KINDS 的順序
+    official_pairs: tuple[int, ...] = (5901, 0, 0)   # 官方 2026 年度列有打席的配對數，同上
 
 
 @dataclass
@@ -99,7 +108,10 @@ def _build(c, kind: str, first_year: Mapping[str, int], accepted) -> Kind:
         for pair, row in season.rows().items():
             own[pair] = calc.combine([own[pair], row]) if pair in own else row
         out.box.update(season.box_appearances)
-        listed = {sno for sno in season.games if (year, kind, sno) in accepted}
+        named = {sno for y, k, sno in accepted if (y, k) == (year, kind)}
+        listed = named & season.games.keys()
+        if gone := named - listed:
+            out.problems.setdefault("listed_game_missing", []).extend(f"{year}/{kind}/{sno}" for sno in sorted(gone))
         wrong = {(sno, side, player) for sno, side, player, *_ in season.mismatches}
         if gone := listed - {sno for sno, *_ in wrong}:
             out.problems.setdefault("listed_game_now_matches", []).extend(f"{year}/{kind}/{sno}" for sno in sorted(gone))
@@ -213,7 +225,9 @@ def compute(c, origin: Origin) -> Correction:
     playing = {hitter for hitter, count in regular.box_last.items() if count}
     gaps = {hitter: difference.get(hitter, 0) for hitter in playing if difference.get(hitter)}
 
-    if any(k.annual["different"] for k in kinds.values()):
+    if tuple(k.games_last for k in kinds.values()) != origin.games:
+        reasons.append("season_2026_games_incomplete")
+    if any(k.annual["different"] for k in kinds.values()) or tuple(k.annual["pairs"] for k in kinds.values()) != origin.official_pairs:
         reasons.append("official_2026_rows_do_not_match")
     if any(k.problems for k in kinds.values()):
         reasons.append("game_checks_changed")
@@ -264,15 +278,37 @@ def _filled(c, table: str) -> bool:
     return c.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0]
 
 
+def _snapshot_fingerprint(c) -> tuple[int, str]:
+    """快照的列數與指紋，在資料庫裡算，不把整張表讀進來。更新時間換成秒數，不受連線時區影響。"""
+    return c.execute(f"""SELECT count(*), encode(sha256(convert_to(coalesce(string_agg(
+                             (to_jsonb(s) || jsonb_build_object('updated_at', extract(epoch FROM updated_at)))::text, E'\\n'
+                           ORDER BY year, kind_code, hitter_acnt, pitcher_acnt), ''), 'UTF8')), 'hex') FROM {SNAPSHOT} s""").fetchone()
+
+
+def _receipt(c) -> tuple[int, str, str]:
+    found = c.execute(f"SELECT snapshot_rows, snapshot_sha256, base_sha256 FROM {RECEIPT}").fetchone()
+    if found is None:
+        raise Refused("no_correction_receipt")
+    return found
+
+
+def _need_intact_base(c) -> None:
+    """重設與手動重算都從基底長出生涯列；基底和補正當下不同就不做，否則會把缺損帶進主表。"""
+    if not _filled(c, store.BASE):
+        raise Refused("no_career_base")
+    if store.base_fingerprint(c) != _receipt(c)[2]:
+        raise Refused("career_base_changed")
+
+
 def plan(c, origin: Origin, *, names: bool = False) -> dict[str, Any]:
-    if any(_filled(c, table) for table in (SNAPSHOT, store.BASE, store.HIDDEN)):
+    if any(_filled(c, table) for table in WRITTEN):
         raise Refused("already_applied")
     result = compute(c, origin)
     return result.report("blocked" if result.reasons else "ready", names=names)
 
 
 def apply(c, origin: Origin, expect: str, *, names: bool = False) -> dict[str, Any]:
-    if any(_filled(c, table) for table in (SNAPSHOT, store.BASE, store.HIDDEN)):
+    if any(_filled(c, table) for table in WRITTEN):
         raise Refused("already_applied")
     result = compute(c, origin)
     if result.reasons:
@@ -287,7 +323,10 @@ def apply(c, origin: Origin, expect: str, *, names: bool = False) -> dict[str, A
         store.write_rows(c, LAST, kind, k.season)
     store.insert_rows(c, store.HIDDEN, ("hitter_acnt", "pa_difference"), sorted(result.hidden.items()))
     _career_from_base(c)
-    return {**result.report("applied", names=names), "matchup_base_sha256": store.base_fingerprint(c)}
+    anchor = store.base_fingerprint(c)
+    c.execute(f"INSERT INTO {RECEIPT} (snapshot_rows, snapshot_sha256, base_sha256) VALUES (%s, %s, %s)",
+              (*_snapshot_fingerprint(c), anchor))
+    return {**result.report("applied", names=names), "matchup_base_sha256": anchor}
 
 
 def _career_from_base(c) -> None:
@@ -300,13 +339,16 @@ def _career_from_base(c) -> None:
 
 
 def restore(c) -> dict[str, Any]:
-    """撤回補正：整張表換回快照，清掉基底與名單。快照留著。"""
+    """撤回補正：整張表（含二軍與各年度）換回快照，清掉基底、名單與場數。快照與收據留著。"""
     if not _filled(c, SNAPSHOT):
         raise Refused("no_snapshot")
+    if _snapshot_fingerprint(c) != _receipt(c)[:2]:
+        raise Refused("snapshot_changed")
     c.execute(f"DELETE FROM {store.TABLE}")
     c.execute(f"INSERT INTO {store.TABLE} ({_COLUMNS}) SELECT {_COLUMNS} FROM {SNAPSHOT}")
     c.execute(f"DELETE FROM {store.BASE}")
     c.execute(f"DELETE FROM {store.HIDDEN}")
+    c.execute(f"DELETE FROM {store.SEASON_GAMES}")
     (different,) = c.execute(
         f"""SELECT count(*) FROM (SELECT {_COLUMNS} FROM {store.TABLE} EXCEPT SELECT {_COLUMNS} FROM {SNAPSHOT}) a""").fetchone()
     (rows, saved) = c.execute(f"SELECT (SELECT count(*) FROM {store.TABLE}), (SELECT count(*) FROM {SNAPSHOT})").fetchone()
@@ -316,9 +358,8 @@ def restore(c) -> dict[str, Any]:
 
 
 def reset_daily(c) -> dict[str, Any]:
-    """撤回每日更新：刪掉 2027 起的年度列，生涯列回到基底。"""
-    if not _filled(c, store.BASE):
-        raise Refused("no_career_base")
+    """撤回每日更新：刪掉 2027 起的年度列，生涯列回到基底。場數留著，之後重算時少了場次一樣會被擋下。"""
+    _need_intact_base(c)
     removed = c.execute(f"DELETE FROM {store.TABLE} WHERE year BETWEEN %s AND %s AND kind_code = ANY(%s)",
                         (store.FIRST_SEASON, store.CAREER - 1, list(store.KINDS))).rowcount
     _career_from_base(c)
@@ -327,15 +368,16 @@ def reset_daily(c) -> dict[str, Any]:
 
 def rebuild_season(c, year: int) -> dict[str, Any]:
     """手動重算一季：和每日更新同一個計算、同樣的不寫條件，三個賽別一起成功或一起不寫。"""
-    if not _filled(c, store.BASE):
-        raise Refused("no_career_base")
     if year < store.FIRST_SEASON:
         raise Refused("season_is_in_the_career_base")
+    if year > c.execute(f"SELECT extract(year FROM {TAIPEI_TODAY_SQL})::int").fetchone()[0]:
+        raise Refused("season_has_not_started")
+    _need_intact_base(c)
     try:
         kinds = {kind: store.refresh_season(c, year, kind) for kind in store.KINDS}
     except store.Held as held:
         raise Refused(*(f"{reason}: {games}" for reason, games in held.problems.items())) from held
-    if not kinds["A"]["games"]:      # 沒有上次的場數可比；一場都沒有時不把整季清空
+    if not kinds["A"]["games"]:
         raise Refused("no_completed_games")
     return {"state": "rebuilt", "kinds": kinds}
 
@@ -371,7 +413,7 @@ def _open(c, *, write: bool) -> None:
     _transaction(c)
     if write:
         # 取得快照之前先擋住其他寫入者（讀取不受影響）；等不到鎖就在 lock_timeout 後失敗。
-        c.execute(f"LOCK TABLE {store.TABLE}, {store.BASE}, {store.HIDDEN}, {SNAPSHOT} IN SHARE ROW EXCLUSIVE MODE")
+        c.execute(f"LOCK TABLE {', '.join((store.TABLE, *WRITTEN))} IN SHARE ROW EXCLUSIVE MODE")
     else:
         c.execute("SET TRANSACTION READ ONLY")
 

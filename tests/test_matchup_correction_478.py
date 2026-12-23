@@ -61,7 +61,7 @@ def origin(isolated_db, monkeypatch):  # noqa: F811
         for pitcher, year in ((11, 2016), (12, 2016)):
             _insert(c, "pitching_seasons", player_id=player(pitcher), year=year, team_id="VVV011")
         count, latest = c.execute(f"SELECT count(*), max(updated_at) FROM {store.TABLE}").fetchone()
-    return correction.Origin(count, latest.isoformat())
+    return correction.Origin(count, latest.isoformat(), games=(2, 1, 0), official_pairs=(1, 0, 0))
 
 
 def _plan(origin, **options):
@@ -132,6 +132,36 @@ def test_apply_runs_once_and_restore_returns_every_row(origin):
     assert dump() == before and dump(store.BASE) == dump(store.HIDDEN) == [] and dump(correction.SNAPSHOT) == before
 
 
+@pytest.mark.parametrize("change", [f"DELETE FROM {correction.SNAPSHOT} WHERE kind_code = 'D'",
+                                    f"UPDATE {correction.SNAPSHOT} SET strike_pct = 1 WHERE year = {LAST}",
+                                    f"DELETE FROM {correction.RECEIPT}"], ids=("少一列", "值被改過", "沒有收據"))
+def test_restore_from_a_damaged_snapshot_is_refused(origin, change):
+    """X-F5：快照和補正當下不同就不還原，主表、基底、名單都不動。"""
+    _apply(origin)
+    _do(change)
+    before = [dump(table) for table in (store.TABLE, store.BASE, store.HIDDEN)]
+    with db.conn() as c, pytest.raises(correction.Refused, match="snapshot_changed|no_correction_receipt"):
+        correction.restore(c)
+    assert [dump(table) for table in (store.TABLE, store.BASE, store.HIDDEN)] == before
+
+
+def test_restore_works_from_a_connection_in_another_time_zone(origin):
+    before = dump()
+    _apply(origin)
+    with db.conn() as c:
+        c.execute("SET LOCAL TimeZone = 'America/New_York'")
+        assert correction.restore(c)["state"] == "restored"
+    assert dump() == before
+
+
+def test_restore_clears_the_recorded_game_counts(origin):
+    _apply(origin)
+    _do(f"INSERT INTO {store.SEASON_GAMES} (year, kind_code, games) VALUES (2027, 'A', 5)")
+    with db.conn() as c:
+        correction.restore(c)
+    assert dump(store.SEASON_GAMES) == []
+
+
 def test_restore_without_a_snapshot_is_refused(origin):
     before = dump()
     with db.conn() as c, pytest.raises(correction.Refused, match="no_snapshot"):
@@ -147,6 +177,8 @@ def test_restore_without_a_snapshot_is_refused(origin):
     pytest.param("DO $$ BEGIN UPDATE cpbl.batting_gamelog SET plate_appearances = 2, bb = 0 WHERE year = 2020 AND "
                  "hitter_acnt = '0000000006'; UPDATE cpbl.pitching_gamelog SET plate_appearances = 3, bb = 0 WHERE year = 2020; END $$",
                  "game_checks_changed", id="清單上的場次變成相符"),
+    pytest.param("DELETE FROM cpbl.games WHERE year = 2026 AND kind_code = 'C'", "season_2026_games_incomplete", id="季後賽少一場"),
+    pytest.param("UPDATE cpbl.games SET game_date = '2030-01-01' WHERE year = 2020", "game_checks_changed", id="清單上的場次消失"),
     pytest.param("UPDATE cpbl.batting_seasons SET pa = 14 WHERE year = 2026", "active_hitters_incomplete", id="出賽打者少太多"),
     pytest.param("UPDATE cpbl.games SET game_date = '2026-07-14' WHERE year = 2026 AND game_sno = 2", "played_on_fetch_day", id="抓取當天有交手"),
 ])
@@ -158,6 +190,22 @@ def test_each_stop_condition_blocks_the_plan_and_the_write(origin, change, reaso
     with pytest.raises(correction.Refused, match=reason):
         _apply(origin, digest)
     assert dump() == before and dump(store.BASE) == dump(correction.SNAPSHOT) == []
+
+
+@pytest.mark.parametrize("change", ["plate_appearances = 0", "year = 2025"], ids=("沒有打席", "整列不見"))
+def test_a_smaller_official_population_is_not_a_match(origin, change):
+    """X-F2：官方 2026 年度列與場次一起變少時兩邊仍然相符，要靠該有的組數才看得出來。"""
+    _do(f"UPDATE {store.TABLE} SET {change} WHERE year = 2026 AND plate_appearances > 0")
+    _do("DELETE FROM cpbl.games WHERE year = 2026 AND kind_code = 'A' AND game_sno = 1")
+    result = _plan(origin)
+    assert result["checks"]["official_2026"]["A"]["different"] == 0
+    assert {"season_2026_games_incomplete", "official_2026_rows_do_not_match"} <= set(result["reasons"])
+
+
+def test_the_expected_totals_are_the_ones_the_plan_approved():
+    approved = correction.Origin()
+    assert (approved.games, sum(approved.games), approved.official_pairs) == ((360, 6, 4), 370, (5901, 0, 0))
+    assert len(store.exceptions()) == 10
 
 
 def test_apply_needs_the_digest_of_the_current_plan(origin):

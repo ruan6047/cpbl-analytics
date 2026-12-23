@@ -1103,12 +1103,16 @@ def player_matchups(
     }
 
 
-_INSIGHT_DISCLAIMER = (
-    "描述性統計（經驗貝氏收縮後的 wOBA 差），不代表因果或未來預測；"
-    "baseline／聯盟均值取自官方完整季彙總，"
-    "對戰觀察值以官方對戰紀錄為主，官方未列出的配對與 2027 年起的比賽由逐打席計算，可能不含 2018 年前的交手；"
-    "小樣本已回縮並以可信度與覆蓋率閘門過濾。"
-)
+def _insight_disclaimer(selected: MatchupScope) -> str:
+    """對戰觀察值的來源依查詢範圍不同：只有生涯含官方對戰紀錄，單季與年度範圍全部由逐打席計算（#478）。"""
+    observed = (
+        "對戰觀察值以官方對戰紀錄為主，官方未列出的配對與 2027 年起的比賽由逐打席計算，可能不含 2018 年前的交手；"
+        if selected.name == "career" else "對戰觀察值由逐打席計算；"
+    )
+    return ("描述性統計（經驗貝氏收縮後的 wOBA 差），不代表因果或未來預測；"
+            f"baseline／聯盟均值取自官方完整季彙總，{observed}"
+            "小樣本已回縮並以可信度與覆蓋率閘門過濾。")
+
 
 # 主角覆蓋率閘門：對戰樣本觀察機會數 / 官方生涯機會數。部分打者沒有
 # 生涯對戰資料，2018 年前的交手也可能缺漏，覆蓋不足時 fail-closed。
@@ -1319,7 +1323,8 @@ def player_matchup_insights(
         "method": {
             "metric": WOBA_VERSION,
             "baseline_source": "official_season_aggregates（全史，可驗證）",
-            "observed_source": "官方生涯對戰紀錄＋逐打席計算（官方未列出的配對、2027 年起）",
+            "observed_source": ("官方生涯對戰紀錄＋逐打席計算（官方未列出的配對、2027 年起）"
+                                if selected.name == "career" else "逐打席計算"),
             "expected": (
                 "league + batter_dev + pitcher_dev"
                 "（leave-pair-out：兩側 baseline 先扣除被評配對；"
@@ -1334,7 +1339,7 @@ def player_matchup_insights(
             "prior_available": prior_available,
             "pairs_used": universe.hyper.pairs_used if prior_available else 0,
         },
-        "disclaimer": _INSIGHT_DISCLAIMER,
+        "disclaimer": _insight_disclaimer(selected),
     }
 
 
@@ -1392,7 +1397,7 @@ def _empty_insights(
         "sample_note": reason,
         "sensitivity": None,
         "method": {"metric": WOBA_VERSION, "credibility_gate": CREDIBILITY_GATE},
-        "disclaimer": _INSIGHT_DISCLAIMER,
+        "disclaimer": _insight_disclaimer(selected),
     }
 
 
