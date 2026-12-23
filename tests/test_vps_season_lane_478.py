@@ -23,6 +23,8 @@ import yaml
 LANE = Path(__file__).resolve().parents[1] / "ops" / "vps" / "season-lane"
 HOST_ROOT = "/var/lib/cpbl393-scoped-publish"
 FAKE_BASE = "ab" * 32  # 假值：生涯基底指紋
+FAKE_MATCHUPS = "ef" * 32  # 假值：投打對戰的生涯基底指紋
+WITH_MATCHUPS = ("--matchup-base-sha256", FAKE_MATCHUPS)
 FAKE_IMAGE = "sha256:" + "cd" * 32  # 假值：lane 專用映像
 
 
@@ -49,7 +51,7 @@ def _render(tmp_path, year, *extra):
 # ------------------------------------------------------------------ 授權檔與啟用檔產生器
 
 def test_render_policy_binds_every_file_to_the_requested_year(tmp_path):
-    result, dest = _render(tmp_path, 2027)
+    result, dest = _render(tmp_path, 2027, *WITH_MATCHUPS)
     assert result.returncode == 0, result.stderr
     weekly, daily = (json.loads((dest / name).read_bytes()) for name in ("approved.json", "daily-approved.json"))
     for policy in (weekly, daily):
@@ -57,6 +59,7 @@ def test_render_policy_binds_every_file_to_the_requested_year(tmp_path):
         assert policy["expires_at"] == "2027-12-31T23:59:59+08:00"
         assert policy["weekly"] == {"recent_days": 14, "max_games": 30}
     assert daily["career_base_sha256"] == FAKE_BASE and "career_base_sha256" not in weekly
+    assert daily["matchup_base_sha256"] == FAKE_MATCHUPS and "matchup_base_sha256" not in weekly
     digest = {name: hashlib.sha256((dest / name).read_bytes()).hexdigest()
               for name in ("approved.json", "daily-approved.json")}
     gates = {path.name: json.loads(path.read_bytes()) for path in dest.glob("*writer-go")}
@@ -79,15 +82,15 @@ def test_render_policy_requires_an_explicit_plausible_year(tmp_path):
     assert missing.returncode == 2 and "--year" in missing.stderr
 
 
-def test_rendered_daily_policy_is_accepted_by_the_container_side_reader(tmp_path, monkeypatch):
+def _accepted(path, monkeypatch, at=(2027, 3, 28, 11, 10), **changes):
+    """容器端讀這份授權檔；``changes`` 先改掉幾個欄位（``None``＝拿掉）。"""
     from zoneinfo import ZoneInfo
 
     from cpbl.ingest import vps_season_pipeline as pipeline
 
-    result, dest = _render(tmp_path, 2027)
-    assert result.returncode == 0, result.stderr
-    path = dest / "daily-approved.json"
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    path.chmod(0o600)
+    policy = {**json.loads(path.read_bytes()), **changes}
+    path.write_text(json.dumps({name: value for name, value in policy.items() if value is not None}))
     path.chmod(0o440)
     real = Path.lstat
 
@@ -98,24 +101,53 @@ def test_rendered_daily_policy_is_accepted_by_the_container_side_reader(tmp_path
         def __getattr__(self, name):
             return {"st_uid": 0, "st_gid": pipeline.os.getgid()}.get(name, getattr(self._info, name))
 
-    monkeypatch.setattr(Path, "lstat", lambda self: Root(real(self)) if self == path else real(self))
-    taipei = ZoneInfo("Asia/Taipei")
-    policy = pipeline.read_policy(path, digest, datetime(2027, 3, 28, 11, 10, tzinfo=taipei))
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "lstat", lambda self: Root(real(self)) if self == path else real(self))
+        return pipeline.read_policy(path, hashlib.sha256(path.read_bytes()).hexdigest(),
+                                    datetime(*at, tzinfo=ZoneInfo("Asia/Taipei")))
+
+
+def test_rendered_daily_policy_is_accepted_by_the_container_side_reader(tmp_path, monkeypatch):
+    from cpbl.ingest import vps_season_pipeline as pipeline
+
+    result, dest = _render(tmp_path, 2027, *WITH_MATCHUPS)
+    assert result.returncode == 0, result.stderr
+    path = dest / "daily-approved.json"
+    policy = _accepted(path, monkeypatch)
     assert policy["year"] == 2027
-    # 投打對戰不由這條 lane 更新（#478 另一個 PR 處理）：產生器不寫、容器端也不收
-    assert policy["daily"] == ["canonical", "pa", "labels", "advanced", "splits", "www", "sabr", "f_box"]
+    assert policy["daily"] == ["canonical", "pa", "labels", "advanced", "splits", "www", "sabr", "f_box", "matchups"]
     assert set(policy["daily"]) == pipeline.DAILY
-    for wrong in (datetime(2026, 12, 31, 11, 10, tzinfo=taipei), datetime(2028, 1, 1, 0, 0, tzinfo=taipei)):
+    for wrong in ((2026, 12, 31, 11, 10), (2028, 1, 1, 0, 0)):
         with pytest.raises(ValueError, match="season_pipeline_policy"):
-            pipeline.read_policy(path, digest, wrong)
+            _accepted(path, monkeypatch, wrong)
 
 
-def test_the_lane_has_no_writer_for_the_matchup_table():
+def test_matchups_are_approved_only_together_with_their_base(tmp_path, monkeypatch):
+    """補正還沒做，或要停掉這一組時，產生器不帶指紋，授權檔就沒有這一組；容器端兩者缺一都不收。"""
+    result, dest = _render(tmp_path, 2027)
+    assert result.returncode == 0, result.stderr
+    path = dest / "daily-approved.json"
+    without = _accepted(path, monkeypatch)
+    assert "matchups" not in without["daily"] and "matchup_base_sha256" not in without
+    for changes in ({"matchup_base_sha256": FAKE_MATCHUPS}, {"daily": [*without["daily"], "matchups"], "matchup_base_sha256": None},
+                    {"daily": [*without["daily"], "matchups"], "matchup_base_sha256": "短"}):
+        with pytest.raises(ValueError, match="season_pipeline_career_anchor_scope"):
+            _accepted(path, monkeypatch, **changes)
+    result, dest = _render(tmp_path, 2028, "--matchup-base-sha256", "短")
+    assert result.returncode == 2 and not dest.exists()
+
+
+def test_the_lane_reads_no_official_matchup_page_and_never_touches_pregame_snapshots():
     ingest = LANE.parents[2] / "src" / "cpbl" / "ingest"
-    sources = [*LANE.iterdir(), *ingest.glob("vps_*.py"), *ingest.glob("pi_www_*.py")]
+    sources = [path for path in (*LANE.iterdir(), *ingest.glob("vps_*.py"), *ingest.glob("pi_www_*.py"),
+                                 *ingest.glob("matchup_*.py")) if path.is_file()]
     assert len(sources) > 15
-    assert [path.name for path in sources if path.is_file() and
-            any(word in path.read_text() for word in ("batter_pitcher_matchups", "cpbl_fighting", "/team/fighting"))] == []
+
+    def mention(*words):
+        return {path.name for path in sources if any(word in path.read_text() for word in words)}
+
+    assert mention("cpbl_fighting", "/team/fighting", "pregame_snapshots") == set()
+    assert mention("batter_pitcher_matchups") == {"matchup_calc.py", "matchup_store.py", "matchup_correction.py"}
 
 
 # ------------------------------------------------------------------ 啟動器

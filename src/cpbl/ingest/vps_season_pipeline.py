@@ -20,7 +20,9 @@ from cpbl.ingest import vps_pitch_weekly, vps_season_daily
 from cpbl.ingest.live_game_worker import StatsLiveSource
 from cpbl.ingest.vps_derived import SHA, _finish, _need, _still_current, _transaction
 
-DAILY = {"canonical", "labels", "pa", "advanced", "www", "splits", "sabr", "f_box"}
+DAILY = {"canonical", "labels", "pa", "advanced", "www", "splits", "matchups", "sabr", "f_box"}
+# 群組 → 授權檔裡綁的生涯基底指紋；有這個群組才能有、也必須有。
+ANCHORS = {"splits": "career_base_sha256", "matchups": "matchup_base_sha256"}
 MODEL_FILES = {"mv2023.csv", "mv2024.csv", "mv2025.csv"}
 LEDGER_LIMIT = 2 * 1024 * 1024  # 季末兩軍合計估 1.4 MiB；其中分項的逐場記憶用隨機假資料量是 0.82 MiB（真的資料重複多、更小）
 
@@ -36,7 +38,7 @@ def read_policy(path: Path, expected_digest, now):
           "season_pipeline_policy_digest")
     policy = json.loads(raw)
     keys={"version","year","expires_at","allow_stats","daily","weekly","models"}
-    _need(type(policy) is dict and keys <= policy.keys() <= keys | {"allow_www","career_base_sha256"}
+    _need(type(policy) is dict and keys <= policy.keys() <= keys | {"allow_www",*ANCHORS.values()}
           and type(policy["version"]) is int and policy["version"] == 1
           and type(policy["year"]) is int and policy["year"] == now.year
           and type(policy["allow_stats"]) is bool and type(policy.get("allow_www",False)) is bool,
@@ -56,9 +58,10 @@ def read_policy(path: Path, expected_digest, now):
     _need(type(models) is dict and set(models) == (MODEL_FILES if "labels" in groups else set())  # pyright: ignore[reportOperatorIssue]
           and all(type(value) is str and SHA.fullmatch(value) for value in models.values()),
           "season_pipeline_model_scope")
-    anchor=policy.get("career_base_sha256")
-    _need((isinstance(anchor,str) and bool(SHA.fullmatch(anchor))) if "splits" in groups else anchor is None,  # pyright: ignore[reportOperatorIssue]
-          "season_pipeline_career_anchor_scope")
+    for group,name in ANCHORS.items():
+        anchor=policy.get(name)
+        _need((isinstance(anchor,str) and bool(SHA.fullmatch(anchor))) if group in groups else anchor is None,  # pyright: ignore[reportOperatorIssue]
+              "season_pipeline_career_anchor_scope")
     policy["expires_at"] = expiry
     return policy
 
