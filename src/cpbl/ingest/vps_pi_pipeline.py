@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 
 from cpbl.db import conn
 from cpbl.ingest import cpbl_fighting as career
-from cpbl.ingest import pa_build, pi_www_residual
+from cpbl.ingest import pa_build
 from cpbl.ingest import pi_www_scoped_broker as broker
 from cpbl.ingest import vps_www_residual as box
 from cpbl.ingest._job_source import job_source
@@ -141,21 +141,31 @@ def _current_window(ticket,run,expiry):
 class Turns:
     """官網工作的隊伍：還缺資料的場次領號碼排隊，送過就重領一張排到隊尾。
 
-    每一輪的第一個位置給號碼最小（等最久）的。來源一報錯，同一輪後面的就不送了，所以能保證有人被送到的只有第一個位置：
-    送過的一定離開隊首，排在前面的人只會變少，任何一場最多等「前面的人數＋1」輪。每天都有新場次、第一場又總是報錯也一樣。
+    「送過」＝請求清單真的匯出給 Pi。號碼在匯出前一刻才換並存檔，所以額度或時間不夠、還沒輪到、票做不出來都不會失去順位。
+    每一輪的第一個位置給號碼最小（等最久）的。來源一報錯或額度用完，同一輪後面的就不送了，所以能保證有人被送到的只有
+    第一個位置：送過的一定離開隊首，排在前面的人只會變少，任何一場最多等「前面的人數＋1」個真的有送出的輪次。
     其餘名額在「沒送過」與「送過仍沒補好」之間輪流給，新場次才不必等完所有舊的失敗場次。
 
-    ``state`` 是進度檔裡的一段：``waiting`` 是 {場次: 號碼}，``tried`` 是其中送過的。送出前就換號碼並存檔，
-    程序中途被中斷，下一輪一樣輪到別人。
+    ``state`` 是進度檔裡的一段：``waiting`` 是 {場次: 號碼}，``tried`` 是其中送過的，``trying`` 是動手了還沒匯出的那一場。
+    程序若死在那中間，下一輪看得到 ``trying`` 還在，就先把它移到隊尾，不讓它每次都帶著整輪一起死。
     """
 
     def __init__(self,state,save):
-        self.save=save
+        self.state,self.save=state,save
         self.waiting=state.setdefault("waiting",{})
         self.tried=state.setdefault("tried",[])
+        self.passed=set()      # 這一輪已經看過的
+        self.last=None         # 這一輪上一個送出的是不是「送過仍沒補好」那一組
+        if (stuck:=state.pop("trying",None)) in self.waiting:
+            self._move(stuck)
 
     def _number(self):
         return max(self.waiting.values(),default=0)+1
+
+    def _move(self,name):
+        self.waiting[name]=self._number()
+        if name not in self.tried:
+            self.tried.append(name)
 
     def wait(self,names):
         """這些場次還缺資料；已經在隊伍裡的號碼不變。"""
@@ -168,33 +178,30 @@ class Turns:
         if name in self.tried:
             self.tried.remove(name)
 
-    def sent(self,name):
-        """準備送出這一場；在送出之前呼叫。"""
-        self.waiting[name]=self._number()
-        if name not in self.tried:
-            self.tried.append(name)
+    def next(self,eligible):
+        """這一輪下一個要看的場次；看過而沒送出的不影響輪流的順序。沒有了回 ``None``。"""
+        line=sorted((name for name in self.waiting if name not in self.passed and eligible(name)),
+                    key=lambda name:(self.last is not None and (name in self.tried)==self.last,self.waiting[name]))
+        if not line:
+            return None
+        self.passed.add(line[0])
+        return line[0]
+
+    def start(self,name):
+        """準備動手；從這裡到匯出之間程序若死掉，下一輪就換別場。"""
+        self.state["trying"]=name
         self.save()
 
-    def pick(self,ready,limit,eligible=lambda _name:True):
-        """選這一輪要送的場次。``ready(name)`` 回票；回 ``None`` 表示這一場現在送不了，不占名額也不換號碼。"""
-        line=sorted(filter(eligible,self.waiting),key=self.waiting.__getitem__)
-        chosen,seen=[],set()
+    def keep(self):
+        """沒有送出，而且不是這一場的問題：順位不變。"""
+        self.state.pop("trying",None)
 
-        def next_of(names):
-            for name in names:
-                if name not in seen:
-                    seen.add(name)
-                    if (ticket:=ready(name)) is not None:
-                        chosen.append((name,ticket))
-                        return True
-            return False
-
-        groups=[[name for name in line if name not in self.tried],[name for name in line if name in self.tried]]
-        if next_of(line) and chosen[0][0] in groups[0]:
-            groups.reverse()
-        while len(chosen)<limit and (next_of(groups[0]) or next_of(groups[1])):
-            groups.reverse()
-        return chosen
+    def sent(self,name):
+        """清單即將匯出（或這一場在本機就做不出清單）：換到隊尾並存檔。"""
+        self.last=name in self.tried
+        self._move(name)
+        self.state.pop("trying",None)
+        self.save()
 
 
 # 一場的資料或回應不合預期時會丟的錯。資料庫連不上、磁碟寫不進去不在內：那是整輪的事，照樣往上拋。
@@ -211,25 +218,47 @@ def _hold(run,lane,name,error):
     run.detail.setdefault("held_games",{}).setdefault(lane,{})[name]=_reason(error)
 
 
-def _send(run,lane,job,task,picked,expiry,turns,prepare,apply):
-    """依序送出並套用。回傳 {場次: 結果}；沒有結果的場次留在隊伍裡。
+def _send(run,lane,job,task,limit,expiry,turns,eligible,ready,prepare,apply):
+    """照隊伍的順序一場一場送出並套用，最多 ``limit`` 場。回傳 {場次: 結果}；沒有結果的場次留在隊伍裡。
 
-    只有兩種錯會停掉這一輪剩下的：來源報錯或回應讀不懂（官網不能連續重試）與授權到期。製票、收據、寫入的錯只影響那一場。
+    ``ready(name)`` 回票；回 ``None`` 表示這一場現在送不了，不占名額。票做不出來、單場就超過整輪額度的也一樣，另外記下原因。
+    送出前先看這一輪剩下的額度與時間：不夠就到此為止，那一場順位不變，下一輪先送。
+
+    送出後只有兩種錯會停掉這一輪剩下的：來源報錯或回應讀不懂（官網不能連續重試）與授權到期。收據、寫入的錯只影響那一場。
     寫入結果不明（``retain_lock``）一律往上拋。
     """
-    results={}
+    results,exported={},0
     try:
         with job_source(job,run.root) as source:
-            session=source.session()       # 設定有問題就在這裡停，不會有任何一場被記成送過
-            for name,ticket in picked:
+            while exported<limit and (name:=turns.next(eligible)) is not None:
+                if (ticket:=ready(name)) is None:
+                    continue
                 _still_current(expiry)
-                turns.sent(name)
+                session=source.session()       # 設定有問題就在這裡停，不會有任何一場被記成送過
                 try:
-                    raw,digest=_scope_encoded(ticket:=prepare(ticket))
+                    count=broker.operations(*_scope_encoded(ticket),task=task)
+                    _need(session.fits(count),"www_source_budget_per_game")
                 except UNEXPECTED as error:
                     _hold(run,lane,name,error)
                     continue
-                packet=broker.execute(raw,digest,session,task=task)
+                if not broker.affords(session,min(datetime.fromisoformat(ticket["end"]),expiry),count):
+                    _need(exported>0,"www_source_budget_exhausted")
+                    break
+                turns.start(name)
+                try:
+                    raw,digest=_scope_encoded(ticket:=prepare(ticket))
+                except UNEXPECTED as error:
+                    turns.keep()
+                    _hold(run,lane,name,error)
+                    continue
+                try:
+                    packet=broker.execute(raw,digest,session,task=task,on_export=lambda name=name:turns.sent(name))
+                except (ReplayError,*UNEXPECTED):
+                    if turns.state.get("trying")==name:
+                        # 沒有匯出。額度剛好在這中間用完就保留順位；其他原因再試也一樣，換別場先。
+                        turns.keep() if session.short else turns.sent(name)
+                    raise
+                exported+=1
                 try:
                     identifier=_unseen(run,_exact_receipt(packet))
                     results[name]=apply(ticket,digest,packet)
@@ -244,6 +273,12 @@ def _send(run,lane,job,task,picked,expiry,turns,prepare,apply):
             raise
         run.detail.setdefault("held_lanes",{})[lane]=_reason(error)
     return results
+
+
+def _unfinished(run,lane,turns):
+    """這一輪有沒有哪一場或整組停下來；順便記隊伍還有幾場。"""
+    run.detail.setdefault("still_queued",{})[lane]=len(turns.waiting)
+    return any(lane in run.detail.get(where,{}) for where in ("held_games","held_lanes"))
 
 
 def run_box(run,state,work,expiry,save,*,eligible,allowed,limit=2):
@@ -278,12 +313,6 @@ def run_box(run,state,work,expiry,save,*,eligible,allowed,limit=2):
         ticket=tickets[name]
         if verified.get(name)==ticket["reference_sha256"]:
             return None                    # 補過了，來源給不出更多
-        try:
-            raw,digest=_scope_encoded(ticket)
-            pi_www_residual.make_manifest(raw,digest,run.now)
-        except UNEXPECTED as error:
-            _hold(run,"www",name,error)
-            return None
         return ticket
 
     def apply(ticket,digest,packet):
@@ -302,9 +331,8 @@ def run_box(run,state,work,expiry,save,*,eligible,allowed,limit=2):
         if missing:
             run.detail["www_state"]="held_no_pi_source_authority"
         return 69 if missing else 0
-    picked=turns.pick(ready,limit,eligible)
-    results=_send(run,"www","weekly-box-revisions","box",picked,expiry,turns,
-                  lambda ticket:_current_window(ticket,run,expiry),apply) if picked else {}
+    results=_send(run,"www","weekly-box-revisions","box",limit,expiry,turns,eligible,ready,
+                  lambda ticket:_current_window(ticket,run,expiry),apply)
     for name,row in results.items():
         if row["rc"]==0:
             # Only the successful, independently verified canonical commit advances this memory.
@@ -313,8 +341,7 @@ def run_box(run,state,work,expiry,save,*,eligible,allowed,limit=2):
     if results:
         run.detail["www_results"]=list(results.values())
     save()
-    held=run.detail.get("held_games",{}).get("www")
-    return 69 if held or len(results)<len(picked) or any(row["rc"]!=0 for row in results.values()) else 0
+    return 69 if _unfinished(run,"www",turns) or any(row["rc"]!=0 for row in results.values()) else 0
 
 
 def run_career(run,state,work,expiry,save,*,eligible,limit=3):
@@ -335,8 +362,6 @@ def run_career(run,state,work,expiry,save,*,eligible,limit=3):
             if verified.get(name)==build:
                 turns.done(name)
                 return None
-            raw,digest=_scope_encoded(ticket)
-            broker._career_ticket(raw,digest,run.now)
         except UNEXPECTED as error:
             _hold(run,"matchups",name,error)
             return None
@@ -349,9 +374,8 @@ def run_career(run,state,work,expiry,save,*,eligible,limit=3):
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             return {**ticket,"reference_sha256":_career_basis(c,ticket)[0]}
 
-    picked=turns.pick(ready,limit,eligible)
-    results=_send(run,"matchups","scrape-daily","career_matchup",picked,expiry,turns,prepare,
-                  lambda ticket,digest,packet:_career_apply(run,ticket,digest,packet)) if picked else {}
+    results=_send(run,"matchups","scrape-daily","career_matchup",limit,expiry,turns,eligible,ready,prepare,
+                  lambda ticket,digest,packet:_career_apply(run,ticket,digest,packet))
     for name,row in results.items():
         if not row["held"] and not row["unobserved_pairs"]:
             verified[name]=builds[name]
@@ -359,5 +383,4 @@ def run_career(run,state,work,expiry,save,*,eligible,limit=3):
     if results:
         run.detail["career_results"]=results
     save()
-    held=run.detail.get("held_games",{}).get("matchups")
-    return 69 if held or len(results)<len(picked) or any(row["held"] or row["unobserved_pairs"] for row in results.values()) else 0
+    return 69 if _unfinished(run,"matchups",turns) or any(row["held"] or row["unobserved_pairs"] for row in results.values()) else 0

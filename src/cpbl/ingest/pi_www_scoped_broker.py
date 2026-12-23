@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -14,7 +14,7 @@ from cpbl.completion import daily_chain_completed_games_sql
 from cpbl.ingest import cpbl_fighting as fighting
 from cpbl.ingest import pi_www_residual as residual
 from cpbl.ingest import www_fetch
-from cpbl.ingest._job_source import SourceSession
+from cpbl.ingest._job_source import MIN_GAP_S, SourceSession
 from cpbl.ingest._replay import ReplaySession
 
 HEX = re.compile(r"[a-f0-9]{64}\Z")
@@ -139,7 +139,35 @@ def _career_requests(ticket):
     return requests,checks
 
 
-def _fetch(broker, topic, requests, ticket, now):
+def _plan(raw_ticket, approved_sha256, task, now):
+    _need(task in TOPIC,"www_scope_task")
+    if task=="box":
+        ticket=residual.read_ticket(raw_ticket,approved_sha256,now)
+        return ticket,json.loads(residual.make_manifest(raw_ticket,approved_sha256,now))["requests"],{}
+    ticket=_career_ticket(raw_ticket,approved_sha256,now)
+    return ticket,*_career_requests(ticket)
+
+
+def operations(raw_ticket: bytes, approved_sha256: str, *, task: str) -> int:
+    """這張票要向官網送幾次操作；票或清單不合格就丟錯，什麼都不送。"""
+    now=datetime.now(UTC)
+    _,requests,_=_plan(raw_ticket,approved_sha256,task,now)
+    www_fetch.validate_manifest({"schema":www_fetch.MANIFEST_SCHEMA,"manifest_id":"count",
+        "window":{"start":now.isoformat(),"end":(now+timedelta(minutes=1)).isoformat()},
+        "min_gap_s":MIN_GAP_S,"max_requests":len(requests),"requests":requests})
+    return len(requests)
+
+
+def affords(broker: SourceSession, end: datetime, count: int) -> bool:
+    """這一輪剩下的額度夠不夠送 ``count`` 次：供給端的次數與秒數、票的期限，還要容得下清單規定的間隔。
+
+    前兩項就是 :meth:`SourceSession._fetch` 送出前的判斷（期限取較早的），在這裡先看，不夠就不要動到這一場。
+    """
+    remaining=min(broker.deadline-time.monotonic(),(end-datetime.now(UTC)).total_seconds())
+    return broker.room(count,remaining) and (count-1)*MIN_GAP_S<=remaining-10
+
+
+def _fetch(broker, topic, requests, ticket, now, on_export=None):
     _need(isinstance(broker,SourceSession) and broker.source.job==topic,"www_scope_broker_topic")
     end=_time(ticket["end"])
     original_deadline,original_window=broker.deadline,broker.window_end
@@ -147,7 +175,7 @@ def _fetch(broker, topic, requests, ticket, now):
     try:
         broker.deadline=min(original_deadline,time.monotonic()+remaining)
         broker.window_end=min(original_window,end)
-        replay=broker._fetch(requests)
+        replay=broker._fetch(requests,on_export)
     finally:
         broker.deadline,broker.window_end=original_deadline,original_window
     # _fetch admits the stream only after raw wait0, authenticated delivery SHA, and original ReplaySession verification.
@@ -207,18 +235,11 @@ def _career_rows(ticket, checks, replay):
     return table,[{"key":list(key),"values":results[key]} for key in sorted(results)],pending,hashes
 
 
-def execute(raw_ticket: bytes, approved_sha256: str, broker: SourceSession, *, task: str) -> dict:
+def execute(raw_ticket: bytes, approved_sha256: str, broker: SourceSession, *, task: str, on_export=None) -> dict:
     """Run once through the original bounded broker. Only the VPS writer may persist these rows."""
     now=datetime.now(UTC)
-    _need(task in TOPIC,"www_scope_task")
-    if task=="box":
-        ticket=residual.read_ticket(raw_ticket,approved_sha256,now)
-        requests=json.loads(residual.make_manifest(raw_ticket,approved_sha256,now))["requests"]
-        checks={}
-    else:
-        ticket=_career_ticket(raw_ticket,approved_sha256,now)
-        requests,checks=_career_requests(ticket)
-    replay=_fetch(broker,TOPIC[task],requests,ticket,now)
+    ticket,requests,checks=_plan(raw_ticket,approved_sha256,task,now)
+    replay=_fetch(broker,TOPIC[task],requests,ticket,now,on_export)
     index_raw=_read_proof(Path(replay.bundle)/"index.json")
     _need(json.loads(index_raw)==replay.index,"www_scope_index_drift")
     finished=datetime.now(UTC)

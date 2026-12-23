@@ -20,6 +20,7 @@ from typing import cast
 from cpbl.ingest import www_fetch
 from cpbl.ingest._replay import ReplayError, ReplaySession
 
+MIN_GAP_S = 1.0     # 清單裡兩次操作的最短間隔
 WWW_JOBS = {"scrape-daily", "postseason-evening", "weekly-box-revisions"}
 _ACTIVE: contextvars.ContextVar[JobSource | None] = contextvars.ContextVar("cpbl_job_source", default=None)
 _TOKEN_FOR_API = {
@@ -109,17 +110,29 @@ class SourceSession:
         budget = float(os.environ["CPBL_JOBS_SOURCE_MAX_SECONDS"])
         if not 1 <= self.max_ops <= 600 or not math.isfinite(budget) or budget <= 10:
             raise ReplayError("source_budget_required")
+        self.budget = budget
         self.deadline = time.monotonic() + budget
         self.window_end = datetime.now(UTC) + timedelta(seconds=budget)
         self.operations, self.batch, self.pages = 0, 0, {}
         self.exported = None
+        self.short = False       # 上一批是因為額度或時間不夠而沒有匯出
 
-    def _fetch(self, requests):
+    def fits(self, count):
+        """整份額度都給這一批，送不送得完。送不完的，換哪一輪都一樣。"""
+        return count <= self.max_ops and (count - 1) * MIN_GAP_S <= self.budget - 10
+
+    def room(self, count, remaining):
+        """這一輪剩下的次數與秒數還准不准送這一批；``remaining`` 是這一批最多能用的秒數。"""
+        return remaining > 10 and self.operations + count <= self.max_ops
+
+    def _fetch(self, requests, on_export=None):
+        """``on_export`` 在清單放到 Pi 看得到的位置前一刻呼叫；沒呼叫過就是沒有送出。"""
         if self.source.failed:
             raise ReplayError("source_stopped")
         try:
             remaining = self.deadline - time.monotonic()
-            if remaining <= 10 or self.operations + len(requests) > self.max_ops:
+            self.short = not self.room(len(requests), remaining)
+            if self.short:
                 raise ReplayError("source_budget_exhausted")
             self.batch += 1
             run_id = f"{self.source.prefix}-{self.batch:04d}"
@@ -127,7 +140,7 @@ class SourceSession:
                 "schema": www_fetch.MANIFEST_SCHEMA, "manifest_id": run_id,
                 "window": {"start": datetime.now(UTC).isoformat(),
                            "end": self.window_end.isoformat()},
-                "min_gap_s": 1.0, "max_requests": len(requests),
+                "min_gap_s": MIN_GAP_S, "max_requests": len(requests),
                 "max_duration_s": min(300, remaining - 10), "requests": requests,
             }
             raw = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
@@ -144,6 +157,8 @@ class SourceSession:
                 with os.fdopen(fd, "wb") as stream:
                     stream.write(raw); stream.flush(); os.fsync(stream.fileno())
                     os.fchmod(stream.fileno(), 0o640)
+                if on_export is not None:
+                    on_export()
                 os.replace(temp, self.requests / f"{self.source.job}.json")
                 info = (self.requests / f"{self.source.job}.json").stat()
                 self.exported = (info.st_dev, info.st_ino, www_fetch.digest(raw))
