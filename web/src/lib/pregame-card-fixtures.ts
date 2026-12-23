@@ -6,6 +6,7 @@ import type {
   PregameGameRef,
   PregameResponse,
   ResolvePregameInput,
+  SavedPregameOutput,
 } from "./pregame-card.ts";
 
 const GAME_A: PregameGameRef = { season: 2026, game_sno: 198, kind_code: "A" };
@@ -122,3 +123,9 @@ export const PREGAME_FIXTURES = {
 } as const;
 
 export type PregameFixtureName = keyof typeof PREGAME_FIXTURES;
+
+/** 賽前看點保存的當時輸出（#396）；數字為示意，只驗映射。 */
+export const SAVED_PREGAME_OUTPUT: SavedPregameOutput = {
+  model_version: "outcome-simple-fixture", trained_through: 2025, degradation: null,
+  home_win_probability: 0.57, signals: null,
+};
