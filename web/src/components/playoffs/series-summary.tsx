@@ -3,6 +3,7 @@ import { WpSwingBadge } from "@/components/wp-swing-badge";
 import {
   SUMMARY_COPY,
   batterValueText,
+  boardEmptyText,
   boardReady,
   coverageTag,
   mvpBadge,
@@ -12,6 +13,7 @@ import {
   summaryLimits,
   summaryTitle,
   turningHeading,
+  turningNote,
   turningRe24Text,
   turningScoreChange,
   turningSituation,
@@ -78,7 +80,7 @@ function Turning({ block, ready }: { block: SeriesSummaryBlock; ready: boolean }
       <h4 className="flex items-center gap-1.5 text-xs font-bold text-muted">
         <span>{t ? turningHeading(t) : SUMMARY_COPY.turningHeading}</span>
       </h4>
-      {!ready || !t ? <Cell text={SUMMARY_COPY.pending} /> : t.items.length ? (
+      {!ready || !t ? <Cell text={boardEmptyText(block)} /> : t.items.length ? (
         <ol aria-label={`${summaryTitle(block)}・${turningHeading(t)}`} className="mt-1 divide-y divide-line">
           {t.items.map((item) => <TurningRow key={`${item.series_game_no}-${item.pa_index}`} t={item} />)}
         </ol>
@@ -98,7 +100,7 @@ function Board({ block, summary }: { block: SeriesSummaryBlock; summary: SeriesS
           <h4 className="font-bold">{SUMMARY_COPY.batterHeading}</h4>
           <span>得分期望累計（ΔRE24）</span>
         </div>
-        {!ready ? <Cell text={SUMMARY_COPY.pending} /> : block.batters.length ? (
+        {!ready ? <Cell text={boardEmptyText(block)} /> : block.batters.length ? (
           <ol aria-label={`${summaryTitle(block)}・${SUMMARY_COPY.batterHeading}`} className="mt-1 divide-y divide-line">
             {block.batters.map((b) => (
               <li key={b.player_id} className={row} data-player={b.player_id}>
@@ -118,7 +120,7 @@ function Board({ block, summary }: { block: SeriesSummaryBlock; summary: SeriesS
           <h4 className="font-bold">{SUMMARY_COPY.pitcherHeading}</h4>
           <span>壓制貢獻累計（−ΔRE24）</span>
         </div>
-        {!ready ? <Cell text={SUMMARY_COPY.pending} /> : block.pitchers.length ? (
+        {!ready ? <Cell text={boardEmptyText(block)} /> : block.pitchers.length ? (
           <ol aria-label={`${summaryTitle(block)}・${SUMMARY_COPY.pitcherHeading}`} className="mt-1 divide-y divide-line">
             {block.pitchers.map((p) => (
               <li key={p.player_id} className={row} data-player={p.player_id}>
@@ -164,8 +166,8 @@ function BoardHead({ block, showHighlights }: { block: SeriesSummaryBlock; showH
     <div className="mb-2 flex items-center gap-1.5 text-xs text-muted">
       <span>累計貢獻與轉折</span>
       <InfoDot label="累計榜與轉折計算說明" {...dotNotes([
-        "累計榜依本系列已完賽場逐打席 ΔRE24 計算（打者得分期望、投手轉號壓制貢獻），非官方獎項。",
-        "三大轉折取本系列勝率變化絕對值最大的 3 個打席，依時間排列。",
+        boardReady(block) && "累計榜依本系列已完賽場逐打席 ΔRE24 計算（打者得分期望、投手轉號壓制貢獻），非官方獎項。",
+        turningNote(block),
         showHighlights && HIGHLIGHTS_NOTE,
       ], summaryLimits(block))} />
       {covered && <span className="tabular-nums" data-covered>{covered}</span>}

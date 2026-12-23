@@ -56,11 +56,12 @@ test("格內：有標籤列標籤、資料未到「待更新」、0 個「—」
   assert.match(out, /class="pm-tag inline-flex/);           // 沿用單場頁本場焦點 Chip 樣式
 });
 
-test("狀態：載入前只留占位（無「待更新」閃爍）；讀取失敗且無上一份 ⇒ 整段「待更新」", () => {
+test("狀態：載入前只留占位（無「待更新」閃爍）；無上一份時，讀取失敗寫「暫時無法讀取」、版本不同寫「待更新」", () => {
   const idle = html(<HighlightsList state={{ kind: "idle" }} kind="E" />);
   assert.match(idle, /aria-busy="true"/);
   assert.doesNotMatch(text(idle), /待更新|—/);
-  assert.equal(text(html(<HighlightsList state={{ kind: "failed", previous: null }} kind="E" />)), "待更新");
+  assert.equal(text(html(<HighlightsList state={{ kind: "failed", previous: null, unreadable: false }} kind="E" />)), "待更新");
+  assert.equal(text(html(<HighlightsList state={{ kind: "failed", previous: null, unreadable: true }} kind="E" />)), "暫時無法讀取");
   const empty = { ...PAYLOAD, status: "no_completed_games" as const, games: [] };
   assert.equal(text(html(<HighlightsList state={{ kind: "data", data: empty }} kind="E" />)), "—");
 });
@@ -68,13 +69,14 @@ test("狀態：載入前只留占位（無「待更新」閃爍）；讀取失�
 test("版本：相同才採用；不同 ⇒ 保留上一份（不拼接）；沒有上一份 ⇒ failed；失敗回應同樣保留", () => {
   const idle: HighlightsState = { kind: "idle" };
   assert.deepEqual(acceptHighlights(idle, PAYLOAD, "cv1"), { kind: "data", data: PAYLOAD });
-  assert.deepEqual(acceptHighlights(idle, PAYLOAD, "cv2"), { kind: "failed", previous: null });
+  assert.deepEqual(acceptHighlights(idle, PAYLOAD, "cv2"), { kind: "failed", previous: null, unreadable: false });
+  assert.deepEqual(acceptHighlights(idle, null, "cv1"), { kind: "failed", previous: null, unreadable: true });
   const had: HighlightsState = { kind: "data", data: PAYLOAD };
   const newer = { ...PAYLOAD, context_version: "cv9", games: [] };
   assert.deepEqual(acceptHighlights(had, newer, "cv1"), had);            // 回應版本與畫面不同 ⇒ 丟棄
   assert.deepEqual(acceptHighlights(had, null, "cv1"), had);             // 讀取失敗 ⇒ 保留上一份
   assert.deepEqual(acceptHighlights(had, newer, "cv9"), { kind: "data", data: newer });
-  assert.deepEqual(acceptHighlights(idle, PAYLOAD, null), { kind: "failed", previous: null });
+  assert.deepEqual(acceptHighlights(idle, PAYLOAD, null), { kind: "failed", previous: null, unreadable: false });
 });
 
 test("重抓鍵：版本、場數、涵蓋、PA build 任一改變才變；路徑", () => {

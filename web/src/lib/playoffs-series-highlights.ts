@@ -4,7 +4,7 @@
 // 例外：判決標籤（#285 批次 G）由後端判定，每場 `umpire_call` 併進 input 後交同一個 buildHighlights 排字。
 //
 // 需求方裁定（#288 6218173554）：系列總結區逐場列出該場「本場焦點」標籤（含球迷用語），沒有標籤顯示「—」。
-// 資料未到（data_status=pending）或讀取失敗／版本不一致且沒有上一份 ⇒「待更新」。未完賽場不列。
+// 資料未到（data_status=pending）或版本不一致且沒有上一份 ⇒「待更新」；讀取失敗且沒有上一份 ⇒「暫時無法讀取」（#498）。未完賽場不列。
 
 import { buildHighlights, type Highlight, type HighlightInput } from "./game-highlights.ts";
 import { gameHref } from "./playoffs-series-view.ts";
@@ -30,6 +30,7 @@ export type HighlightsPayload = {
 export const HIGHLIGHTS_COPY = {
   heading: "逐場焦點",
   pending: "待更新",
+  unavailable: "暫時無法讀取",
   none: "—",
 } as const;
 
@@ -47,7 +48,7 @@ export function highlightsKey(contextVersion: string | null | undefined, b: {
 export type HighlightsState =
   | { kind: "idle" }
   | { kind: "data"; data: HighlightsPayload }
-  | { kind: "failed"; previous: HighlightsPayload | null };
+  | { kind: "failed"; previous: HighlightsPayload | null; unreadable: boolean };
 
 /** 收到回應：版本與畫面上 overview 相同才採用；否則保留上一份（⛔ 拼接不同版本），沒有上一份 ⇒ failed。 */
 export function acceptHighlights(prev: HighlightsState, payload: HighlightsPayload | null,
@@ -57,7 +58,7 @@ export function acceptHighlights(prev: HighlightsState, payload: HighlightsPaylo
       && payload.context_version === contextVersion) {
     return { kind: "data", data: payload };
   }
-  return previous ? { kind: "data", data: previous } : { kind: "failed", previous: null };
+  return previous ? { kind: "data", data: previous } : { kind: "failed", previous: null, unreadable: !payload };
 }
 
 export type HighlightsRow = {
@@ -80,4 +81,4 @@ export function highlightsRows(data: HighlightsPayload): HighlightsRow[] {
 }
 
 /** 逐場焦點的說明，併入累計榜標題旁圖標。 */
-export const HIGHLIGHTS_NOTE = "逐場焦點沿用單場賽況頁的「本場焦點」標籤（含球迷用語）；沒有符合條件的場次顯示「—」，資料未到或暫時無法讀取顯示「待更新」。";
+export const HIGHLIGHTS_NOTE = "逐場焦點沿用單場賽況頁的「本場焦點」標籤（含球迷用語）；沒有符合條件的場次顯示「—」，資料還沒到顯示「待更新」。";

@@ -19,7 +19,7 @@ import type { PlayoffsSeriesCode } from "@/lib/playoffs-types";
 // - 延遲載入：元件接近畫面（前 1 個視窗高度）才抓 `/api/v1/playoffs/highlights`——當前系列捲到附近時、
 //   挑戰賽在 `<details>` 展開時（收合時內容沒有版面，不會觸發）。不進 overview 與首屏 SSR（A15）。
 // - 重抓只看 `refreshKey`（該系列版本與涵蓋，隨 overview 30 秒輪詢更新）；⛔ 自己開計時器。
-// - 回應版本 ≠ 畫面上 overview ⇒ 丟棄、保留上一份；沒有上一份 ⇒「待更新」（⛔ 拼接不同版本）。
+// - 回應版本 ≠ 畫面上 overview ⇒ 丟棄、保留上一份；沒有上一份 ⇒「待更新」，讀取失敗 ⇒「暫時無法讀取」（⛔ 拼接不同版本）。
 // - 標籤用單場頁同一個 `buildHighlights`（列模型在 lib）；樣式沿用單場頁本場焦點 Chip。⛔ 捲動、⛔ 移焦點。
 
 // 同單場頁 recap 本場焦點 Chip（#218 身分標籤：隊色只在印記）。
@@ -35,7 +35,7 @@ export function HighlightsList({ state, kind }: { state: HighlightsState; kind: 
   if (state.kind === "idle") {
     return <p className="min-h-11" aria-busy="true"><span className="sr-only">資料載入中</span></p>;
   }
-  if (state.kind === "failed") return <p className="flex min-h-11 items-center text-sm text-muted">{HIGHLIGHTS_COPY.pending}</p>;
+  if (state.kind === "failed") return <p className="flex min-h-11 items-center text-sm text-muted">{state.unreadable ? HIGHLIGHTS_COPY.unavailable : HIGHLIGHTS_COPY.pending}</p>;
   const rows = highlightsRows(state.data);
   if (!rows.length) return <p className="flex min-h-11 items-center text-sm text-muted">{HIGHLIGHTS_COPY.none}</p>;
   return (

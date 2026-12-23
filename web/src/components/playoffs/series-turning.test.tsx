@@ -6,7 +6,7 @@ import { renderToStaticMarkup as render } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 import { SeriesSummaryBlock } from "./series-summary.tsx";
-import { visibleMarkup } from "../../../test/markup.ts";
+import { dots, visibleMarkup } from "../../../test/markup.ts";
 import {
   summaryLimits,
   turningHeading,
@@ -53,7 +53,31 @@ test("降級（|ΔRE24|）：不顯示勝率擺動、改顯示得分期望；圖
   const t = text(html(<SeriesSummaryBlock summary={s} />));
   assert.doesNotMatch(t, /pt/);
   assert.ok(t.includes("得分期望 -1.2"));
-  assert.deepEqual(summaryLimits(s.previous!), ["勝率資料不完整，轉折改依得分期望變化挑選。"]);
+  assert.deepEqual(summaryLimits(s.previous!), ["勝率資料不完整，三大轉折改挑本系列得分期望變化最大的打席，最多 3 個，增減都算，照時間排。"]);
+  const tip = dots(html(<SeriesSummaryBlock summary={s} />))[0];
+  assert.equal(tip.kind, "limited");
+  assert.doesNotMatch(tip.text, /勝率變化/);
+});
+
+test("部分場次＋轉折降級：小標、範圍與算法只講一套", () => {
+  const s = sum();
+  Object.assign(s.previous!, { status: "partial", games_covered: 3, missing_games: [1] });
+  Object.assign(s.previous!.turning_points!, { scope: "covered_only", signal: "delta_re24", degraded: true, reason: "winprob_model_not_built", degraded_games: [2] });
+  for (const it of s.previous!.turning_points!.items) it.delta_wp = null;
+  const out = html(<SeriesSummaryBlock summary={s} />), tip = dots(out)[0].text;
+  assert.match(text(out), /3\/4 場[\s\S]*已涵蓋場次轉折/);
+  assert.match(tip, /轉折改挑已算到的場次裡得分期望變化最大的打席/);
+  assert.doesNotMatch(tip, /勝率變化|本系列得分期望變化|本系列勝率|三大轉折/);
+});
+
+test("讀取失敗：打者、投手、轉折直接寫「暫時無法讀取」，和「待更新」分開；MVP 照常", () => {
+  const s = sum();
+  Object.assign(s.previous!, { status: "unavailable", batters: [], pitchers: [], turning_points: null });
+  const out = html(<SeriesSummaryBlock summary={s} />), t = text(out);
+  assert.equal(t.split("暫時無法讀取").length - 1, 3);
+  assert.doesNotMatch(t, /待更新/);
+  assert.match(out, /data-mvp-counts/);
+  assert.equal(dots(out)[0].text, "累計榜暫時無法讀取，比分和官方 MVP 不受影響。");
 });
 
 test("部分涵蓋：小標改「已涵蓋場次轉折」，畫面留 n/N 場", () => {

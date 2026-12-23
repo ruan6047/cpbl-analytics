@@ -2,7 +2,7 @@
 // 唯一來源是 `src/cpbl/playoffs/series_summary.py`；本檔只排字，⛔ 重算 ΔRE24、排序或涵蓋。
 //
 // 紅線：
-// - 格內缺值只用「—」「待更新」（#281 6194693029）；原因寫標題旁圖標（`summaryLimits`，#498）。
+// - 格內缺值只用「—」「待更新」（#281 6194693029），整張榜讀取失敗寫「暫時無法讀取」（#498）；原因寫標題旁圖標（`summaryLimits`，#498）。
 // - 排名已由後端以未四捨五入值排好；同展示值 ⛔ 加任何「領先」字樣；RE24 第一 ⛔ 稱 MVP（A05、G07）。
 // - 單場 MVP 次數只來自官方單場 MVP；本卡不顯示官方系列獎項（需求方 6216986617、6217030580），⛔ 由次數推獎項。
 //   API 仍回傳 `awards`（後端刻意保留給未重載的舊分頁），本檔型別不再鏡射、畫面不讀。
@@ -96,6 +96,7 @@ export type SeriesSummary = {
 
 export const SUMMARY_COPY = {
   pending: "待更新",
+  unavailable: "暫時無法讀取",
   missing: "—",
   batterHeading: "打者",
   pitcherHeading: "投手",
@@ -135,9 +136,14 @@ export function showSummary(b: SeriesSummaryBlock | null | undefined): b is Seri
   return !!b && b.status !== "no_completed_games";
 }
 
-/** 榜格是否有數字可排（pending_pa／unavailable ⇒ 榜格「待更新」）。 */
+/** 榜格是否有數字可排（pending_pa／unavailable ⇒ 榜格只有狀態字，見 `boardEmptyText`）。 */
 export function boardReady(b: SeriesSummaryBlock): boolean {
   return b.status === "ok" || b.status === "partial";
+}
+
+/** 榜格沒有數字時的狀態字：讀取失敗與逐打席還沒到分開寫。 */
+export function boardEmptyText(b: SeriesSummaryBlock): string {
+  return b.status === "unavailable" ? SUMMARY_COPY.unavailable : SUMMARY_COPY.pending;
 }
 
 /** 一位小數、帶正負號；四捨五入到 0 時不帶號（避免「-0.0」）。 */
@@ -178,6 +184,16 @@ export function coverageTag(b: SeriesSummaryBlock): string | null {
   return b.status === "partial" || b.status === "pending_pa" ? `${b.games_covered}/${b.games_total} 場` : null;
 }
 
+const turningPick = (t: SeriesTurning, metric: string) =>
+  `${t.scope === "full" ? "本系列" : "已算到的場次裡"}${metric}變化最大的打席，最多 3 個，增減都算，照時間排。`;
+
+/** 轉折平常怎麼挑；沒有轉折資料或改用得分期望時回 null（後者整句寫在 `summaryLimits`，兩種算法不並列）。 */
+export function turningNote(b: SeriesSummaryBlock): string | null {
+  const t = b.turning_points;
+  if (!boardReady(b) || !t || t.degraded) return null;
+  return `${t.scope === "full" ? "三大轉折" : "轉折"}挑${turningPick(t, "勝率")}勝率由模型推算，變化量受已知偏差影響較小。`;
+}
+
 /** 累計榜與轉折「數據有限」的原因（依資料；都不成立時為空）。 */
 export function summaryLimits(b: SeriesSummaryBlock): string[] {
   const out: string[] = [];
@@ -191,7 +207,10 @@ export function summaryLimits(b: SeriesSummaryBlock): string[] {
   }
   if (b.pitcher_unattributed > 0) out.push(`有 ${b.pitcher_unattributed} 個打席無法判定責任投手，沒算進投手榜。`);
   if (b.mvp_missing_games.length) out.push(`${gameNos(b.mvp_missing_games)} MVP 還沒取得，次數沒算進去。`);
-  if (boardReady(b) && b.turning_points?.degraded) out.push("勝率資料不完整，轉折改依得分期望變化挑選。");
+  const t = b.turning_points;
+  if (boardReady(b) && t?.degraded) {
+    out.push(`勝率資料不完整，${t.scope === "full" ? "三大轉折" : "轉折"}改挑${turningPick(t, "得分期望")}`);
+  }
   return out;
 }
 
