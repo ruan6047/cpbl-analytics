@@ -797,25 +797,42 @@ lane 照樣啟動、印出 `held_no_policy` 並回 0；二軍發布端是 system
    Pi 從 1 月 1 日起就會抓新年份，要暫停必須在 12 月 31 日前做。**恢復最晚不要晚於開幕前一週**：全站靠賽程的首場日期切換球季，沒有賽程就停在去年。
 7. **首頁切回**：開幕前一天，由執行者在取得需求方授權後做，見下一節〈開季切回（#392）〉。
 
-**首次安裝（只有 2027）**：順序是下面的 a → 步驟 1、2（含〈2026 併入基底〉）→ b～e → 步驟 5～7。步驟 3、4 併在 d、e 裡做。逐步的停止條件與回復見 #478 規劃 WP6。
+**首次安裝（只有 2027）**：這裡是順序與每一步的停止條件；**執行時必須同時照 #478 規劃 WP6 全文做**（次數上限、回復方式在那裡），兩邊不一致就停下回報。
+順序是：a、b → 步驟 1（備份）→ c → 步驟 2（含〈2026 併入基底〉）→ d → e～h → 步驟 5～7。步驟 3、4 併在 g、h 裡做。
 
-a. **確認記憶體夠**（唯讀，任何一項不夠就停下回規劃，不要先裝了再說）。整季資料的演練峰值是 519–537 MiB；上限 512 MiB 跑得完、400 MiB 會被強制終止；
+a. **開工前的檢查**（WP6 步驟 0，唯讀）：
+   - 已取得正式庫與 VPS 的資源租用；主站沒有部署在跑，而且含這一版程式的主站部署已完成；`locks/` 下沒有任何鎖、沒有 `cpbl393-` 開頭的容器。有不認得的鎖就停，不刪。
+   - 找出主機上寫死 2026 的檔：`<根>` 的各子目錄（不含 `weekly-pitches-vps/`、`lane-478/`）、各發布端環境檔指到的檔、`/var/lib/cpbl393-feature-publish/vps-code*`、
+     對戰摘要的 `vps-code*`，列出含 `2026` 的檔與行，各檔雜湊對本機副本。
+     主機掛載檔裡有寫死年份的判斷式：二軍啟用檔先不放，該檔修好再放，lane 與一軍照做；在共用映像裡：那個發布端的步驟停下，回規劃。
+b. **確認記憶體夠**（唯讀，任何一項不夠就停下回規劃，不要先裝了再說）。整季資料的演練峰值是 519–537 MiB；上限 512 MiB 跑得完、400 MiB 會被強制終止；
    之後改版的逐場產生紀錄估計再多約 30 MiB（用假資料估算，沒有在容器裡重量）。
    開季初期只用 242–342 MiB，所以上限不足要到季中後段才會發作。
    ```bash
-   # 容器上限（位元組；沒有輸出或 0 表示沒設上限，這時以主機可用量為準）
+   # lane 用的是共用 compose.yml 的 publish 服務。只印上限，不印其他設定（環境變數含連線字串）
    docker compose --project-name cpbl393-scoped-publish --env-file <根>/weekly-pitches-vps/weekly-pitches.env \
-     -f <根>/compose.yml --profile scoped-publish config | grep -i 'mem_limit\|memory'
+     -f <根>/compose.yml --profile scoped-publish config --format json publish | python3 -I -c 'import json, sys; text = sys.stdin.read(); text.strip() or sys.exit("設定解析失敗（原因在上面 docker 的訊息）：停，不能當成沒設上限"); s = json.loads(text)["services"]["publish"]; limits = {"mem_limit": s.get("mem_limit"), "deploy": s.get("deploy", {}).get("resources", {}).get("limits", {}).get("memory"), "memswap_limit": s.get("memswap_limit")}; print({k: int(v) // 2**20 for k, v in limits.items() if v is not None} or "publish 沒有設上限", "（MiB）")'
    free -m; swapon --show        # 主機可用記憶體與 swap；在 11:10 前後看，才是 lane 會遇到的情況
    ```
-   容器上限要在 600 MiB 以上，主機可用記憶體加上剩餘 swap 也要大於 600 MiB，而且不能擠掉網站本身。
-b. **建 lane 映像**，核對來源版本；共用 `compose.yml` 釘的發布端映像不動。
-c. **建 `lane-478/`** 並放入 `ops/vps/season-lane/` 的 `run.py`、`compose.season*.yml`、`model-data/` 與 `image-id`（新映像的編號），逐檔核對雜湊；
-   用 `docker compose … config` 確認 lane 指到新映像、發布端仍是舊映像。
-d. 步驟 3 產生授權檔、步驟 4 放授權檔；**安裝三個 unit**（舊檔另存）並 `systemctl daemon-reload`；**把 `enabled/daily-sabr` 移走**，當季 SABR 改由 lane 寫，兩邊都寫會互相覆蓋。
-e. **最後才放** 2027 的啟用檔（步驟 4 後半）。
+   看到數字：要在 600 以上。看到「publish 沒有設上限」：以主機可用量為準。看到「設定解析失敗」或任何其他錯誤：停，先修好再量，不算通過。
+   主機可用記憶體加上剩餘 swap 也要大於 600 MiB，而且不能擠掉網站本身。f 放好疊加檔之後，用 lane 實際的組合再量一次（指令在 f）。
+c. **重看自動編號有沒有落後**（WP6 步驟 2，備份之後）：各序列的下一號要大於表裡最大的編號。有任何一個落後就停，回報。
+d. **建首頁切回要用的表**（WP6 步驟 6，備份與步驟 2 都完成之後）：對正式庫**只套** `migrations/080_season_reopen.sql` 這一支，不執行整套 migrate。
+   套完讀回：`cpbl.season_reopen` 存在、5 個欄位（`league`、`season`、`reopened_at`、`revoked_at`、`note`）與主鍵（`league`、`season`）相符、**沒有任何列**。
+   套之前表就已存在但結構不同：停，不刪表，回報。切回紀錄這時不寫，03-26 才寫（步驟 7）。
+e. **建 lane 映像**，核對來源版本；共用 `compose.yml` 釘的發布端映像不動。磁碟可用少於 10 GB 就停。
+f. **建 `lane-478/`** 並放入 `ops/vps/season-lane/` 的 `run.py`、`compose.season*.yml`、`model-data/` 與 `image-id`（新映像的編號），逐檔核對雜湊；
+   用 `docker compose … config` 確認 lane 指到新映像、發布端仍是舊映像、共用 `compose.yml` 的雜湊沒變。再量一次上限：把 b 的指令改成下面的開頭，後面不變。
+   ```bash
+   VPS_SEASON_IMAGE=$(cat <根>/lane-478/image-id) VPS_SEASON_JOB=check VPS_SEASON_POLICY_SHA256=check VPS_SEASON_POLICY_FILE=/dev/null \
+   docker compose --project-name cpbl393-scoped-publish --env-file <根>/weekly-pitches-vps/weekly-pitches.env \
+     -f <根>/compose.yml -f <根>/lane-478/compose.season.yml -f <根>/lane-478/compose.season-models.yml \
+     -f <根>/lane-478/compose.season-pi-source.yml --profile scoped-publish config --format json publish | python3 -I -c '…'
+   ```
+g. 步驟 3 產生授權檔、步驟 4 放授權檔；**安裝三個 unit**（舊檔另存）並 `systemctl daemon-reload`；**把 `enabled/daily-sabr` 移走**，當季 SABR 改由 lane 寫，兩邊都寫會互相覆蓋。
+h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
 
-**lane 被強制終止之後（退出碼 137、143，或 journal 有 OOM、逾時）**：正常結束時程式會自己清鎖，被強制終止就不會。`locks/refresh.lock` 留在原地，
+**lane 被強制終止之後（退出碼 137、143，或 journal 有 OOM、逾時）**：每日與每週兩個 lane 共用同一把鎖，兩邊都要看。正常結束時程式會自己清鎖，被強制終止就不會。`locks/refresh.lock` 留在原地，
 之後 lane 與共用這把鎖的發布端每次都回 75、不寫任何資料，也沒有人會收到通知。鎖不會自動清，照下面做，一步不符就停下回報：
 
 1. **確認沒有人還在跑**。逾時只殺掉前面的指令，容器可能還活著：
@@ -831,9 +848,18 @@ e. **最後才放** 2027 的啟用檔（步驟 4 後半）。
    - `kind` 要是 `com.cpbl.vps-season-daily` 或 `com.cpbl.vps-season-weekly`，目錄時間要對得上被終止的那一次。
    - `pid` 是容器內的編號，不能拿去主機上查程序。
    - 沒有 `kind`、是空目錄，或 `kind` 是別的工作：不是這種情況，不動它，找那個工作的負責人。
-3. **確認是被強制終止，不是程式刻意留鎖**：`journalctl -u cpbl393-vps-season-daily.service` 那一次要是 137、143、逾時或 OOM。
-   若是程式自己結束（退出碼 1 等其他值，或發布端印出 `"lock_retained": true`），表示提交時斷線、寫了沒有不確定，鎖是刻意留的：
-   要先查資料庫實際的內容再決定，不適用這裡的步驟。
+3. **確認是被強制終止，不是程式刻意留鎖**：依步驟 2 的 `kind` 看對應的那一個 journal，時間要對得上：
+   ```bash
+   journalctl -u cpbl393-vps-season-daily.service --since '<日期>'      # kind 是 com.cpbl.vps-season-daily
+   journalctl -u cpbl393-vps-weekly-pitches.service --since '<日期>'    # kind 是 com.cpbl.vps-season-weekly
+   ```
+   | 那一次的退出碼 | 意思 | 怎麼做 |
+   |---|---|---|
+   | 137、143，或 systemd 記 `timeout`、`oom-kill` | 被強制終止，沒有機會清鎖 | 繼續步驟 4 |
+   | 79 | 提交時斷線，**寫進去了沒有不確定**，程式刻意留鎖 | 停。先查資料庫實際內容，由規劃決定，不適用這裡的步驟 |
+   | 1 等其他值而鎖還在，或發布端印出 `"lock_retained": true` | 同 79：程式自己結束卻沒清鎖 | 同 79 |
+   | 75 | 只是遇到鎖，不是留鎖的那一次 | 往前找 |
+   | 0、69、78 | 正常結束，鎖已清 | 這把鎖不是它的，回步驟 2 |
 4. **確認資料庫沒有殘留的交易**：`pg_stat_activity` 沒有 `application_name='cpbl-jobs'` 的連線。
 5. **取得需求方授權後，由該卡執行者把鎖改名移開**，不直接刪（留著查原因）：
    `mv <狀態目錄>/locks/refresh.lock <狀態目錄>/refresh.lock.<日期>`。移之前再看一次 `kind` 與時間沒變。
