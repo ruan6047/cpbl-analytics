@@ -42,11 +42,11 @@ test("單場卡片：平常一句；降級與缺主要訊號時換驚嘆號，�
   assert.equal(dots(single({ status: "serving_current", degradation: null }, true))[0].text, `這場資料不足，列不出主要依據。 ${NOTE}`);
 });
 
-const home = (serving: PregameServingMeta, pregame: unknown, trained: number | null = 2025) => render(<DailyHub calendar={null} postseason={null} summary={{
+const home = (serving: PregameServingMeta, pregame: unknown, trained: number | null = 2025, second = pregame) => render(<DailyHub calendar={null} postseason={null} summary={{
   scope: { season: 2026, kind_code: "A", kinds: ["A"], as_of: "2026-07-17" }, today: null, latest_game_day: null,
   next_slate: { game_date: "2026-07-18", days_from_as_of: 1, games: [198, 199].map((game_sno) => ({
     season: 2026, kind_code: "A", game_sno, game_date: "2026-07-18", venue: "桃園", away_team_code: "ACN011", away_team_name: "中信兄弟", away_score: null,
-    home_team_code: "AJL011", home_team_name: "樂天桃猿", home_score: null, completed: false, delay_kind: null, orig_date: null, pregame })) },
+    home_team_code: "AJL011", home_team_name: "樂天桃猿", home_score: null, completed: false, delay_kind: null, orig_date: null, pregame: game_sno === 199 ? second : pregame })) },
   freshness: {
     as_of: "2026-07-17", last_completed_game_date: "2026-07-16",
     last_refresh: { at: null, ok: null, scope: null, hours_ago: null, status: "unknown", reason: null },
@@ -66,6 +66,19 @@ test("首頁：兩場都有勝率也只有一顆圖標，說明不重複寫在�
   assert.equal(plain(visibleMarkup(html)).split("62%").length - 1, 2);
   assert.doesNotMatch(plain(visibleMarkup(html)), /模型資料|球數需資料支援/);
   assert.equal(homeDots(home({ status: "serving_current" }, AVAILABLE, null))[0].text, "賽前勝率由模型估算。");
+});
+
+test("首頁：沒有一張票券顯示勝率就不出圖標，模型降級也一樣；有一張就出", () => {
+  const missing = [null, { status: "unsupported" }, { status: "artifact_missing" }, { status: "no_features" }, { status: "error" },
+    { status: "available", home_win_probability: null, signals: {} }];
+  for (const pregame of missing) {
+    for (const serving of [{ status: "serving_current", degradation: null }, { status: "serving_previous", degradation: "gate_failed" }] as PregameServingMeta[]) {
+      const html = home(serving, pregame);
+      assert.deepEqual(homeDots(html), [], JSON.stringify(pregame));
+      assert.match(plain(visibleMarkup(html)), /中信兄弟/);
+    }
+  }
+  assert.equal(homeDots(home({ status: "serving_current", degradation: null }, AVAILABLE, 2025, null)).length, 1);
 });
 
 test("首頁：降級換驚嘆號且原因在前", () => {

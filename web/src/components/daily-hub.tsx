@@ -17,6 +17,7 @@ import {
   liveSourceSignal,
   postseasonKindLabel,
   refreshAtText,
+  resolvePregameFromDaily,
   summaryWithTeamNames,
   shortDate,
   slateDistanceText,
@@ -334,7 +335,9 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
   const leftGames: TodayGame[] = hasToday
     ? orderedTodayGames(today!.games)
     : (next_slate?.games ?? []).map((g) => ({ ...g, live: null }));
-  const leftHasPregame = leftGames.some((g) => todayCardKind(g) === "pregame");
+  // 至少一張票券真的顯示勝率才附說明（季後賽、模型未就緒、缺特徵的場次票券上沒有勝率）；與 TodayGameCard 同一判斷。
+  const leftHasPregame = leftGames.some((g) => todayCardKind(g) === "pregame"
+    && resolvePregameFromDaily(g.pregame, trainedThrough).status === "available");
   // 右欄：嚴格早於今天的最近完賽日（日界取 summary 的台北日期）。
   const prevDay = previousGameDay(summary, calendar);
   const prevGames = prevDay?.games ?? [];
