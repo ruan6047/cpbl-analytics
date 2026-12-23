@@ -12,6 +12,7 @@ import json
 import os
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -538,10 +539,14 @@ def test_guard_needs_both_sides(side):
 
 
 class _Cursorless:
-    """只夠 ``execute`` 走到防護點的連線替身。"""
+    """只夠 ``execute`` 走到防護點的連線替身；唯一會直接下的查詢是「有沒有投手不明的投球」，這裡沒有逐打席，所以查無此列。"""
 
     def __enter__(self):
         return self
+
+    def execute(self, query, _params):
+        assert "pitcher_acnt IS NULL" in query
+        return SimpleNamespace(fetchone=lambda: None)
 
     def __exit__(self, *exc):
         return False

@@ -131,7 +131,7 @@ def _typed(connection, table, raw, fields, game):
 
 
 def _pair(connection, game, block, previous, correction_source):
-    _need(type(block) is dict and set(block)=={"columns","data","source_sha256"}
+    _need(type(block) is dict and set(block)-{"unstated_fields"}=={"columns","data","source_sha256"}
           and all(type(block[name]) is dict and set(block[name])==set(PAIR) for name in ("columns","data"))  # pyright: ignore[reportArgumentType]
           and type(block["source_sha256"]) is str and SHA.fullmatch(block["source_sha256"]),
           "www_receiver_event_shape")
@@ -165,7 +165,9 @@ def _pair(connection, game, block, previous, correction_source):
     record_source_revision(year=game[0],kind_code=game[1],game_sno=game[2],source="livelog",
                            outcome="available",row_count=num,source_version=block["source_sha256"],  # pyright: ignore[reportArgumentType]
                            detail={"livelog_manifest_sha256":sha,"livelog_manifest_rows":num,
-                                   "livelog_residual_rows":0,"livelog_writer":pa_build.LIVELOG_WRITER_VERSION},
+                                   "livelog_residual_rows":0,"livelog_writer":pa_build.LIVELOG_WRITER_VERSION,
+                                   # 改版前產生的收件沒有這一項：照收，只是之後不能拿來證明更正。
+                                   **{key:block[key] for key in ("unstated_fields",) if key in block}},
                            connection=connection)
     return "verified"
 

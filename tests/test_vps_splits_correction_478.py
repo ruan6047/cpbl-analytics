@@ -43,7 +43,7 @@ def _source(c, kind, sno, version):
               (YEAR, kind, sno, revision))
     _insert(c, "game_source_revisions", year=YEAR, kind_code=kind, game_sno=sno, source="livelog", source_version=sha,
             outcome="available", last_seen_at=datetime.now().astimezone() + timedelta(seconds=version),
-            detail=json.dumps({"livelog_manifest_sha256": sha, "livelog_residual_rows": "0"}))
+            detail=json.dumps({"livelog_manifest_sha256": sha, "livelog_residual_rows": "0", "unstated_fields": []}))
 
 
 def _game(c, kind, sno, day, *, hitters=("H1", "H2"), pitcher="P1", venue="大巨蛋", outs=0):
@@ -55,10 +55,14 @@ def _game(c, kind, sno, day, *, hitters=("H1", "H2"), pitcher="P1", venue="大�
                 plate_appearances=1, **LINE)
         _insert(c, "game_livelog", year=YEAR, kind_code=kind, game_sno=sno, main_event_no=f"1{at:03d}", inning_seq=1,
                 visiting_home_type="2", hitter_acnt=hitter, pitcher_acnt=pitcher, batting_order=at, out_cnt=outs,
-                batting_action_name="一安", is_strike=True, visiting_score=0, home_score=0, content="安打")
+                batting_action_name="一安", is_strike=True, visiting_score=0, home_score=0, content="安打", **REST)
     _insert(c, "pitching_gamelog", year=YEAR, kind_code=kind, game_sno=sno, pitcher_acnt=pitcher, visiting_home_type="1",
             role_type="先發", inning_pitched_cnt=9, inning_pitched_div3=0, plate_appearances=len(hitters), earned_runs=1, so=6)
     _source(c, kind, sno, 1)
+
+
+# 官方原文每一格都有明確的值；少了就不能當成更正（見 test_vps_plays_complete_478.py）。
+REST = {"is_ball": False, "is_change_player": False, "ball_cnt": 0, "strike_cnt": 1, "pitch_cnt": 1, "action_name": "一安"}
 
 
 def _do(statement, *params):
@@ -557,7 +561,8 @@ def _late_pitches(version=2):
         for event, is_ball in (("0998", True), ("0999", False)):
             _insert(c, "game_livelog", year=YEAR, kind_code="A", game_sno=1, main_event_no=event, inning_seq=1,
                     visiting_home_type="2", hitter_acnt="H1", pitcher_acnt="P1", batting_order=1, out_cnt=0,
-                    is_ball=is_ball, is_strike=not is_ball, visiting_score=0, home_score=0, content="球")
+                    is_strike=not is_ball, visiting_score=0, home_score=0, content="球", batting_action_name="一安",
+                    **{**REST, "is_ball": is_ball})
         _source(c, "A", 1, version)
 
 

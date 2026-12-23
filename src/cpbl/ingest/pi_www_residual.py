@@ -169,7 +169,7 @@ def project_verified(ticket, approved_sha256, now, folder, index):
             events={"columns":{"game_livelog":box._LL_COLS.split(","),
                                "game_livelog_extra":box._LL_EXTRA_COLS.split(",")},
                     "data":{"game_livelog":main,"game_livelog_extra":extra},
-                    "source_sha256":_sha(_bytes(raw))}
+                    "source_sha256":_sha(_bytes(raw)),"unstated_fields":box.unstated_fields(raw)}  # pyright: ignore[reportArgumentType]
     return {"version":1,"source_id":"pi-www","ticket_sha256":approved_sha256,"game":game,
             "reference_sha256":ticket["reference_sha256"],"raw_sha256":_sha(src),
             "observed_at":clock.isoformat(),"residual_rows":rows,"event_pair":events}

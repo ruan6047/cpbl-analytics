@@ -170,6 +170,28 @@ def _livelog_fields(r: dict) -> tuple:
     )
 
 
+# 逐打席分項的重算讀的欄位（calc_t2＋代打合併），主表欄名 → 官方原文欄名（#478）。
+STATED = {
+    "main_event_no": "MainEventNo", "inning_seq": "InningSeq", "visiting_home_type": "VisitingHomeType",
+    "batting_order": "BattingOrder", "out_cnt": "OutCnt", "ball_cnt": "BallCnt", "strike_cnt": "StrikeCnt", "pitch_cnt": "PitchCnt",
+    "content": "Content", "action_name": "ActionName", "batting_action_name": "BattingActionName",
+    "hitter_acnt": "HitterAcnt", "pitcher_acnt": "PitcherAcnt",
+    "first_base": "FirstBase", "second_base": "SecondBase", "third_base": "ThirdBase",
+    "is_strike": "IsStrike", "is_ball": "IsBall", "is_change_player": "IsChangePlayer",
+    "visiting_score": "VisitingScore", "home_score": "HomeScore",
+}
+
+
+def unstated_fields(data: list[dict]) -> list[str]:
+    """官方原文沒有明確給值（缺欄或 null）的欄位，任一列缺就列出（主表欄名）。
+
+    寫進表以後分不出來：壘上沒人是空字串，和「沒給」一樣都存成 NULL。所以要在還看得到原文時記下，
+    寫進 livelog revision 的 ``detail.unstated_fields``；沒有這項紀錄＝不知道，不能當成齊全。
+    """
+    return [column for column, field in STATED.items()
+            if any(row.get(field) is None or (column == "main_event_no" and not row[field]) for row in data)]
+
+
 def _livelog_rows(year: int, kind: str, sno: int, data: list[dict]) -> list[tuple]:
     keep = _primary_indices(data)
     return [(year, kind, sno, r.get("MainEventNo"), *_livelog_fields(r))
@@ -573,6 +595,7 @@ def scrape_gamelogs(year: int, snos: list[int], kind_code: str = KIND_REGULAR,
                 detail={"phase": "getlive",
                         "event_rows": sum(1 for r in ll if r.get("MainEventNo")),
                         "standalone_end_marker": standalone_end_marker_no(ll),
+                        "unstated_fields": unstated_fields(ll),
                         **(written_manifest or {})},
             )
         out["batting_box"] += _upsert("batting_gamelog", _BBOX_COLS, 4,

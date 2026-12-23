@@ -135,7 +135,7 @@ def _event_pair(game, payload, logs, authority):
             _need(all(actual.get(metric,0)==row[col] for metric,col in mapping.items()),
                   "stats_canonical_livelog_box_mismatch")
     return {"columns":columns,"data":{"game_livelog":[list(row) for row in primary],"game_livelog_extra":[list(row) for row in extra]},
-            "source_sha256":_digest(events)}
+            "source_sha256":_digest(events),"unstated_fields":box.unstated_fields(events)}  # pyright: ignore[reportArgumentType]
 
 
 def project(game, payload, target):

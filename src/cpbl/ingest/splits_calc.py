@@ -181,7 +181,8 @@ class Support:
 
     ``items[場次, 側, 球員]`` 是 (群, 項, 對手) 的集合。對手只有「VS.」分項有值，因為那些分項由對手的投打別、身分與角色決定。
     對戰球隊的群是 ``VT``、項是隊碼。``plate`` 是每場每人重建出的打席數（投手側記在責任投手），
-    出局數、局數或比分缺值的打席不算進去：那種打席會落到預設的分項，看起來像改了分類。
+    落到預設分項、或採用的比分不是末球前一刻比分的打席不算進去：那種打席看起來像改了分類。
+    ``met[場次]`` 是實際對上的（打者, 投手），沒有產生任何「VS.」分項也記。``blank`` 是有投球但打者或投手是空字串的場次。
     ``plays[場次]`` 是分類讀到的打席內容的指紋；逐球、球數與說明文字不在內，所以逐球晚到不會讓它改變。
     """
 
@@ -189,6 +190,8 @@ class Support:
         self.items: dict[tuple[int, str, str], set[tuple[str, str, str | None]]] = {}
         self.plate: Counter = Counter()
         self.plays: dict = {}
+        self.met: dict[int, set[tuple[str, str]]] = {}
+        self.blank: set[int] = set()
         self._same: dict[tuple, tuple] = {}  # 相同內容共用一份，滿季才不會多佔幾十 MB
 
     def add(self, sno: int, side: str, acnt: str, grp: str, item: str, opponent: str | None = None) -> None:
@@ -388,7 +391,7 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
     merges, merge_info = merge_plan(year, kind, PA_OUTCOME)
 
     def flush(island: list, score_before: tuple[int, int],
-              info: dict | None = None) -> None:
+              info: dict | None = None, *, before: list) -> None:
         first = island[0]
         outcome = next((r[11] for r in reversed(island) if r[11]), None)
         diag["islands"] += 1
@@ -438,8 +441,10 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
         my_sc, opp_sc = (h_sc, v_sc) if vh == "2" else (v_sc, h_sc)
         score_item = ("比分領先" if my_sc > opp_sc
                       else "比分落後" if my_sc < opp_sc else "相同比分")
-        complete = None not in (last[14], last[15]) and outs in OUT_NAMES and inning in INNING_NAMES
+        complete = (None not in (last[14], last[15]) and outs in OUT_NAMES and inning in INNING_NAMES and vh in ("1", "2")
+                    and bool(hitter) and bool(pitcher) and (v_sc, h_sc) == before[lp])
         if support is not None:
+            support.met.setdefault(sno, set()).add((hitter, pitcher))
             support.play(sno, vh, inning, outs, sorted(bases), score_item, order, hitter, pitcher, outcome)
         p_bats, p_throws, p_country = bio.get(pitcher, ("", "", ""))
         h_bats, _h_throws, h_country = bio.get(hitter, ("", "", ""))
@@ -521,6 +526,8 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
             if h_country:
                 pbuckets.append(("3", "VS. 本土打者" if _is_local(hitter, h_country)
                                  else "VS. 外籍打者"))
+            if support is not None:
+                support.met.setdefault(sno, set()).add((hitter, p_acnt))
             if support is not None and complete and p_acnt == resp:
                 support.plate[sno, "pit", p_acnt] += 1
             for grp, item in pbuckets:
@@ -539,14 +546,17 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
     running = (0, 0)
     score_before = (0, 0)
     island: list = []
+    before: list = []   # 與 island 同步：每一列之前、全場（含沒有打者的列）最後一個有值的比分
     cur_info: dict | None = None
     ikey = None
     for r in rows:
         sno, inning, vh, _, hitter = r[0], r[1], r[2], r[3], r[4]
+        if support is not None and (r[12] or r[13]) and not (hitter and r[5]):
+            support.blank.add(sno)
         if sno != cur_game:
             if island:
-                flush(island, score_before, cur_info)
-            cur_game, running, island, ikey, cur_info = sno, (0, 0), [], None, None
+                flush(island, score_before, cur_info, before=before)
+            cur_game, running, island, before, ikey, cur_info = sno, (0, 0), [], [], None, None
         if not hitter:
             # 特殊事件列（突破僵局上壘/更替等）：不切打席界，只推進比分
             v_sc, h_sc = r[14], r[15]
@@ -561,14 +571,15 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
                 ikey = key
             else:
                 if island:
-                    flush(island, score_before, cur_info)
-                island, ikey, score_before, cur_info = [], key, running, None
+                    flush(island, score_before, cur_info, before=before)
+                island, before, ikey, score_before, cur_info = [], [], key, running, None
         island.append(r)
+        before.append(running)
         v_sc, h_sc = r[14], r[15]
         if v_sc is not None and h_sc is not None:
             running = (v_sc, h_sc)
     if island:
-        flush(island, score_before, cur_info)
+        flush(island, score_before, cur_info, before=before)
     return bat, pit, bat_gofo, diag
 
 

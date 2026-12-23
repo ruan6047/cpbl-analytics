@@ -25,6 +25,7 @@ from cpbl import imports
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.ingest import splits_calc, splits_pa_merge
+from cpbl.ingest.cpbl_gamelog import STATED
 from cpbl.ingest.vps_derived import _digest, _finish, _need, _still_current, _transaction
 
 KEYS = {
@@ -34,6 +35,7 @@ KEYS = {
     "pitching_vs_team": ("acnt","fight_team_code"),
 }
 CAREER = 9999
+BASES = ("first_base","second_base","third_base")
 SIDES = {"batting": "bat", "pitching": "pit"}
 # 分項群代碼見 splits_calc._META。主客、月份、球場與投手角色由逐場表得出，其餘由逐打席得出。
 MONTH = {"batting": "8", "pitching": "9"}
@@ -117,7 +119,9 @@ def _coverage(c,year,kind):
                  WHERE (p.year,p.kind_code,p.game_sno)=(g.year,g.kind_code,g.game_sno)
                  HAVING bool_and(p.plate_appearances IS NOT NULL AND p.inning_pitched_cnt IS NOT NULL
                          AND p.inning_pitched_div3 IS NOT NULL AND p.earned_runs IS NOT NULL AND p.so IS NOT NULL)),
-               (SELECT r.source_version FROM cpbl.game_recap_builds pb
+               -- 官方原文每一格都有明確給值時才是 true；舊紀錄沒有這一項就是 false
+               (SELECT jsonb_build_array(r.source_version,COALESCE(r.detail->'unstated_fields'='[]'::jsonb,false))
+                  FROM cpbl.game_recap_builds pb
                  JOIN cpbl.game_recap_source_revisions pr ON pr.id=pb.livelog_revision_id AND pr.source_kind='livelog'
                  JOIN LATERAL (
                    SELECT detail,source_version FROM cpbl.game_source_revisions
@@ -167,7 +171,10 @@ class Line(NamedTuple):
 
 
 class Game(NamedTuple):
-    """``place``＝[日期, 球場, 主隊碼, 客隊碼]；``source``＝逐打席來源（未核對過是 ``None``）；``plays``＝打席內容的指紋；``faced``＝誰對上誰、因而產生哪些 VS. 分項。"""
+    """``place``＝[日期, 球場, 主隊碼, 客隊碼]；``source``＝逐打席來源（未核對過是 ``None``）；``plays``＝打席內容的指紋；``faced``＝誰對上誰、因而產生哪些 VS. 分項。
+
+    ``whole``＝重算讀到的每一格都有官方明確給的值；只看現在這一次，不進記憶。
+    """
 
     place: list
     future: bool
@@ -176,11 +183,13 @@ class Game(NamedTuple):
     batting: dict[str, Line]
     pitching: dict[str, Line]
     faced: dict[tuple[str, str], tuple[int, int]]
+    whole: bool = False
 
 
 def _record(c,year,kind,observed,support,also=()):
     """重算剛產生的鍵，配上每一場現在的事實。``also``＝另外要看現況的場次（上次記過、這次沒有產生任何鍵的）。"""
-    bits,opponent,faced={},{},{}
+    bits,opponent={},{}
+    faced: dict[int, dict[tuple[str, str], tuple[int, int]]]={sno:{pair:(0,0) for pair in pairs} for sno,pairs in support.met.items()}
     for (sno,code,acnt),rows in support.items.items():
         side="batting" if code=="bat" else "pitching"
         bits[sno,side,acnt]=0
@@ -191,12 +200,19 @@ def _record(c,year,kind,observed,support,also=()):
             bit=BIT[side][group,splits_calc._META[code][group][item][0],item]
             if group==VERSUS:
                 pair=(acnt,against) if side=="batting" else (against,acnt)
-                hit,pitched=faced.setdefault(sno,{}).get(pair,(0,0))
+                hit,pitched=faced[sno].get(pair,(0,0))
                 faced[sno][pair]=(hit|bit,pitched) if side=="batting" else (hit,pitched|bit)
             else:
                 bits[sno,side,acnt]|=bit
     snos=sorted({key[0] for key in support.items}|{row[0] for row in observed}|set(also))
-    source={sno:version[:16] for sno,_,_,version in observed}
+    source={sno:version[:16] for sno,_,_,(version,_) in observed}
+    # 來源紀錄說都有給值，表裡也真的都有值，而且分得出哪一隊打擊；壘包的 NULL 是「沒有人」，只能靠來源紀錄分辨。
+    empty=sql.SQL(" OR ").join(sql.SQL("{} IS NULL").format(sql.Identifier(name)) for name in STATED if name not in BASES)
+    gaps={row[0] for row in c.execute(sql.SQL(
+        "SELECT DISTINCT game_sno FROM cpbl.game_livelog WHERE year=%s AND kind_code=%s "
+        "AND ({empty} OR visiting_home_type NOT IN ('1','2'))").format(empty=empty),
+        (year,kind)).fetchall()}
+    whole={sno for sno,_,_,(_,stated) in observed if stated}-gaps-support.blank
     plays={sno:found.hexdigest()[:16] for sno,found in support.plays.items()}
     box={}
     for table,side,player,role in (("batting_gamelog","batting","hitter_acnt",sql.SQL("NULL")),
@@ -211,7 +227,7 @@ def _record(c,year,kind,observed,support,also=()):
     for sno,day,venue,home,away,future in c.execute(
             """SELECT game_sno,game_date,venue,home_team_code,away_team_code,game_date>CURRENT_DATE FROM cpbl.games
                 WHERE year=%s AND kind_code=%s AND game_sno=ANY(%s)""",(year,kind,snos)).fetchall():
-        games[sno]=Game([day.isoformat(),venue,home,away],future,source.get(sno),plays.get(sno),{},{},faced.get(sno,{}))
+        games[sno]=Game([day.isoformat(),venue,home,away],future,source.get(sno),plays.get(sno),{},{},faced.get(sno,{}),sno in whole)
     for sno,side,acnt in sorted({*bits,*box}):
         if sno not in games:    # 賽程列不見、逐場列還在：沒有這一場的事實，等同沒有這一場
             continue
@@ -304,13 +320,13 @@ def _fact(side,group,game,line):
 
 
 def _replayed(old,now):
-    """這一場重抓過且核對過，打席內容真的改了，而且完整：每一位球員重建出的打席數都等於逐場表。
+    """這一場重抓過且核對過，打席內容真的改了，而且完整：重算讀的每一格都有官方明確的值，每一位球員重建出的打席數都等於逐場表。
 
     只換來源版本（逐球晚到）或只有資料庫裡的內容變了（沒有重抓）都不算。
 
     要看整場，不能只看那一位：棒次由全隊的打席順序推出，別人少一個打席就會讓他的棒次改變。
     """
-    return (now.source is not None and now.source!=old.source and now.plays!=old.plays
+    return (now.whole and now.source is not None and now.source!=old.source and now.plays!=old.plays
             and all(line.side is not None and line.box==line.plate for lines in (now.batting,now.pitching) for line in lines.values()))
 
 
@@ -391,6 +407,10 @@ def _rebuild(run,year,kind,anchor,memory,expiry):
             return None
         _need(career_base_rolled(*(read_counts(c,y,(kind,)) for y in (None,year,CAREER))),
               "derived_splits_career_base_not_rolled")
+        # 有投球卻不知道投手是誰：重算寫不出投手分項。這裡就停，不要讓它在半途丟出別的錯、連另一個賽別一起停掉。
+        _need(not c.execute("""SELECT 1 FROM cpbl.game_livelog WHERE year=%s AND kind_code=%s AND pitcher_acnt IS NULL
+                                AND hitter_acnt<>'' AND (is_strike OR is_ball) LIMIT 1""",(year,kind)).fetchone(),
+              "derived_splits_pitcher_missing")
         checked=[(table,y) for table in KEYS for y in ((year,CAREER) if table.endswith("_splits") else (year,))]
         saved={(table,y):_keys(c,table,y,kind) for table,y in checked}
         support=splits_calc.Support()
