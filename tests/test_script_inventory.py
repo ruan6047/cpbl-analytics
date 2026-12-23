@@ -934,8 +934,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "scripts/pi_night_results.py", "scripts/pi_night_source.py",
     }
     assert {entry.ident for entry in scripts if entry.ident in pi_handoff} == pi_handoff
-    assert len(scripts) == 54 + len(pi_handoff), (
-        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；舊腳本預算為 54。"
+    assert len(scripts) == 55 + len(pi_handoff), (
+        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；舊腳本預算為 55。"
 
         "49（基準 33c7c3f）＋ 1（DEV-SCRIPT-INVENTORY1 的 script_inventory.py）"
         "＋ 3（OPS-SCHEDULE-FAILURE-BLIND1／#132：schedule_watch.py、"
@@ -955,6 +955,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 1（#393 WP4：jobs.py，六個既有工作的 Linux 適配入口；不負責排程或新取源工具）"
         "− 2（#416 需求方核准：rehearsal_backfill.py、verify_deep_tm_backfill.py；"
         "見 APPROVED_SCRIPT_DELETIONS）"
+        "＋ 1（#478：season_reminders.py，GitHub 排程工作流程每天呼叫的球季日期提醒；"
+        "runner 以 python3 直接執行，故只用標準庫、放 scripts/）"
         "＋ 1（#491：pi_image.sh，在 Mac 上做樹莓派記憶卡映像檔的常設入口；"
         "樹莓派與 VPS 端的檔案放 ops/backup/，故不另計）"
         "＋ 1（#494：compare_head_managers.py，總教練校正檔與三個端點的唯讀比對，部署前後與每次改校正檔時跑）"
@@ -988,7 +990,7 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 1（#469 規劃修訂 r2：cpbl-champion-autofill，VPS timer 在 prod_cpbl_api 內執行的新球季冠軍補列；"
         "刻意不 migrate，入口放在 cpbl.ingest 底下受 --help 零副作用探針涵蓋）"
         "＋ 1（#396：cpbl-pregame-publish，例行賽賽前看點的發布入口；同樣不 migrate）")
-    assert len(scripts) + len(research) + len(cli) == 131 + len(pi_handoff), (
+    assert len(scripts) + len(research) + len(cli) == 132 + len(pi_handoff), (
         "#393 P1A：新增四個具名 Pi 常設模組；原三面合計 126 的核對基準＋1（#469 的 cpbl-champion-autofill CLI）。"
         "119＋1（#132 的量測工具）＋1（#100 的重測工具）＋1（#201 的收集工具）"
         "＋1（#268 的 postseason-evening.sh）＋1（#284 的 cpbl-roster CLI）"
@@ -998,6 +1000,7 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "−5（#405 移除的舊制工具鏈四支＋roadmap_lines.py，見 APPROVED_SCRIPT_DELETIONS）"
         "＋1（#393 WP4 的既有六工作 Linux jobs.py 適配入口）"
         "−3（#416 需求方核准刪除的三支）＋1（#457 的 rebas_id_map.py）"
+        "＋1（#478 的 season_reminders.py）"
         "＋1（#491 的 pi_image.sh）"
         "＋1（#494 的 compare_head_managers.py）"
         "＋2（#396 的 cpbl-pregame-publish CLI 與 scripts/pregame_rehearsal.py 演練工具）")

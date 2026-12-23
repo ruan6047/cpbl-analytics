@@ -5,6 +5,7 @@
 ## 0. 用途與單一來源規則
 
 - **時刻只住一處**：launchd 的觸發時刻、間隔與 healthchecks 期限，一律以 `scripts/schedule-registry.json`（下稱 registry）為準；registry 以外的程式內時窗，以程式常數為準。
+- **VPS 與 GitHub 的時刻**：賽季寫入 lane 以 `ops/vps/season-lane/*.timer` 的 `OnCalendar` 為準，日期提醒以 `.github/workflows/season-reminders.yml` 的 `cron` 為準；兩者都不登記在 registry（見 1.7、1.8）。
 - **本文件不寫數值**：每個排程只寫 registry 欄位路徑（例：`jobs[label=com.cpbl.scrape-daily].cadence`）或常數名稱（例：`src/cpbl/ingest/postseason_evening.py::DAILY_GUARD`）。可以出現的數字只有研究量到的觀測值，而且必須附 R1／R2 的固定版本連結；那些是歷史證據，不是排程設定。
 - **其他文件只引用本文件**：`docs/AI_RUNBOOK.md` 的排程段、`.wf/cpbl-local.md`、Claude 記憶都不再自己寫排程時刻。Runbook 中的程式內時窗屬於行為規格，保留原文（[#400 裁定 D3](https://github.com/ruan6047/cpbl-analytics/issues/400#issuecomment-6543888486)）。
 - **證據來源**（固定版本）：
@@ -92,11 +93,30 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
   - 狀態：`logs/alert-watch/state.json`；`logs/launchd-alert-watch.out.log`。
 - **誰會看見失敗**：watcher 本身沒裝或壞掉時沒有遠端訊號；`schedule-watchdog` 報 `JOB_NOT_INSTALLED`，Mac 整天沒醒則由 `daily` 的沉默告警涵蓋（Runbook §11.2 殘餘風險）。
 
+### 1.7 `cpbl393-vps-season-daily`、`cpbl393-vps-weekly-pitches`（VPS 賽季寫入 lane，#393／#478）
+
+- **時刻欄位**：`ops/vps/season-lane/cpbl393-vps-season-daily.timer`、`cpbl393-vps-weekly-pitches.timer` 的 `OnCalendar`；`Persistent=false`，錯過不補跑。
+- **服務的事件**：前一晚完賽的逐場、打席、分項、進階與當季 SABR（投打對戰不在內，由 #478 另一個 PR 處理）；二軍總冠軍賽的球員列（每場完賽隔天起，每天檢查最近 21 天內缺球員列的完賽場，到齊即停；驗收期限是賽後七天，多出的天數只給重試）；每週補查最近的逐球修正。
+- **選這個時刻的理由**：每日排在 Pi 的賽程與當季總計發布之後，因為完賽判定與 SABR 都要先有那兩份。每週落在固定休兵日，並排在當天的每日 lane 之後。
+- **資源足跡**：寫正式庫，與其他發布端共用同一個寫入鎖；連 stats，不連 www（官網 box 由 Pi 送件）。每次執行的時間上限見兩個 `.service` 的 `TimeoutStartSec`。
+- **誰會看見失敗**：沒有主動告警。結果在該 unit 的 journal：退出碼 69 表示有資料待補、下一輪再試（比賽沒有逐球時打席與分項照樣更新，但在逐球到達前每天都會是 69，所以要看待補原因與各組結果，不能只看退出碼）；`held_no_policy` 表示沒有當年授權。二軍賽程發布端沒有當年啟用檔時不印這個字，是 systemd 條件不成立、整個 unit 略過。
+- **每年**：授權在當年 12 月 31 日到期，開季前的步驟見 Runbook §3〈每年開季〉。
+
+### 1.8 `season-reminders`（GitHub Actions 日期提醒，#478）
+
+- **時刻欄位**：`.github/workflows/season-reminders.yml` 的 `cron`。要做的四件事與日期區間在 `scripts/season_reminders.py`。
+- **服務的事件**：年度授權、開季賽程未進站、是否暫停賽程、二軍總冠軍賽成員待確認。
+- **選這個時刻的理由**：在 VPS 每日更新之後，才不會把當天會補上的資料當成缺漏。每件事給一段日期，GitHub 延後或漏跑一天不影響。
+- **資源足跡**：只讀正式站公開 API；到期時開一張 Issue，同一件事只開一次。
+- **誰會看見失敗**：查不到資料時工作流程變紅，由 GitHub 通知。repo 連續 60 天沒有活動時，GitHub 會停用排程，要人手動恢復。
+
 ---
 
 ## 2. 休季
 
-休季的行為都來自動作條件與收官判定，不靠 bootout（registry `_readme`；#365）。收官判定只在 `src/cpbl/season_close.py`（#391），會一直維持到需求方執行開季切回工具（#392，`python -m cpbl.season_reopen apply`，見 Runbook §3）。
+休季的行為都來自動作條件與收官判定，不靠 bootout（registry `_readme`；#365）。收官判定只在 `src/cpbl/season_close.py`（#391），會一直維持到新球季第一場比賽完賽，或需求方先執行開季切回（#392，做法見 Runbook §3〈開季切回〉）。
+
+VPS 的賽季寫入 lane 休季時照常觸發，沒有可處理的場次就不寫、退出碼 0；沒有當年授權則回 `held_no_policy`。
 
 | 排程 | 休季行為 | 告警語意 |
 |---|---|---|

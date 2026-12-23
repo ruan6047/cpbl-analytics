@@ -24,6 +24,7 @@ fastball 的 78 位投手，一軍均值−二軍均值）：IVB 中位 +0.49 cm
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 
 import numpy as np
 from sklearn.cluster import KMeans
@@ -129,7 +130,7 @@ def _classify_pitcher(rows: list[dict]) -> dict[tuple[str, int, int], str]:
     return out
 
 
-def _complete_games(year: int, kind_code: str) -> set[int]:
+def _complete_games(year: int, kind_code: str, *, connection=None) -> set[int]:
     """TrackMan「整場完整」的 game_sno 集合＝逐球覆蓋率(tracked/pitches) ≥ _COVER_OK 的完成場。
 
     pitches＝該場 livelog 的好壞球數（實投球數）；tracked＝pitch_tracking 筆數。無設備場
@@ -137,7 +138,7 @@ def _complete_games(year: int, kind_code: str) -> set[int]:
     """
     # 完成場判準走 canonical helper（證據感知）：別名 `g`。
     done = completed_games_sql_with_evidence("g")
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         rows = c.execute(
             f"""
             SELECT g.game_sno,
@@ -155,10 +156,10 @@ def _complete_games(year: int, kind_code: str) -> set[int]:
             if pitches >= _MIN_PITCHES and tracked / pitches >= _COVER_OK}
 
 
-def _load(year: int, kind_code: str) -> dict[str, list[dict]]:
+def _load(year: int, kind_code: str, *, connection=None) -> dict[str, list[dict]]:
     cols = "game_sno,pitch_cnt,pitcher_acnt,rel_speed,ivb_cm,hb_cm,spin_rate,rel_side,tagged_pitch_type"
     by_pitcher: dict[str, list[dict]] = {}
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         for row in c.execute(
             f"SELECT {cols} FROM cpbl.pitch_tracking WHERE year=%s AND kind_code=%s "
             "ORDER BY game_sno, pitcher_acnt, pitch_cnt",  # 固定順序 → 分類可重現
@@ -193,7 +194,7 @@ def _pooled_rows(acnt: str, loaded: dict[str, dict[str, list[dict]]],
     return out
 
 
-def _write(year: int, kind_code: str, preds: list[tuple[int, str, int, str]]) -> int:
+def _write(year: int, kind_code: str, preds: list[tuple[int, str, int, str]], *, connection=None, preserve=False) -> int:
     """preds: [(game_sno, pitcher_acnt, pitch_cnt, pred)]。temp table + UPDATE FROM 一次寫回。
 
     join 必須含 pitcher_acnt：pitch_cnt 是逐投手每場的累計，同場兩位投手 pitch_cnt 會重疊，
@@ -201,12 +202,13 @@ def _write(year: int, kind_code: str, preds: list[tuple[int, str, int, str]]) ->
     """
     if not preds:
         return 0
-    with conn() as c:
+    with (conn() if connection is None else nullcontext(connection)) as c:
         cur = c.cursor()
         # 先清空該 year/kind 舊值：本次未涵蓋的球不得殘留上輪標籤
-        cur.execute("UPDATE cpbl.pitch_tracking SET pitch_type_pred=NULL "
-                    "WHERE year=%s AND kind_code=%s AND pitch_type_pred IS NOT NULL",
-                    (year, kind_code))
+        if not preserve:
+            cur.execute("UPDATE cpbl.pitch_tracking SET pitch_type_pred=NULL "
+                        "WHERE year=%s AND kind_code=%s AND pitch_type_pred IS NOT NULL",
+                        (year, kind_code))
         cur.execute("CREATE TEMP TABLE _pp (game_sno int, pitcher_acnt text, pitch_cnt int, "
                     "pred text) ON COMMIT DROP")
         with cur.copy("COPY _pp (game_sno, pitcher_acnt, pitch_cnt, pred) FROM STDIN") as cp:
@@ -221,7 +223,7 @@ def _write(year: int, kind_code: str, preds: list[tuple[int, str, int, str]]) ->
         return cur.rowcount
 
 
-def classify(year: int, kind_code: str = "A") -> dict:
+def classify(year: int, kind_code: str = "A", *, connection=None, only_games: frozenset[int] | None = None) -> dict:
     """逐投手分類該 year/kind 逐球，寫回 pitch_type_pred。回傳統計摘要。
 
     只分「整場 TrackMan 完整」的場（見 _complete_games）：覆蓋不足場的球一律不分、pred 留
@@ -229,8 +231,9 @@ def classify(year: int, kind_code: str = "A") -> dict:
     分群樣本依 `_pool_for` 一二軍合算，寫回只寫本次的 kind（見模組 docstring）。
     """
     pool = _pool_for(kind_code)
-    complete = {k: _complete_games(year, k) for k in pool}
-    loaded = {k: _load(year, k) for k in pool}
+    db = {"connection": connection} if connection is not None else {}
+    complete = {k: _complete_games(year, k, **db) for k in pool}
+    loaded = {k: _load(year, k, **db) for k in pool}
     by_pitcher = loaded[kind_code]
     preds: list[tuple[int, str, int, str]] = []
     n_gmm = n_fallback = skipped = n_pooled = 0
@@ -249,9 +252,12 @@ def classify(year: int, kind_code: str = "A") -> dict:
         else:
             n_fallback += 1
         for (k, g, pc), pred in result.items():
-            if k == kind_code:
+            if k == kind_code and (only_games is None or g in only_games):
                 preds.append((g, acnt, pc, pred))
-    written = _write(year, kind_code, preds)
+    if only_games is not None and {row[0] for row in preds} != only_games:
+        raise ValueError("derived_classification_targets_uncovered")
+    write_options = {"preserve": True} if only_games is not None else {}
+    written = _write(year, kind_code, preds, **db, **write_options)
     summary = {"pitchers": len(by_pitcher), "complete_games": len(complete[kind_code]),
                "pool": list(pool), "pooled_pitchers": n_pooled,
                "gmm": n_gmm, "fallback": n_fallback, "labeled": len(preds),

@@ -1,0 +1,12 @@
+services:
+  publish:
+    environment:
+      CPBL_JOBS_REQUESTS_ROOT: /requests
+      CPBL_JOBS_SOURCE_MAX_OPERATIONS: "90"
+      CPBL_JOBS_SOURCE_MAX_SECONDS: "210"
+    volumes:
+      - type: bind
+        source: /srv/cpbl393-request-ro/requests
+        target: /requests
+        read_only: false
+        bind: {create_host_path: false}
