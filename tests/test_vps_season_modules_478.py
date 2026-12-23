@@ -19,27 +19,32 @@ from cpbl.ingest import vps_season_pipeline as pipeline
 from cpbl.ingest import vps_stats_canonical
 
 ROOT = Path(__file__).resolve().parents[1]
-NOW = datetime.now(ZoneInfo("Asia/Taipei"))
 
 
-def _policy(**overrides):
-    return {"year": NOW.year, "daily": ["labels", "pa", "advanced"], "allow_stats": True, "models": {},
-            "expires_at": NOW + timedelta(minutes=10), **overrides}
+@pytest.fixture
+def now():
+    """每個測試開始時才取：程式拿授權到期時間比對當下時刻，匯入時就取的話，整套測試跑久了會先過期。"""
+    return datetime.now(ZoneInfo("Asia/Taipei"))
 
 
-def test_offseason_stops_before_any_database_or_http_access(monkeypatch):
+def _policy(now, **overrides):
+    return {"year": now.year, "daily": ["labels", "pa", "advanced"], "allow_stats": True, "models": {},
+            "expires_at": now + timedelta(minutes=10), **overrides}
+
+
+def test_offseason_stops_before_any_database_or_http_access(monkeypatch, now):
     monkeypatch.setattr(daily.season_close, "league_closure", lambda **_: {})
     monkeypatch.setattr(daily.season_close, "closed_leagues", lambda _: {"major", "farm"})
     monkeypatch.setattr(daily, "conn", lambda: pytest.fail("開了資料庫連線"))
     monkeypatch.setattr(daily.httpx, "Client", lambda **_: pytest.fail("建立了 stats 連線"))
-    run = SimpleNamespace(now=NOW, detail={})
-    assert daily.execute(run, _policy(), {}, lambda _: pytest.fail("寫了進度")) == 0
+    run = SimpleNamespace(now=now, detail={})
+    assert daily.execute(run, _policy(now), {}, lambda _: pytest.fail("寫了進度")) == 0
     assert run.detail["reason"] == "no_recent_eligible_games"
 
 
-def test_known_pending_does_not_block_independent_pa(monkeypatch):
+def test_known_pending_does_not_block_independent_pa(monkeypatch, now):
     monkeypatch.setattr(daily.season_close, "league_closure", lambda **_: {})
-    monkeypatch.setattr(daily, "_recent", lambda *_: [(NOW.year, "A", 2)])
+    monkeypatch.setattr(daily, "_recent", lambda *_: [(now.year, "A", 2)])
     monkeypatch.setattr(daily, "_changed_inputs", lambda *_a, **_kw: (
         {"labels": {"A-2": "a"}, "pa": {"A-2": "b"}}, {"A-1": "not_ready"}))
 
@@ -52,15 +57,15 @@ def test_known_pending_does_not_block_independent_pa(monkeypatch):
 
     monkeypatch.setattr(daily.derived, "_labels", labels)
     monkeypatch.setattr(daily.derived, "_pa", pa)
-    run, state = SimpleNamespace(now=NOW, detail={}, retain_lock=False), {}
-    assert daily.execute(run, _policy(daily=["labels", "pa"]), state, lambda _: None) == 69
+    run, state = SimpleNamespace(now=now, detail={}, retain_lock=False), {}
+    assert daily.execute(run, _policy(now, daily=["labels", "pa"]), state, lambda _: None) == 69
     assert state["pa"] == {"A-2": "b"} and state["pending"] == {"A-1": "not_ready"}
     assert state.get("labels", {}) == {}
     assert run.detail["held_lanes"] == {"labels": "derived_model_digest"}
 
 
-def test_progress_ledger_is_private_and_untouched_when_unchanged(tmp_path):
-    path = pipeline.ledger_path(SimpleNamespace(root=tmp_path), "daily", NOW.year)
+def test_progress_ledger_is_private_and_untouched_when_unchanged(tmp_path, now):
+    path = pipeline.ledger_path(SimpleNamespace(root=tmp_path), "daily", now.year)
     assert pipeline.load_ledger(path) == {}
     pipeline.save_ledger(path, {"pa": {"A-1": "abc"}})
     first = path.stat().st_ino
@@ -69,8 +74,8 @@ def test_progress_ledger_is_private_and_untouched_when_unchanged(tmp_path):
     assert json.loads(path.read_bytes()) == {"pa": {"A-1": "abc"}}
 
 
-def test_weekly_does_not_record_progress_when_the_commit_result_is_unknown(tmp_path, monkeypatch):
-    run = SimpleNamespace(now=NOW, root=tmp_path, detail={}, retain_lock=False)
+def test_weekly_does_not_record_progress_when_the_commit_result_is_unknown(tmp_path, monkeypatch, now):
+    run = SimpleNamespace(now=now, root=tmp_path, detail={}, retain_lock=False)
 
     @contextmanager
     def conn():
@@ -85,10 +90,10 @@ def test_weekly_does_not_record_progress_when_the_commit_result_is_unknown(tmp_p
     monkeypatch.setattr(pipeline, "conn", conn)
     monkeypatch.setattr(pipeline, "_finish", unknown)
     monkeypatch.setattr(pipeline.vps_pitch_weekly, "execute", lambda *_a, **_kw: {
-        "state": "reconciled", "games": [{"state": "verified", "game": [NOW.year, "A", 1]}],
+        "state": "reconciled", "games": [{"state": "verified", "game": [now.year, "A", 1]}],
         "next_state": {"verified": {}}})
     with pytest.raises(OSError, match="commit lost"):
-        pipeline.execute_weekly(run, _policy(weekly={"recent_days": 14, "max_games": 30}))
+        pipeline.execute_weekly(run, _policy(now, weekly={"recent_days": 14, "max_games": 30}))
     assert run.retain_lock and not any(tmp_path.iterdir())
 
 
