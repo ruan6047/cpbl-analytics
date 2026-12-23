@@ -1,7 +1,7 @@
 "use client";
 
 // 單組打者×投手對決卡：首屏只放核心結果，進階計數與比例主動展開。
-// 資料為官網逐年彙總（本季年度列＋生涯彙總列），非逐打席事件流。
+// 單季由逐打席計算；生涯以官方紀錄為底，官方未列出的配對與 2027 年起的比賽由逐打席計算（#478）。
 import Link from "next/link";
 import { Card, EmptyState, ENTITY_LINK, InfoDot, StatGrid, TeamLogo } from "@/components/ui";
 import { KIND_LABEL } from "@/lib/client";
@@ -21,6 +21,24 @@ function coverageText(c: YearCoverage): string {
 
 function KindSection({ row, role }: { row: PairRow; role: Role }) {
   const batterView = role === "batting";
+  // 逐打席算不出這些比例，只有補正前的官方單季列有值；整列都沒有時不佔版面，也不顯示成 0。
+  const ratios: [string, React.ReactNode][] = [
+    row.strike_pct,
+    row.swing_pct,
+    row.whiff_pct,
+    row.first_pitch_swing_pct,
+    row.gb_pct,
+    row.ld_pct,
+    row.fb_pct,
+  ].every((value) => value == null)
+    ? []
+    : [
+        ["好球率", fmtPct(row.strike_pct)],
+        ["揮棒率", fmtPct(row.swing_pct)],
+        ["揮空率", fmtPct(row.whiff_pct)],
+        ["首球揮棒率", fmtPct(row.first_pitch_swing_pct)],
+        ["滾地／平飛／飛球比例", [row.gb_pct, row.ld_pct, row.fb_pct].every((value) => value == null) ? "—" : `${fmtPct(row.gb_pct)}／${fmtPct(row.ld_pct)}／${fmtPct(row.fb_pct)}`],
+      ];
   return (
     <section aria-label={KIND_LABEL[row.kind_code]} className="border-t border-line pt-3 first:border-t-0 first:pt-0">
       <h3 className="mb-2 text-sm font-bold text-ink">{KIND_LABEL[row.kind_code]}</h3>
@@ -39,7 +57,7 @@ function KindSection({ row, role }: { row: PairRow; role: Role }) {
       />
       <details className="mt-2">
         <summary className="cursor-pointer select-none text-xs text-faint hover:text-muted">
-          進階（計數與比例）
+          {ratios.length ? "進階（計數與比例）" : "進階計數"}
         </summary>
         <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
           {(
@@ -53,11 +71,7 @@ function KindSection({ row, role }: { row: PairRow; role: Role }) {
               ["犧短／犧飛", `${row.sac_hit}／${row.sac_fly}`],
               ["滾地出局／飛球出局", `${row.ground_out}／${row.fly_out}`],
               ["滾飛比", row.goao == null ? "—" : row.goao.toFixed(2)],
-              ["好球率", fmtPct(row.strike_pct)],
-              ["揮棒率", fmtPct(row.swing_pct)],
-              ["揮空率", fmtPct(row.whiff_pct)],
-              ["首球揮棒率", fmtPct(row.first_pitch_swing_pct)],
-              ["滾地／平飛／飛球比例", row.gb_pct == null ? "—" : `${fmtPct(row.gb_pct)}／${fmtPct(row.ld_pct)}／${fmtPct(row.fb_pct)}`],
+              ...ratios,
             ] as [string, React.ReactNode][]
           ).map(([label, value]) => (
             <div key={label} className="flex justify-between gap-2 border-b border-line/60 py-1">
@@ -130,7 +144,12 @@ export default function PairCard({
           </Link>
           <span className="text-xs font-normal text-muted">投手</span>
         </span>
-        <InfoDot label="單組對決說明" content="列的是打者成績；查投手時，就是他被打的成績。" />
+        <InfoDot label="單組對決說明" content={[
+          "列的是打者成績；查投手時，就是他被打的成績。",
+          data.scope === "career"
+            ? "生涯以官方紀錄為主；官方未列的配對從 2018 年起算，可能不含更早的交手。"
+            : "單季由逐打席計算。",
+        ]} />
         <span className="ml-auto rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">
           {scopeLabel}
         </span>

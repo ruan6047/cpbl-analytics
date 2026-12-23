@@ -16,7 +16,7 @@ type OpponentTeamEvidence = {
   opp_team_status?: TeamStatus;
 };
 
-/** 對戰資料的年度涵蓋（來自對戰爬蟲）：官網僅提供本季年度列＋生涯彙總列。 */
+/** 對戰資料的年度涵蓋：2026 年起每年一列，加上生涯列。 */
 export type YearCoverage = { career: boolean; annual_years: number[] };
 
 export type RosterHit = {

@@ -1103,14 +1103,19 @@ def player_matchups(
     }
 
 
-_INSIGHT_DISCLAIMER = (
-    "描述性統計（經驗貝氏收縮後的 wOBA 差），不代表因果或未來預測；"
-    "baseline／聯盟均值取自官方完整季彙總，對戰觀察值來自對戰爬蟲樣本；"
-    "小樣本已回縮並以可信度與覆蓋率閘門過濾。"
-)
+def _insight_disclaimer(selected: MatchupScope) -> str:
+    """對戰觀察值的來源依查詢範圍不同：只有生涯含官方對戰紀錄，單季與年度範圍全部由逐打席計算（#478）。"""
+    observed = (
+        "對戰觀察值以官方對戰紀錄為主，官方未列出的配對與 2027 年起的比賽由逐打席計算，可能不含 2018 年前的交手；"
+        if selected.name == "career" else "對戰觀察值由逐打席計算；"
+    )
+    return ("描述性統計（經驗貝氏收縮後的 wOBA 差），不代表因果或未來預測；"
+            f"baseline／聯盟均值取自官方完整季彙總，{observed}"
+            "小樣本已回縮並以可信度與覆蓋率閘門過濾。")
 
-# 主角覆蓋率閘門：對戰樣本觀察機會數 / 官方生涯機會數。打者側近 100%，投手側
-# 中位數僅約 47%（只被本季登錄打者對戰覆蓋、缺退休打者），故投手多會 fail-closed。
+
+# 主角覆蓋率閘門：對戰樣本觀察機會數 / 官方生涯機會數。部分打者沒有
+# 生涯對戰資料，2018 年前的交手也可能缺漏，覆蓋不足時 fail-closed。
 _COVERAGE_GATE = 0.60
 
 
@@ -1192,7 +1197,7 @@ def player_matchup_insights(
         if code and row["opp_id"] not in first:
             opp_prefixes.setdefault(row["opp_id"], set()).add(code)
 
-    # 覆蓋率（全 scope）：對戰爬蟲只含本季登錄打者，投手 baseline 尤其不完整。
+    # 覆蓋率（全 scope）：對戰列不含全部打者（#478 不顯示名單），2018 年前的交手也可能缺漏。
     # 主角覆蓋率 = 全體對戰樣本觀察機會數 / 官方生涯機會數；不足即 fail-closed。
     subject_opps = universe.hitter_opps if role == "batting" else universe.pitcher_opps
     official_opps = subject_opps.get(player_id, 0)
@@ -1237,8 +1242,8 @@ def player_matchup_insights(
     query_opps = sum(item_opps[opp] for opp in query_opponents)
 
     if not coverage_ok:
-        # fail-closed：全 scope 覆蓋率不足（多為投手，官方生涯只被本季登錄打者
-        # 對戰覆蓋不到六成），不輸出方向性結論，僅回報覆蓋率與原因。
+        # fail-closed：全 scope 覆蓋率不足（部分打者沒有生涯對戰資料，2018 年前的交手
+        # 也可能缺漏），不輸出方向性結論，僅回報覆蓋率與原因。
         sensitivity, advantages, disadvantages = None, [], []
         eligible, gated_out = 0, len(pairs)
         note = (
@@ -1318,7 +1323,8 @@ def player_matchup_insights(
         "method": {
             "metric": WOBA_VERSION,
             "baseline_source": "official_season_aggregates（全史，可驗證）",
-            "observed_source": "batter_pitcher_matchups 對戰爬蟲樣本",
+            "observed_source": ("官方生涯對戰紀錄＋逐打席計算（官方未列出的配對、2027 年起）"
+                                if selected.name == "career" else "逐打席計算"),
             "expected": (
                 "league + batter_dev + pitcher_dev"
                 "（leave-pair-out：兩側 baseline 先扣除被評配對；"
@@ -1333,7 +1339,7 @@ def player_matchup_insights(
             "prior_available": prior_available,
             "pairs_used": universe.hyper.pairs_used if prior_available else 0,
         },
-        "disclaimer": _INSIGHT_DISCLAIMER,
+        "disclaimer": _insight_disclaimer(selected),
     }
 
 
@@ -1391,7 +1397,7 @@ def _empty_insights(
         "sample_note": reason,
         "sensitivity": None,
         "method": {"metric": WOBA_VERSION, "credibility_gate": CREDIBILITY_GATE},
-        "disclaimer": _INSIGHT_DISCLAIMER,
+        "disclaimer": _insight_disclaimer(selected),
     }
 
 

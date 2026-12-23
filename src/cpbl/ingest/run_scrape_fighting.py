@@ -8,6 +8,9 @@
     uv run cpbl-scrape-fighting 2026 2.0        # + 每請求間隔秒數
     uv run cpbl-scrape-fighting 2026 1.2 cur    # 第三參數 cur：只保留本季登錄一軍投手
 
+投打對戰補正（#478）做過的資料庫會直接拒絕，不連官網、不寫任何資料，結束碼 78：
+這支只抓一軍，而官方對戰清單是舊值，寫回去會蓋掉補正後的數字。
+
 資料量大（每打者數十請求），中途可安全中斷重跑（冪等 UPSERT）。
 """
 
@@ -15,11 +18,19 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from datetime import date
 
 from cpbl.db import migrate
 from cpbl.ingest._cli import cli_parser
-from cpbl.ingest.cpbl_fighting import YEAR_CAREER, _current_pitchers, scrape_matchups
+from cpbl.ingest.cpbl_fighting import (
+    YEAR_CAREER,
+    _current_pitchers,
+    corrected_reason,
+    scrape_matchups,
+)
+
+EXIT_CORRECTED = 78     # 補正過的資料庫；`refresh-cpbl-prod.sh` 認這個碼，略過這一步、其餘照跑
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,6 +45,9 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = _parser().parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s | %(message)s")
+    if reason := corrected_reason():
+        print(f"cpbl-scrape-fighting：拒絕執行。{reason}。", file=sys.stderr)
+        sys.exit(EXIT_CORRECTED)
     year = args.year if args.year is not None else date.today().year
     delay = args.delay
     pitcher_ids = _current_pitchers() if args.scope == "cur" else None

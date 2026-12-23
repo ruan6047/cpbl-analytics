@@ -38,7 +38,7 @@ import { MainTabs, TabPanel, mainTabId } from "@/components/hierarchical-tabs";
 
 const PREVIEW_ROWS = 30;
 
-/** 單組對決的兩個檢視：歷史實績（官網彙總）與 pa_sim 模擬（UX-PA-SIM-MATCHUP1）。 */
+/** 單組對決的兩個檢視：歷史實績與 pa_sim 模擬（UX-PA-SIM-MATCHUP1）。 */
 type PairView = "history" | "simulation";
 const PAIR_VIEWS: readonly { value: PairView; label: string }[] = [
   { value: "history", label: "歷史實績" },
@@ -512,7 +512,7 @@ export default function MatchupExplorer({
 
             {list && !listLoading && list.items.length === 0 && (
               <EmptyState>
-                查無對戰紀錄。{scope === "range" && "官網只有本季與生涯的對戰資料，可改查這兩種。"}
+                查無對戰紀錄。{scope === "range" && "單季資料從 2026 年開始，更早的只算在生涯裡，可改查「生涯」或「本季」。"}
               </EmptyState>
             )}
 

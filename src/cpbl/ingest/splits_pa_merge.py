@@ -116,14 +116,20 @@ def responsible_pitcher(island: list[Row], outcome: str) -> tuple[str, dict | No
 def merge_plan(
     year: int, kind: str, pa_outcome: dict,
 ) -> tuple[frozenset[tuple[Any, Any]], dict[tuple[Any, Any], dict]]:
-    """輸出 (合併邊界集合, 邊界 → 歸屬解析)。
+    """讀取指定年度與賽別的逐打席，輸出 :func:`merge_plan_rows` 的結果。"""
+    return merge_plan_rows(_fetch(year, kind), pa_outcome)
+
+
+def merge_plan_rows(
+    rows: list[Row], pa_outcome: dict,
+) -> tuple[frozenset[tuple[Any, Any]], dict[tuple[Any, Any], dict]]:
+    """輸出 (合併邊界集合, 邊界 → 歸屬解析)；純函式，分項與投打對戰共用。
 
     邊界 key＝(game_sno, 次段首列 main_event_no)，與 calc_t2 主迴圈在 key 變更列
     看到的 (sno, r[3]) 對齊。只收 legacy 去向 counted 的缺陷邊界。
     """
     boundaries: set[tuple[Any, Any]] = set()
     info: dict[tuple[Any, Any], dict] = {}
-    rows = _fetch(year, kind)
     by_game: dict[Any, list[Row]] = {}
     for r in rows:
         by_game.setdefault(r["game_sno"], []).append(r)
