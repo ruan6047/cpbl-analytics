@@ -277,11 +277,11 @@ test("方法頁的告示出自 backtest 那一份 response，且走共用的 pre
   );
 });
 
-test("resolvePregameCard 由 response.serving 推導告示，不引入第二來源", () => {
+test("resolvePregameCard 由 response.serving 推導降級短句，不引入第二來源", () => {
   const lib = read("lib/pregame-card.ts");
 
   assert.ok(
-    lib.includes("response.serving ? pregameServingNotice(response.serving) : null"),
+    lib.includes("response.serving ? pregameServingLimit(response.serving) : null"),
     "告示必須來自傳入的那一份 response",
   );
   assert.equal(

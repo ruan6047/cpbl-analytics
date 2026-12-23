@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import GameBoard, { type Live } from "./game-board.tsx";
 import type { StatRow } from "@/lib/client.ts";
+import { dots, plain, visibleMarkup } from "../../test/markup.ts";
 import { applyLiveSnapshot, type LiveApiResponse, type LiveSnapshot } from "@/lib/live-game.ts";
 import type { PaFact } from "@/lib/game-facts.ts";
 
@@ -497,28 +498,29 @@ function carriedBoard(over: { dbTracking?: boolean; estimate?: "all" | "none"; e
   } as unknown as LiveApiResponse) as unknown as Live;
   const idx = applied.livelog.findIndex((row) => row.main_event_no === over.eventNo);
   assert.ok(idx >= 0, `fixture 必須含事件 ${over.eventNo}`);
-  return text(renderToStaticMarkup(
+  return renderToStaticMarkup(
     <GameBoard data={applied} idx={idx} setIdx={() => {}} view="pbp" gameSno="227" tabs={null} />,
-  ));
+  );
 }
+const captureDot = (markup: string) => dots(markup).find((d) => d.label.startsWith("賽中擷取說明"));
 
-test("完賽＋DB 無逐球：逐球面板揭露賽中擷取、N／M 球、缺球打席 x／y 與本打席缺球", () => {
-  const html = carriedBoard({ eventNo: "0310012000" });
-  assert.match(html, /賽中擷取 ・已取得 273／274 球・缺球打席 1／\d+/);
-  assert.match(html, /本打席缺 1 球/);
-  assert.match(html, /本場正式逐球尚未入庫，此為比賽中擷取/);
-  assert.match(html, /正式逐球入庫後改用正式資料/);
+test("完賽＋DB 無逐球：畫面留賽中擷取與 N／M 球，缺球寫在驚嘆號裡", () => {
+  const markup = carriedBoard({ eventNo: "0310012000" });
+  const html = plain(visibleMarkup(markup));
+  assert.match(html, /賽中擷取 273／274 球/);
+  assert.doesNotMatch(html, /本打席缺|個打席有缺|比賽中擷取的逐球/);
+  assert.deepEqual(captureDot(markup), { kind: "limited", label: "賽中擷取說明，數據有限",
+    text: "這是比賽中擷取的逐球，可能不完整，正式資料到了會換上。 本打席缺 1 球；全場 1 個打席有缺。" });
   // 不得斷言官方目前的發布狀態（顯示期間官方可能已重新發布、只是尚未入庫）。
   assert.doesNotMatch(html, /尚未重新發布/);
   // 沿用快照沒有推算時整打席退回官網分類（既有 PA 來源鎖定）。
-  assert.match(html, /球種：官網分類/);
+  assert.match(html, /官網分類/);
 });
 
-test("完賽＋DB 無逐球：整打席都有推算才標「球種：推算」；完整打席不標缺球", () => {
+test("完賽＋DB 無逐球：整打席都有推算才標「推定球種」；完整打席不標缺球", () => {
   const html = carriedBoard({ eventNo: "0110001000", estimate: "all" });
-  assert.match(html, /球種：推算/);
-  assert.match(html, /賽中擷取/);
-  assert.doesNotMatch(html, /本打席缺/);
+  assert.match(plain(visibleMarkup(html)), /推定球種/);
+  assert.equal(captureDot(html)?.text, "這是比賽中擷取的逐球，可能不完整，正式資料到了會換上。 全場 1 個打席有缺。");
 });
 
 test("完賽＋DB 有逐球：不出現賽中擷取揭露", () => {

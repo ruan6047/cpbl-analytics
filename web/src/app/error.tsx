@@ -8,8 +8,8 @@ export default function ErrorPage({ reset }: { error: Error & { digest?: string 
   return (
     <div className="mx-auto max-w-2xl py-6" role="alert">
       <span className="pm-st pm-st--hold">載入失敗</span>
-      <SectionTitle as="h1" className="mt-3">這一頁暫時無法顯示</SectionTitle>
-      <p className="-mt-1 text-sm text-muted">資料來源可能暫時沒有回應。可以重試一次，或先回到今日賽事。</p>
+      <SectionTitle as="h1" className="mt-3">這一頁暫時打不開</SectionTitle>
+      <p className="-mt-1 text-sm text-muted">可以重試，或先回到今日賽事。</p>
       <div className="mt-5 flex flex-wrap gap-2">
         <button type="button" onClick={() => reset()}
           className="inline-flex min-h-11 items-center rounded-md bg-ink px-4 text-sm font-bold text-paper transition-opacity hover:opacity-90">

@@ -124,6 +124,26 @@ export function pregameServingNotice(axis: PregameServingMeta): string | null {
   }
 }
 
+/** 首頁與單場圖標用的短句（#498 H1／G1）：同一個判別碼收成三句，完整說明在方法頁（`pregameServingNotice`）。
+ *  只有 `serving_gate_failed` 才說沒過檢查；未知的判別碼一律講「無法確認」，⛔ 不誤述成別的成因。 */
+export function pregameServingLimit(axis: PregameServingMeta): string | null {
+  if (axis.degradation == null && axis.status !== "serving_previous") return null;
+  switch (axis.degradation) {
+    case "serving_gate_failed":
+      return "這個模型沒有通過上線檢查，機率可能不準。";
+    case "gate_failed":
+    case "version_mismatch":
+      return "目前用的模型不是最新回測的那一版。";
+    default:
+      return "無法確認目前的模型是不是最新一版。";
+  }
+}
+
+/** 平常的一句說明；讀不到訓練截止年就只留前半句。 */
+export function pregameModelNote(trainedThrough: number | null | undefined): string {
+  return trainedThrough == null ? "由模型估算。" : `由模型估算，模型資料到 ${trainedThrough} 季。`;
+}
+
 /** 消費端指定要渲染哪一場；kind_code 用來判定模型支援範圍（僅一軍例行賽 A）。 */
 export type PregameGameRef = { season: number; game_sno: number; kind_code: string };
 
@@ -133,9 +153,7 @@ export const PREGAME_COPY = {
   eyebrow: "賽前勝率",
   probabilityLabel: "主隊勝率",
   methodologyLabel: "模型方法",
-  signalUnavailable: "今日訊號資料不足",
-  trainedThroughPrefix: "模型資料至",
-  trainedThroughSuffix: "季",
+  signalUnavailable: "這場資料不足，列不出主要依據。",
   missingArtifact: "模型尚未建置，暫無賽前預測",
   unsupported: "此賽事類型不在賽前模型範圍",
   /** #273 R2：季後賽（E／C）講清楚為什麼沒有，不只說「不在範圍」。 */
@@ -202,9 +220,10 @@ export type PregameCardModel =
       /** 顯示文字（整數 %；>99.5% 顯示 ">99%"、<0.5% 顯示 "<1%"，不給假精度）。 */
       probabilityText: string;
       primarySignal: PregamePrimarySignal | null;
-      trainedThroughText: string | null;
-      /** 降級告示：這個機率不是最新回測那一版模型算的。由**同一份 response** 推導，
-       *  正常時為 null。首頁把它擺在賽事列表上方（一次），故該路徑刻意留 null。 */
+      /** 標題旁圖標的平常說明（`pregameModelNote`）。 */
+      modelNote: string;
+      /** 降級短句（`pregameServingLimit`）：由**同一份 response** 推導，正常時為 null。
+       *  首頁收在賽程標題旁的圖標（整頁一次），故該路徑刻意留 null。 */
       servingNotice: string | null;
       methodologyHref: string;
     }
@@ -287,12 +306,9 @@ export function resolvePregameCard(input: ResolvePregameInput): PregameCardModel
     homeWinProbability: item.home_win_probability,
     probabilityText: formatProbability(item.home_win_probability),
     primarySignal: pickPrimarySignal(item.signals ?? {}),
-    trainedThroughText:
-      response.trained_through != null
-        ? `${PREGAME_COPY.trainedThroughPrefix} ${response.trained_through} ${PREGAME_COPY.trainedThroughSuffix}`
-        : null,
+    modelNote: pregameModelNote(response.trained_through),
     // 機率與 serving 狀態出自同一份 response——這就是不變式，不得改成另外抓一次。
-    servingNotice: response.serving ? pregameServingNotice(response.serving) : null,
+    servingNotice: response.serving ? pregameServingLimit(response.serving) : null,
     methodologyHref: HREF,
   };
 }

@@ -18,7 +18,6 @@ export function StartingLineups({ game, log, pitching }: { game: StatRow; log: S
           <header className="flex items-center gap-2 border-b border-line px-4 py-3">
             <i aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ background: teamColor(code) }} />
             <h2 className="text-sm font-semibold text-ink">{name}・先發打序</h2>
-            <span className="text-[11px] text-faint">依首輪打席重建</span>
           </header>
           {!lineup.available ? (
             <p className="px-4 py-6 text-center text-sm text-muted">先發名單尚未完整，暫不推定。</p>

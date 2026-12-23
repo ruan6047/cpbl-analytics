@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import Link from "next/link";
 import type { StatRow } from "@/lib/client";
-import { ENTITY_LINK, ENTITY_LINK_TEXT, StatusBadge, TeamLogo } from "@/components/ui";
+import { dotNotes, ENTITY_LINK, ENTITY_LINK_TEXT, InfoDot, StatusBadge, TeamLogo } from "@/components/ui";
 import { GameSituation } from "@/components/postmark";
 import { TabPanel } from "@/components/hierarchical-tabs";
 import { phaseTone } from "@/lib/daily-summary";
@@ -485,10 +485,7 @@ function PlayByPlay({ log, events, halfKey, idx, setIdx, userAction, facts, wp, 
 
   return (
     <div className="order-1 rounded-md bg-surface p-4">
-      <div className="mb-2 flex items-baseline justify-between">
-        <span className="text-sm font-semibold">逐打席</span>
-        <span className="text-[10px] text-faint">點打席展開逐球</span>
-      </div>
+      <div className="mb-2 text-sm font-semibold">逐打席</div>
       {/* 內容過長時只捲動本區塊（不動整頁）*/}
       <ul className="max-h-[65vh] space-y-1 overflow-y-auto pr-1">
         {groups.map((g, gk) => {
@@ -634,17 +631,17 @@ const SX = (s: number) => ((s + 0.6) / 1.2) * 200;
 const SY = (h: number) => 200 - ((h - 0.2) / 1.3) * 200;
 const ZONE = { l: -0.23, r: 0.23, b: 0.46, t: 1.05 }; // 名義好球帶
 
-/** 完賽後 DB 尚無逐球、改顯示賽中擷取逐球時的揭露（#210）：來源、N／M 球、缺球打席 x／y，
- *  以及本打席缺幾球。文案只陳述「DB 尚無正式逐球、此為賽中擷取」，⛔ 不斷言官方目前的發布狀態
+/** 完賽後 DB 尚無逐球、改顯示賽中擷取逐球時的揭露（#210）：畫面留來源與 N／M 球，
+ *  缺幾個打席、本打席缺幾球收進驚嘆號（#498 G5）；沒有缺球就不出那一句。文案只陳述「DB 尚無正式逐球、此為賽中擷取」，⛔ 不斷言官方目前的發布狀態
  *  （顯示期間官方可能已重新發布、只是尚未入庫）。 */
 function LiveCaptureNote({ capture, eventNo }: { capture: LiveCaptureCoverage; eventNo: string }) {
   const missing = capture.missing_by_event[eventNo] ?? 0;
+  const gaps = [missing > 0 && `本打席缺 ${missing} 球`, capture.incomplete_pas > 0 && `全場 ${capture.incomplete_pas} 個打席有缺`].filter(Boolean);
   return (
-    <p className="mt-2 border-t border-line pt-1.5 text-[11px] leading-relaxed text-muted" data-testid="live-capture-note">
-      <span className="font-semibold text-ink">賽中擷取</span>
-      ・已取得 {capture.captured}／{capture.pitches} 球・缺球打席 {capture.incomplete_pas}／{capture.pas}
-      {missing > 0 && <span className="font-semibold text-ink">・本打席缺 {missing} 球</span>}
-      <span className="block text-faint">本場正式逐球尚未入庫，此為比賽中擷取、可能不完整；正式逐球入庫後改用正式資料。</span>
+    <p className="mt-2 flex items-center gap-1 border-t border-line pt-1.5 text-[11px] text-muted" data-testid="live-capture-note">
+      <span><span className="font-semibold text-ink">賽中擷取</span> {capture.captured}／{capture.pitches} 球</span>
+      <InfoDot label="賽中擷取說明" {...dotNotes([], ["這是比賽中擷取的逐球，可能不完整，正式資料到了會換上。",
+        gaps.length > 0 && `${gaps.join("；")}。`])} />
     </p>
   );
 }
@@ -661,7 +658,7 @@ function StrikeZone({ pitches, footer }: { pitches: TrackRow[]; footer?: ReactNo
     <div className="rounded-md bg-surface px-3 py-2.5">
       <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
         <span className="font-semibold">本打席逐球追蹤</span>
-        <span className="text-muted">球種：{useModel ? "推算" : "官網分類"}</span>
+        <span className="text-muted">{useModel ? "推定球種" : "官網分類"}</span>
       </div>
       <div className="flex gap-3">
         {hasLocations && <svg viewBox="0 0 200 200" className="h-36 w-36 shrink-0" aria-label="本打席好球帶">
@@ -924,7 +921,7 @@ export default function GameBoard({ data, idx, setIdx, view = "pbp", onNavigate,
                 && <LiveCaptureNote capture={data.live_capture} eventNo={String(e.main_event_no ?? "")} />} />
             ) : (
               <div className="rounded-md bg-surface-2 px-4 py-3 text-xs text-muted">
-                此事件無對應逐球進壘資料（換人/局間或來源未收錄該打席）。
+                這個打席沒有逐球進壘資料。
                 {data.live_capture
                   && <LiveCaptureNote capture={data.live_capture} eventNo={String(e.main_event_no ?? "")} />}
               </div>
