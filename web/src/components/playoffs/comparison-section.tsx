@@ -3,12 +3,13 @@
 import { useState } from "react";
 
 import { ComparisonBar } from "@/components/split-bar";
-import { Card, InfoDot, TeamLogo } from "@/components/ui";
+import { Card, dotNotes, InfoDot, TeamLogo } from "@/components/ui";
 import {
   COMPARISON_COPY,
   COMPARISON_METHOD_HELP,
   T5_COPY,
   comparisonBarVM,
+  comparisonLimits,
   defaultScope,
   formatMetric,
   scopeHasTeams,
@@ -31,8 +32,8 @@ import { teamColor } from "@/lib/teams";
 // - `data == null` ⇒ 第 2 區錯誤態；不影響其他區。
 // - 輪詢只換 `data` props：範圍切換是元件內 state（初值見 `defaultScope`），資料更新不重置；清單以 metric key／
 //   team code／axis key 為 key，不 remount。
-// - 說明性注意事項⛔ 不在區內就地顯示：資料來源、樣本限制、方向圖例、具體缺值原因都在 `comparisonNotes(data)`
-//   交 S04 頁尾；格內只留「—」「待更新」與數值（含樣本數值，F1）。
+// - 說明性注意事項⛔ 不在區內就地顯示：資料來源、樣本限制、方向圖例、具體缺值原因都在標題旁圖標
+//   （`comparisonLimits(data)`）；格內只留「—」「待更新」與數值（含樣本數值，F1）。
 // - 數字、尺度、方向、排名都由後端 payload 給，元件只排字（PRD 前後端責任）；比較條換算在 `comparisonBarVM`。
 
 const SCOPES: ComparisonScopeKey[] = ["season_a", "head_to_head_a", "series"];
@@ -48,7 +49,7 @@ export function ComparisonSection({ data }: { data: ComparisonPayload | null }) 
     <section aria-labelledby="teams-heading" className="min-w-0 space-y-3">
       <div className="flex items-center gap-1.5">
         <h2 id="teams-heading" className="text-lg font-bold text-ink">{COMPARISON_COPY.heading}</h2>
-        <InfoDot label="隊伍比較計算說明" content={COMPARISON_METHOD_HELP} />
+        <InfoDot label="隊伍比較計算說明" {...dotNotes([COMPARISON_METHOD_HELP], comparisonLimits(data))} />
       </div>
       {data == null ? (
         <Card padding="p-3.5">

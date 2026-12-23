@@ -1,5 +1,6 @@
 // 進壘點散布（SVG，捕手視角）：好球帶近似框 + 每球依「結果」著色。圖例可點擊開關。
 "use client";
+import { Tooltip } from "@/components/tooltip";
 import { useState } from "react";
 import { ZONE_OUTCOME } from "@/lib/chart-theme";
 
@@ -71,9 +72,11 @@ export function ZoneScatter({ points, staticLegend = false }: { points: ZonePoin
             <span className="inline-block h-2 w-2 rounded-full" style={{ background: RESULT[k].color }} />{RESULT[k].label}
           </button>
         ))}
-        <span className="inline-flex items-center gap-1 text-faint" title="近似 Barrel：仰角8–40° 且初速≥145km/h">
-          <span className="text-ink">★</span>出色擊球
-        </span>
+        <Tooltip content="近似 Barrel：仰角8–40° 且初速≥145km/h">
+          <span aria-label="出色擊球" className="inline-flex items-center gap-1 text-muted">
+            <span className="text-ink">★</span>出色擊球
+          </span>
+        </Tooltip>
       </div>
     </div>
   );

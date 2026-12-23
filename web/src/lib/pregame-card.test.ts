@@ -7,6 +7,8 @@ import {
   PREGAME_COPY,
   formatProbability,
   pickPrimarySignal,
+  pregameModelNote,
+  pregameServingLimit,
   resolvePregameCard,
 } from "./pregame-card.ts";
 
@@ -134,10 +136,11 @@ test("方法頁連結固定指向 /methodology#pregame（anchor 契約單一來�
   }
 });
 
-test("模型 freshness 附註存在且語意為「模型資料至 N 季」", () => {
+test("標題旁圖標的平常說明帶實際訓練截止年；讀不到就只留前半句", () => {
   const model = resolvePregameCard(PREGAME_FIXTURES.available);
   assert.ok(model.status === "available");
-  assert.equal(model.trainedThroughText, "模型資料至 2025 季");
+  assert.equal(model.modelNote, "由模型估算，模型資料到 2025 季。");
+  assert.equal(pregameModelNote(null), "由模型估算。");
 });
 
 // —— serving 降級揭露（ML-OUTCOME-SIMPLE-LEAK2 紅線 5：所有渲染賽前勝率的介面）——
@@ -150,7 +153,7 @@ function availableWithServing(serving: Record<string, unknown> | undefined) {
   });
 }
 
-test("賽況頁卡片：三種 degradation 各自沿用與首頁／方法頁相同的說法", () => {
+test("賽況頁卡片：三種 degradation 各自的短句與首頁相同，不把版本問題說成沒過檢查", () => {
   const gateFailed = availableWithServing({
     status: "serving_previous",
     degradation: "gate_failed",
@@ -174,14 +177,13 @@ test("賽況頁卡片：三種 degradation 各自沿用與首頁／方法頁相�
   });
 
   assert.ok(gateFailed.status === "available" && gateFailed.servingNotice);
-  assert.ok(gateFailed.servingNotice.includes("未通過部署閘門"));
-  // 另外兩種的最新回測其實已通過閘門，不得誣賴它。
+  assert.equal(gateFailed.servingNotice, "目前用的模型不是最新回測的那一版。");
+  // 三種都不是「正在用的模型沒過檢查」，不得說成那樣。
   assert.ok(unknown.status === "available" && unknown.servingNotice);
-  assert.equal(unknown.servingNotice.includes("未通過部署閘門"), false);
-  assert.ok(unknown.servingNotice.includes("無法確認"));
+  assert.equal(unknown.servingNotice, "無法確認目前的模型是不是最新一版。");
   assert.ok(mismatch.status === "available" && mismatch.servingNotice);
-  assert.equal(mismatch.servingNotice.includes("未通過部署閘門"), false);
-  assert.ok(mismatch.servingNotice.includes("不一致"));
+  assert.equal(mismatch.servingNotice, "目前用的模型不是最新回測的那一版。");
+  assert.equal(pregameServingLimit({ status: "serving_previous", degradation: "gate_failed" }), gateFailed.servingNotice);
 });
 
 test("賽況頁卡片：serving_gate_failed 的 status 是 serving_current，照樣要出告示", () => {
@@ -194,8 +196,7 @@ test("賽況頁卡片：serving_gate_failed 的 status 是 serving_current，照
   });
 
   assert.ok(model.status === "available" && model.servingNotice, "不得因 status 正常就靜默");
-  assert.ok(model.servingNotice.includes("未通過部署閘門"));
-  assert.equal(model.servingNotice.includes("沿用"), false, "正在服務的就是這一版");
+  assert.equal(model.servingNotice, "這個模型沒有通過上線檢查，機率可能不準。");
   assert.ok(Number.isFinite(model.homeWinProbability), "降級是揭露，不是把卡片降成不可用");
 });
 

@@ -12,7 +12,8 @@
 import {
   formatProbability,
   pickPrimarySignal,
-  pregameServingNotice,
+  pregameModelNote,
+  pregameServingLimit,
   PREGAME_COPY,
   type PregameCardModel,
   type PregameItemSignal,
@@ -230,7 +231,7 @@ export type PregameModelAxis = AxisStatus & PregameServingMeta & {
   signals: Record<string, string> | null;
 };
 
-/** 首頁的降級告示。**只收 DailySummary**——簽章本身就是那條不變式：
+/** 首頁的降級短句（收在賽程標題旁的圖標，#498 H1）。**只收 DailySummary**——簽章本身就是那條不變式：
  *  告示描述的是本頁正在顯示的那些點機率，因此只能由產生那些機率的同一份 response 推導。
  *
  *  iteration 3 的競態就是繞過這一點：首頁顯示 dailySummary（當時快取 120 秒）的舊機率，
@@ -253,7 +254,7 @@ export function summaryWithTeamNames(summary: DailySummary): DailySummary {
 }
 
 export function homePregameNotice(summary: DailySummary): string | null {
-  return pregameServingNotice(summary.availability.pregame_model);
+  return pregameServingLimit(summary.availability.pregame_model);
 }
 
 // —— 賽前卡 adapter ——
@@ -262,12 +263,6 @@ export function homePregameNotice(summary: DailySummary): string | null {
 // 不改動該檔；避免為首頁再打一支 /api/v1/outcome/pregame。
 
 const PREGAME_HREF = methodologyHref("pregame");
-
-function trainedThroughText(trainedThrough: number | null): string | null {
-  return trainedThrough != null
-    ? `${PREGAME_COPY.trainedThroughPrefix} ${trainedThrough} ${PREGAME_COPY.trainedThroughSuffix}`
-    : null;
-}
 
 /** 永不 throw、永不造 50%；缺場次 pregame（如二軍或 latest 場次）視為不支援。 */
 export function resolvePregameFromDaily(
@@ -288,8 +283,8 @@ export function resolvePregameFromDaily(
         homeWinProbability: p,
         probabilityText: formatProbability(p),
         primarySignal: pickPrimarySignal(pregame.signals ?? {}),
-        trainedThroughText: trainedThroughText(trainedThrough),
-        // 首頁一次列多場，告示由 DailyHub 在列表上方顯示一次（homePregameNotice，
+        modelNote: pregameModelNote(trainedThrough),
+        // 首頁一次列多場，降級由 DailyHub 收在賽程標題旁的圖標一次（homePregameNotice，
         // 同樣出自這份 summary），不在每張卡重複同一句話。
         servingNotice: null,
         methodologyHref: PREGAME_HREF,

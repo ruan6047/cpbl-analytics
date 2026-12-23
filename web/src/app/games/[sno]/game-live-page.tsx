@@ -24,7 +24,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { clientGet, detail } from "@/lib/client";
 import GameBoard, { type Live } from "@/components/game-board";
-import { Card, Notice, Skeleton, ErrorState, EmptyState, PlayerLink, ENTITY_LINK, StatusBadge } from "@/components/ui";
+import { Card, InfoDot, Notice, Skeleton, ErrorState, EmptyState, PlayerLink, ENTITY_LINK, StatusBadge } from "@/components/ui";
 import { Postmark, Scoreline, Serial } from "@/components/postmark";
 import { phaseTone, taipeiTime } from "@/lib/daily-summary";
 import BoxTabs, { type BoxTab } from "./box-tabs";
@@ -408,7 +408,9 @@ export default function GameLivePage() {
       </p>
       {notNeeded
         ? <p data-testid="postseason-not-needed" className="text-muted">系列已分出勝負，依規章「剩餘比賽取消」，這一場不舉行。</p>
-        : postseasonSlot?.conditional && <p className="text-muted"><b className="font-bold text-ink">如有必要</b>：系列若提前分出勝負，這一場就不舉行。</p>}
+        : postseasonSlot?.conditional && <p className="flex items-center gap-1">
+            <b className="font-bold">如有必要</b><InfoDot label="如有必要說明" content="系列提前分出勝負，這一場就不打。" />
+          </p>}
       <Link href={playoffsGameHref(season, gameKind, Number(sno))} className="inline-flex min-h-11 items-center font-semibold text-accent underline">季後賽專頁：本場詳情 →</Link>
     </div>
   ) : null;
@@ -478,7 +480,7 @@ export default function GameLivePage() {
         : <Link href={entry.href} className="min-h-11 py-3 text-sm font-semibold text-accent underline">{entry.text}</Link>}</div>}
       {liveInterrupted && (
         <Notice className="mb-3" label="更新中斷">
-          即時更新暫時中斷；畫面保留最後一次成功賽況，恢復連線後會自動續接。
+          即時更新暫時中斷，目前是最後一次收到的賽況。
         </Notice>
       )}
 
@@ -525,14 +527,11 @@ export default function GameLivePage() {
               <WinProbChart items={wp ?? []}
                 homeName={String(g.home_team_name)} awayName={String(g.away_team_name)}
                 homeColor={teamColor(String(g.home_team_code ?? ""))} onSelect={jumpToPa} />
-              {/* WP 曲線誠實註記（UX-WP-DISCLOSURE1）：文案事實基準凍結於卡面，
-                  數字出自 GAME-RECAP-WP-VAL1/CAL1 時間外驗證；連結至方法頁對應節。 */}
+              {/* 限制收在曲線標題旁的圖標（WinProbChart）；圖標不放連結，方法頁入口留在這裡。 */}
               {(wp?.length ?? 0) >= 4 && (
                 <p className="-mt-2 px-1 text-xs leading-relaxed text-muted">
-                  局面勝率：僅依比分・壘位・出局數與歷史主場優勢推算，未含兩隊戰力與先發投手；
-                  領先／落後方極端區間有已知 ±4–6 個百分點偏差。
                   <Link href={methodologyHref("winprob-validation")}
-                    className="ml-1 whitespace-nowrap underline decoration-line underline-offset-2 hover:text-accent">
+                    className="whitespace-nowrap underline decoration-line underline-offset-2 hover:text-accent">
                     驗證與已知限制 →
                   </Link>
                 </p>

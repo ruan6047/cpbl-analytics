@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { clientGet } from "@/lib/client";
 import { DataTable, type Column } from "@/components/table";
-import { ENTITY_LINK, Skeleton, EmptyState } from "@/components/ui";
+import { ENTITY_LINK, InfoDot, Skeleton, EmptyState } from "@/components/ui";
 
 type Index = {
   season: number;
@@ -50,12 +50,9 @@ export default function UmpiresPage() {
 
   return (
     <div>
-      <header className="mb-6">
+      <header className="mb-6 flex items-center gap-2">
         <h1 className="text-[24px] font-bold leading-tight tracking-[0.04em] text-ink md:text-[26px]">裁判索引</h1>
-        <p className="mt-1.5 text-sm text-muted">
-          本季主審執法場次與逐球追蹤覆蓋，可進入個人執法紀錄。這是中性索引，
-          <b className="font-semibold text-ink">非優劣排行</b>：依執法場次排序，不評判好壞球判決準確度。
-        </p>
+        <InfoDot label="裁判索引說明" content={["依執法場次排序，不是優劣排行。", "有些球場沒有設備，逐球追蹤場次會比較少。"]} />
       </header>
 
       {error ? (
@@ -63,20 +60,13 @@ export default function UmpiresPage() {
       ) : data === null ? (
         <Skeleton className="h-64 rounded-xl" />
       ) : (
-        <>
-          <DataTable
-            columns={cols}
-            rows={data.items}
-            rowKey={(u) => u.umpire}
-            dense
-            emptyText="本季尚無主審執法紀錄。"
-          />
-          <p className="mt-3 text-[11px] leading-normal text-faint">
-            「逐球追蹤」＝該主審有 TrackMan 逐球資料的場次數（設備為球場端、覆蓋不全，2026 起才有）。
-            單場好壞球判決分布為描述性視覺化，置於各場賽事詳情頁的「主審判決」；
-            固定規則好球帶僅作空間參考、未依打者身高調整，非官方評判。
-          </p>
-        </>
+        <DataTable
+          columns={cols}
+          rows={data.items}
+          rowKey={(u) => u.umpire}
+          dense
+          emptyText="本季尚無主審執法紀錄。"
+        />
       )}
     </div>
   );

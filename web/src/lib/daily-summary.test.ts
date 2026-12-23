@@ -64,7 +64,7 @@ test("available pregame 解出點機率＋主訊號，無區間欄位", () => {
   assert.ok(m.primarySignal, "應挑出主訊號");
   assert.equal(m.primarySignal?.key, "starter_era_diff"); // suppression 群優先
   assert.equal(m.primarySignal?.favors, "home"); // raw<0 且 lower_favors_home → 利主隊
-  assert.equal(m.trainedThroughText, "模型資料至 2025 季");
+  assert.equal(m.modelNote, "由模型估算，模型資料到 2025 季。");
   assert.ok(!("model_interval_90" in m), "卡片模型不得帶區間欄位");
 });
 
@@ -278,9 +278,8 @@ test("首頁：serving_gate_failed 同樣要揭露", () => {
     }),
   );
 
-  assert.ok(notice, "首頁不得因為 status=serving_current 就靜默");
-  assert.ok(notice.includes("未通過部署閘門"));
-  assert.equal(notice.includes("沿用"), false);
+  // 首頁圖標用短句（#498 H1）；status=serving_current 也不得靜默。
+  assert.equal(notice, "這個模型沒有通過上線檢查，機率可能不準。");
 });
 
 test("gate_failed 與 serving_gate_failed 的說法不可互換", () => {

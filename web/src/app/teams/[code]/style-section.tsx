@@ -16,6 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { InfoDot } from "@/components/ui";
 import { legacyAngleTick } from "@/components/polar-angle-tick";
 import { chartAxis, chartTooltip, useChartTheme } from "@/lib/chart-theme";
 import {
@@ -91,7 +92,7 @@ export function TeamStyleSection({ data, defaultYear }: {
 
   // 歷史逐季（需求方 2026-07-27 續審裁定）：畫「原始值」＋同圖疊當季聯盟平均參考線
   // （讓聯盟環境逐年變化看得見，避免把年代效應誤讀成球隊變化）；z 與排名退 tooltip。
-  // discipline 複合軸無單一 raw（凍結 spec），該軸退回 z 呈現並以 caption 說明。
+  // discipline 複合軸無單一 raw（凍結 spec），該軸退回 z 呈現（畫法說明在方法頁，#498）。
   // 聯盟基準的呈現契約（raw＝均線序列／z＝標示 y=0）由 buildHistoryVM 給定並經
   // 測試釘住——元件只認 vm，不得自行決定畫不畫（第四批回歸的防再犯）。
   const historyCopy = TEAM_STYLE_COPY[historyAxis];
@@ -110,14 +111,14 @@ export function TeamStyleSection({ data, defaultYear }: {
 
   return (
     <section>
-      <h2 className="mb-1 flex flex-wrap items-center gap-2 text-lg font-bold tracking-[0.04em]">
-        {S.title}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-bold tracking-[0.04em]">{S.title}</h2>
+        <InfoDot label={S.infoLabel} content={S.infoNotes} />
         <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted">{S.scopeBadge}</span>
         {season?.in_progress && (
           <span className="pm-st pm-st--sample pm-st--sm">{S.inProgressBadge}</span>
         )}
-      </h2>
-      <p className="mb-3 text-[11px] text-faint">{S.subtitle}</p>
+      </div>
 
       {/* 季選擇（client 端切換；資料已全量在手，不重抓） */}
       {years.length > 1 && (
@@ -149,15 +150,11 @@ export function TeamStyleSection({ data, defaultYear }: {
                   </RadarChart>
                 </ResponsiveContainer>
               </div>
-              <p className="mt-1 text-center text-[10px] text-faint">{S.radarCaption}</p>
             </div>
 
             {/* 軸明細：raw＋聯盟排名＋語意標注 */}
             <div className="rounded-md bg-surface p-4 lg:col-span-3">
-              <div className="mb-1 flex items-baseline gap-2">
-                <h3 className="text-sm font-bold text-ink">{S.detailHeading}</h3>
-                <span className="text-[10px] text-faint">{S.detailCaption}</span>
-              </div>
+              <h3 className="mb-1 text-sm font-bold text-ink">{S.detailHeading}</h3>
               <ul className="divide-y divide-line">
                 {data.axes.map((a) => {
                   const v = season.axes[a.key];
@@ -174,13 +171,6 @@ export function TeamStyleSection({ data, defaultYear }: {
                         <span className="text-xs text-muted tabular-nums">{S.rankLabel(v.rank, season.n_teams)}</span>
                         <span className="w-12 text-right font-mono text-sm tabular-nums text-ink">{formatZ(v.z)}</span>
                       </span>
-                      {(copy.desc || copy.note) && (
-                        <span className="w-full text-[10px] text-faint">
-                          {copy.desc}
-                          {copy.desc && copy.note ? "・" : ""}
-                          {copy.note}
-                        </span>
-                      )}
                     </li>
                   );
                 })}
@@ -190,10 +180,7 @@ export function TeamStyleSection({ data, defaultYear }: {
 
           {/* 歷史逐季：單軸原始值折線＋聯盟平均參考線＋教練時間標記（約束 2：分段維持逐季） */}
           <div className="rounded-md bg-surface p-4">
-            <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <h3 className="text-sm font-bold text-ink">{S.historyHeading}</h3>
-              <span className="text-[10px] text-faint">{rawMode ? S.historyCaption : S.historyCaptionZ}</span>
-            </div>
+            <h3 className="mb-2 text-sm font-bold text-ink">{S.historyHeading}</h3>
             <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label={S.axisSelectorLabel}>
               {data.axes.map((a) => (
                 <button key={a.key} type="button" onClick={() => setHistoryAxis(a.key)}
@@ -310,7 +297,6 @@ export function TeamStyleSection({ data, defaultYear }: {
                   ))}
                 </span>
               )}
-              <span>{S.managerFootnote}</span>
               {inProgressYears.length > 0 && <span>{S.inProgressNote(inProgressYears)}</span>}
             </div>
           </div>

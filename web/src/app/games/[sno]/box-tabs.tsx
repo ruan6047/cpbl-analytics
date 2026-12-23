@@ -16,7 +16,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { detail, type StatRow } from "@/lib/client";
 import { fmtIPParts } from "@/lib/format";
-import { Card, PlayerLink, TeamLogo, Skeleton, ErrorState, EmptyState, ENTITY_LINK } from "@/components/ui";
+import { Card, InfoDot, PlayerLink, TeamLogo, Skeleton, ErrorState, EmptyState, ENTITY_LINK } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { chartAxis, chartTooltip, useChartTheme } from "@/lib/chart-theme";
 import { teamColor, teamShort } from "@/lib/teams";
@@ -174,7 +174,7 @@ function LegendRow({ awayName, homeName, ac, hc }: { awayName: string; homeName:
 // 手刻對比條（取代 recharts 蝴蝶條——負值堆疊+LabelList 行為不可控）：
 // 中央分軸、客左主右、列內以 max 正規化；粗體＝較佳方（lowBetter 反向）。
 type CmpItem = {
-  label: string; note?: string; a: number | null; h: number | null;
+  label: string; a: number | null; h: number | null;
   fmt: (v: number) => string; subA?: string; subH?: string; lowBetter?: boolean;
 };
 function CompareRows({ items, ac, hc }: { items: CmpItem[]; ac: string; hc: string }) {
@@ -194,7 +194,6 @@ function CompareRows({ items, ac, hc }: { items: CmpItem[]; ac: string; hc: stri
               </span>
               <span className="whitespace-nowrap text-center text-muted">
                 {row.label}
-                {row.note && <span className="ml-1 text-[9px] text-faint">{row.note}</span>}
               </span>
               <span className={`text-right font-mono tabular-nums ${better(row.h, row.a) ? "font-bold text-ink" : "text-muted"}`}>
                 {row.subH && <span className="mr-1 font-sans text-[9px] font-normal text-faint">{row.subH}</span>}
@@ -212,11 +211,11 @@ function CompareRows({ items, ac, hc }: { items: CmpItem[]; ac: string; hc: stri
   );
 }
 
-function ChartCard({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+function ChartCard({ title, note, dot, children }: { title: string; note?: string; dot?: React.ReactNode; children: React.ReactNode }) {
   return (
     <Card padding="p-3" className="min-w-0">
-      <div className="mb-1.5 flex items-baseline justify-between gap-2 px-1">
-        <span className="text-sm font-semibold">{title}</span>
+      <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+        <span className="inline-flex items-center gap-1 text-sm font-semibold">{title}{dot}</span>
         {note && <span className="text-[10px] text-faint">{note}</span>}
       </div>
       {children}
@@ -399,15 +398,15 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
     { label: "上壘率", a: rates.a.obp, h: rates.h.obp, fmt: rate3 },
     { label: "長打率", a: rates.a.slg, h: rates.h.slg, fmt: rate3 },
     { label: "得點圈打擊率", a: rates.a.risp, h: rates.h.risp, fmt: rate3, subA: rates.a.rispTxt, subH: rates.h.rispTxt },
-    { label: "得分效率", note: "得分÷上壘人次", a: rates.a.eff, h: rates.h.eff, fmt: pct0 },
-    { label: "三振率", note: "越低越好", a: rates.a.kr, h: rates.h.kr, fmt: pct0, lowBetter: true },
+    { label: "得分效率", a: rates.a.eff, h: rates.h.eff, fmt: pct0 },
+    { label: "三振率", a: rates.a.kr, h: rates.h.kr, fmt: pct0, lowBetter: true },
   ];
   const pitRows: CmpItem[] = [
     { label: "好球率", a: pRates.a.strike, h: pRates.h.strike, fmt: pct0 },
     { label: "首球好球率", a: pRates.a.fps, h: pRates.h.fps, fmt: pct0 },
-    { label: "揮空率", note: "揮空÷揮擊", a: pRates.a.whiff, h: pRates.h.whiff, fmt: pct0 },
-    { label: "每打席用球", note: "越低越省", a: pRates.a.ppa, h: pRates.h.ppa, fmt: (v) => v.toFixed(1), lowBetter: true },
-    { label: "WHIP", note: "每局被上壘", a: pRates.a.whip, h: pRates.h.whip, fmt: (v) => v.toFixed(2), lowBetter: true },
+    { label: "揮空率", a: pRates.a.whiff, h: pRates.h.whiff, fmt: pct0 },
+    { label: "每打席用球", a: pRates.a.ppa, h: pRates.h.ppa, fmt: (v) => v.toFixed(1), lowBetter: true },
+    { label: "WHIP", a: pRates.a.whip, h: pRates.h.whip, fmt: (v) => v.toFixed(2), lowBetter: true },
   ];
 
   // C3 投手用球（堆疊：好球=隊色、壞球=同隊 tint；好球=總−壞）
@@ -461,19 +460,21 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
       {tab === "ana" && (
         <div className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
-            <ChartCard title="進攻效率" note="單場小樣本・粗體＝較佳方">
+            {/* 進攻、投手兩張卡共用這一顆 */}
+            <ChartCard title="進攻效率" dot={<InfoDot label="進攻與投手效率說明" content={[
+              "只有一場，數字起伏大。粗體是較好的一方。", "得分效率＝得分÷上壘人次；揮空率＝揮空÷揮擊。"]} />}>
               <div className="mb-2 px-1"><LegendRow awayName={awayName} homeName={homeName} ac={awayColor} hc={homeColor} /></div>
               <CompareRows items={offRows} ac={awayColor} hc={homeColor} />
             </ChartCard>
 
-            <ChartCard title="投手效率" note="首球/揮空自逐球事件重建">
+            <ChartCard title="投手效率">
               <div className="mb-2 px-1"><LegendRow awayName={awayName} homeName={homeName} ac={awayColor} hc={homeColor} /></div>
               <CompareRows items={pitRows} ac={awayColor} hc={homeColor} />
             </ChartCard>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <ChartCard title="投手用球" note="實色=好球（含界內）、淡色=壞球">
+            <ChartCard title="投手用球" note="實色好球・淡色壞球">
               <ResponsiveContainer width="100%" height={Math.max(120, 36 + c3.length * 28)}>
                 <BarChart data={c3} layout="vertical" margin={{ top: 0, right: 28, bottom: 0, left: -4 }} barSize={13}>
                   <CartesianGrid strokeDasharray="3 3" stroke={ct.line} horizontal={false} />
@@ -497,7 +498,7 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
                 {trackingPendingMessage(data.live_snapshot)}
               </div>
             ) : data.has_tracking ? (
-              <ChartCard title="擊球落點" note="InPlay 擊球・依結果著色">
+              <ChartCard title="擊球落點">
                 <div className="mb-2 flex gap-1 px-1">
                   {(["1", "2"] as const).map((s) => (
                     <button key={s} onClick={() => setSprayTeam(s)}
@@ -537,21 +538,20 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
                 <Card padding="" className="overflow-hidden">
                   <div className="bg-surface-2 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                     <div>
-                      <span className="font-bold text-ink">主審{" "}
+                      <span className="inline-flex items-center gap-1 font-bold text-ink"><span>主審{" "}
                         <Link
                           href={`/people/umpire/${encodeURIComponent(data.detail?.head_umpire ?? "")}`}
                           className={ENTITY_LINK}
                         >
                           {data.detail?.head_umpire}
                         </Link>{" "}
-                        判決分布
+                        判決分布</span>
+                        <InfoDot label="主審判決說明" content={["由逐球追蹤推算，非官方，也不評判判決對錯。",
+                          "方框是固定大小的好球帶，沒有依打者身高調整。"]} />
                       </span>
                       <span className="ml-3 text-[11px] text-faint">
                         中華職棒 {umpCard.season} 球季　編號 {data.game?.game_sno}
                       </span>
-                    </div>
-                    <div className="text-[11px] text-faint bg-surface border border-line rounded px-2 py-0.5">
-                      推算、非官方
                     </div>
                   </div>
 
@@ -571,12 +571,7 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
                   </div>
 
                   <div className="p-4">
-                    <div className="mb-2 text-xs font-semibold text-muted flex flex-col gap-0.5">
-                      <span>判決位置分布</span>
-                      <span className="font-normal text-faint text-[10px]">
-                        每點為一次好壞球判決（捕手視角）；方框＝規則好球帶，僅作空間參考、未依打者身高調整。
-                      </span>
-                    </div>
+                    <div className="mb-2 text-xs font-semibold text-muted">判決位置分布</div>
                     <div className="flex justify-center">
                       <svg viewBox={`0 0 ${W} ${H}`} role="img"
                         aria-label={`主審單場好壞球判決位置分布：判好球 ${umpCard.summary.called_strikes} 球、判壞球 ${umpCard.summary.called_balls} 球`}
@@ -609,9 +604,6 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
                   {trackingEmptyMessage(data.live_snapshot ?? null, "無主審判決分布")}
                 </EmptyState>
               )}
-              <div className="text-[10px] text-faint leading-normal mt-2">
-                * 註：主審好壞球判決分布為非官方自動化推算，為<b className="font-semibold">描述性</b>呈現，非評判、非排行。好球帶採固定規則寬度（約外邊 22.0 cm）、高度採 TrackMan 固定邊界，未依每位打者實際蹲姿／身高個體化調整，僅作散點的空間參考。
-              </div>
             </>
           )}
         </div>

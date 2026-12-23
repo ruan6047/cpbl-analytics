@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import ComparisonSectionDefault, { ComparisonSection, ComparisonView } from "./comparison-section.tsx";
 import {
-  COMPARISON_COPY, NOTE_COPY, comparisonNotes, type ComparisonPayload, type ComparisonScopeKey,
+  COMPARISON_COPY, type ComparisonPayload, type ComparisonScopeKey,
 } from "@/lib/playoffs-comparison.ts";
 
 // #287 WP6b：第 2 區元件（#285 掛點契約 r3 §2）。fixture＝卡號隔離庫真實資料的 reader 輸出
@@ -68,12 +68,10 @@ test("T5 gated by S02 series_status: hidden while series undecided (審核 F1)",
   assert.match(view(p2025, "series"), /data-t5=""/); // 同一底稿 decided ⇒ 出現
 });
 
-test("no explanatory notes rendered in the area: footer texts never appear in cells", () => {
+test("no explanatory notes rendered in the area: reasons live in the heading dot", () => {
   const all = [view(p2025, "season_a"), view(p2025, "head_to_head_a"), view(p2025, "series"),
     view(p2026, "season_a"), view(p2026, "series")].map(text).join(" ");
-  for (const n of comparisonNotes(p2025)) assert.ok(!all.includes(n.text), n.key);
-  for (const v of Object.values(NOTE_COPY)) if (typeof v === "string") assert.ok(!all.includes(v));
-  assert.doesNotMatch(all, /數值高較好|數值低較好|只計已到|來源已更正|尚未建置|box 尚未送達/);
+  assert.doesNotMatch(all, /數值高較好|數值低較好|只計已到|來源已更正|尚未建置|box 尚未送達|只算 \d+ 場|算不出來/);
 });
 
 test("short statuses only: 未開打, 待更新, 對戰組合待定", () => {
@@ -104,7 +102,7 @@ test("missing metric cell shows only —", () => {
   assert.doesNotMatch(text(html), /樣本為 0/);
 });
 
-test("registry: #teams 一筆＝本卡端點、元件、every_round、notes（契約 r3 §4）", async () => {
+test("registry: #teams 一筆＝本卡端點、元件、every_round（契約 r3 §4）", async () => {
   const { PLAYOFFS_AREAS } = await import("./area-registry.ts");
   const { COMPARISON_AREA } = await import("@/lib/playoffs-comparison-area.ts");
   const teams = PLAYOFFS_AREAS.filter((r) => r.id === "teams");
@@ -113,5 +111,4 @@ test("registry: #teams 一筆＝本卡端點、元件、every_round、notes（�
   assert.equal(COMPARISON_AREA.Section, ComparisonSection);
   assert.equal(COMPARISON_AREA.refresh, "every_round");
   assert.equal(COMPARISON_AREA.path(2026, "C"), "/api/v1/playoffs/comparison?season=2026&series=C");
-  assert.deepEqual(COMPARISON_AREA.notes!(null), comparisonNotes(null));
 });

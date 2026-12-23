@@ -165,7 +165,7 @@ export const LEVEL_TEXT: Record<LoadLevel, string> = {
   medium: "中負荷",
   low: "低負荷",
   unknown: "未知",
-  starter_exempt: "先發投手，不套用牛棚負荷燈號",
+  starter_exempt: "先發",
 };
 
 /** 燈號色（設計系統 token）：紅＝down、橘＝strike、綠＝ball、灰＝faint；先發不套燈號＝無色。 */
@@ -188,8 +188,6 @@ export function triggerText(t: { metric: LoadMetric; value: number; threshold: n
     case "Q": return `今日已登板 ${t.value} 次（≥${t.threshold}）`;
   }
 }
-
-export const ROSTER_ROLE_TEXT = "角色為本站註記，非官方數據";
 
 /** 台北時間「10/17 16:05」；無值回 null。 */
 export function taipeiTime(iso: string | null | undefined): string | null {

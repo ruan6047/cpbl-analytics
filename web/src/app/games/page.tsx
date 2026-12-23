@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PostseasonRefreshHint } from "@/components/postseason-refresh-hint";
 import { taipeiDate } from "@/lib/taipei-date";
 import { TaipeiDayRefresh } from "@/components/taipei-day-refresh";
-import { TeamLogo, StatusBadge, EmptyState, SourceUnavailable, type StatusTone } from "@/components/ui";
+import { InfoDot, TeamLogo, StatusBadge, EmptyState, SourceUnavailable, type StatusTone } from "@/components/ui";
 import { SectionTitle } from "@/components/postmark";
 import { LevelYearNav } from "@/components/level-year-nav";
 import { NavBarRow, StickyNavBar } from "@/components/sticky-nav-bar";
@@ -15,7 +15,7 @@ import { teamFullName, teamNamesFromGames, withGameTeamNames } from "@/lib/teams
 import { LiveCalendarGame } from "@/components/live-calendar-game";
 import { PostseasonExplainer, slotGameLabel } from "@/components/postseason-series";
 import { POST_LABEL, calendarPostseasonIndex, calendarPostseasonLabel } from "@/lib/calendar-postseason";
-import { AnnouncedCompact, AnnouncedMobile, PostseasonCalendarLegend } from "@/components/postseason-calendar";
+import { AnnouncedCompact, AnnouncedMobile, PostseasonCalendarLegend, calendarNotes } from "@/components/postseason-calendar";
 import { announcementFor } from "@/lib/postseason-announcement";
 import { calendarNotNeeded } from "@/lib/calendar-status";
 import { COVERAGE_COPY, hasScheduleChange, scheduleChangeCopy, scheduleChanges } from "@/lib/daily-summary";
@@ -183,14 +183,12 @@ export default async function GamesPage({
       {journey && <PostseasonRefreshHint journey={journey} />}
       {journey && changeCopy && (
         <p data-testid="schedule-change-pending" role="status" className="mb-3 text-xs leading-relaxed text-down">
-          <b className="font-bold">{changeCopy.label}</b>：{changeCopy.detail}・官方賽程已異動，本站正式資料尚未反映，以官方賽程為準。
+          <b className="font-bold">{changeCopy.label}</b>：{changeCopy.detail}・賽程已異動，以官方為準。
         </p>
       )}
       <header className="mb-5">
         <SectionTitle as="h1" date={season ?? selectedYear ?? undefined} cue={kind === "D" ? "二軍" : "一軍・季後賽"}>賽程與賽況</SectionTitle>
-        <p className="-mt-1 text-sm text-muted">
-          {hasDetail ? "月曆檢視；點任一場看逐局比分與逐打席賽況（play-by-play）。" : "2018 年前僅逐場結果（無逐局/逐打席）。"}
-        </p>
+        {!hasDetail && <p className="-mt-1 text-sm text-muted">2018 年前只有比分</p>}
       </header>
 
       {/* 一體式多軸導覽欄（§4.3 第三例）：隊伍篩選（隊徽 chip 群，§9.3）＋kind/year controls
@@ -238,16 +236,17 @@ export default async function GamesPage({
         {canPrev ? (
           <Link href={qs({ month: prevM })} aria-label="上個月" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line-strong text-sm text-ink hover:bg-surface-2">←</Link>
         ) : <span aria-hidden="true" className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-faint opacity-50">←</span>}
-        <div className="min-w-[8rem] text-center font-[family-name:var(--font-wide)] text-xl font-extrabold [font-stretch:85%]">{my} 年 {mm} 月</div>
+        <div className="flex min-w-[8rem] items-center justify-center gap-2">
+          <span className="font-[family-name:var(--font-wide)] text-xl font-extrabold [font-stretch:85%]">{my} 年 {mm} 月</span>
+          <InfoDot label="月曆說明" content={calendarNotes({ announced: cells.some((c) => c.ann.length > 0), reserve: cells.some((c) => c.reserve) })} />
+        </div>
         {canNext ? (
           <Link href={qs({ month: nextM })} aria-label="下個月" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line-strong text-sm text-ink hover:bg-surface-2">→</Link>
         ) : <span aria-hidden="true" className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-faint opacity-50">→</span>}
       </div>
 
-      {/* 季後（#237 驗收 3、5）：「公告安排」與資訊截至在月曆上方說一次，格內不再逐格重複。 */}
-      {journey && monthHasPostseason && (
-        <PostseasonCalendarLegend journey={journey} announced={cells.flatMap((c) => c.ann)} />
-      )}
+      {/* 季後（#237 驗收 3、5）：資訊截至在月曆上方說一次；虛線框、點線框的意思在月份標題旁的圖標（#498）。 */}
+      {journey && monthHasPostseason && <PostseasonCalendarLegend journey={journey} />}
 
       {/* 月曆 (桌機版) */}
       <div className="hidden md:block overflow-x-auto">
@@ -413,7 +412,7 @@ export default async function GamesPage({
                   <div key={`${g.kind_code}-${g.game_sno}`}>{body}</div>
                 );
               })}
-              {c.ann.map((s) => <AnnouncedMobile key={s.key} s={s} asOf={journey?.dataAsOf ?? null} />)}
+              {c.ann.map((s) => <AnnouncedMobile key={s.key} s={s} />)}
               {c.reserve && <p className="rounded-sm border border-dotted border-line-strong p-3 text-xs text-muted">{POSTSEASON_COPY.reserveDay}</p>}
             </div>
           </div>
@@ -429,10 +428,6 @@ export default async function GamesPage({
       )}
       </>
       )}
-
-      <p className="mt-4 text-center text-xs text-muted">
-        中央為狀態（完賽／延賽／保留／未開打）・粗體＝勝方・完賽附 MVP／勝投，未開打附先發對決；「補賽／續賽」＝改期後打完
-      </p>
     </div>
   );
 }

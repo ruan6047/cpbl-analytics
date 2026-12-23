@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FarmChampionshipsTable } from "@/components/farm-championships";
 import { DataTable, type Column } from "@/components/table";
-import { ActivePill, GonePill, Notice, PlayerLink, SourceUnavailable, TeamBadge, TeamLogo } from "@/components/ui";
+import { ActivePill, GonePill, InfoDot, Notice, PlayerLink, SourceUnavailable, TeamBadge, TeamLogo } from "@/components/ui";
 import { api } from "@/lib/api";
 import { settle } from "@/lib/fetch-result";
 import { teamFullName } from "@/lib/teams";
@@ -194,7 +194,7 @@ export default async function RecordsPage() {
           ) : covComplete && dynasties.length ? (
             <DynastyChart rows={dynastyRows} regular={regular} regularUnavailable={!fr} />
           ) : (
-            <Notice>{ch.note ?? "冠軍資料尚未補齊，暫不呈現累計王朝排行。"}</Notice>
+            <Notice>冠軍資料還沒補齊，暫不列累計排行。</Notice>
           )}
         </section>
       ),
@@ -203,8 +203,15 @@ export default async function RecordsPage() {
       label: "二軍總冠軍",
       content: (
         <section aria-labelledby="farm-champions">
-          <h2 id="farm-champions" className="sr-only">二軍歷年總冠軍</h2>
-          {fcR.ok ? <FarmChampionshipsTable data={fcR.data} /> : <SourceUnavailable label="二軍總冠軍" />}
+          {fcR.ok ? (
+            <FarmChampionshipsTable data={fcR.data}
+              heading={<h2 id="farm-champions" className="text-sm font-semibold text-ink">二軍歷年總冠軍</h2>} />
+          ) : (
+            <>
+              <h2 id="farm-champions" className="sr-only">二軍歷年總冠軍</h2>
+              <SourceUnavailable label="二軍總冠軍" />
+            </>
+          )}
         </section>
       ),
     },
@@ -227,7 +234,7 @@ export default async function RecordsPage() {
           {psR.ok ? (
             <>
               <DataTable columns={postseasonColumns} rows={psR.data.teams} rowKey={(r) => r.team_code} dense />
-              <p className="mt-2 text-[11px] text-faint">一軍季後賽（台灣大賽＋挑戰賽）全史；亞軍＝台灣大賽敗者，依勝率排序。</p>
+              <p className="mt-2 text-[11px] text-faint">台灣大賽＋挑戰賽</p>
             </>
           ) : <SourceUnavailable label="季後賽紀錄" />}
         </section>
@@ -270,8 +277,11 @@ export default async function RecordsPage() {
           <h2 id="team-records" className="sr-only">例行賽紀錄集錦</h2>
           {trR.ok ? (
             <>
+              <div className="mb-2 flex items-center gap-2 text-xs text-muted">
+                <span>一軍例行賽全史</span>
+                <InfoDot label="紀錄集錦說明" content="連勝、連敗、連續完封只算同一季；連勝、連敗遇和局中斷。" />
+              </div>
               <DataTable columns={teamRecordColumns} rows={trR.data.records} rowKey={(r) => r.label} dense />
-              <p className="mt-2 text-[11px] text-faint">全史；連勝／連敗／連續完封為單季內、和局中斷。以當年隊名歸屬。</p>
             </>
           ) : <SourceUnavailable label="紀錄集錦" />}
         </section>

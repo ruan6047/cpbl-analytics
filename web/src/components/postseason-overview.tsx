@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PostseasonRefreshHint } from "@/components/postseason-refresh-hint";
 import { nextPreviewLink, recapReportLink } from "@/lib/between-games";
-import { Card, StatusBadge, TeamLogo, type StatusTone } from "@/components/ui";
+import { Card, InfoDot, StatusBadge, TeamLogo, type StatusTone } from "@/components/ui";
 import { displayTeamName, slotDay, slotGameLabel } from "@/components/postseason-series";
 import type { RosterLead } from "@/lib/postseason-announcement";
 import type { JourneySeries, JourneySlot, PostseasonJourney, SideTally, SlotStatus } from "@/lib/postseason-journey";
@@ -19,11 +19,11 @@ import { hasScheduleChange, scheduleChangeCopy, type ScheduleChange, type WithSc
 // 當季季後總覽（#237）。需求方：「資料太多重複」「可以將挑戰賽跟台灣大賽分開來」。
 // 兩個系列各自一個分頁（?ps=E|C，純連結、無用戶端狀態），每頁只有一套：進度 → 晉級關係 → 該系列賽程。
 // 資訊責任位置（同一頁只出現一次）：
-// - 資訊截至、「官方公告賽程」：標題列。
+// - 資訊截至、「官方公告」：標題列；公告安排與登錄名單的說明在標題旁的圖標（#498）。
 // - 誰領先、還差幾勝：進度列（大字勝場＋勝場格）。
 // - 下一場：賽程清單裡標「下一場」的那一列，不另開一塊。
 // - 「如有必要」的意思：清單下方一行；每場只掛標籤。
-// - 台灣大賽 G3／G4 球場分支：台灣大賽分頁清單下方一行；場次列只寫「球場依挑戰賽勝隊而定」。
+// - 台灣大賽 G3／G4 球場分支：台灣大賽分頁清單下方一行；場次列只寫「球場待定」。
 // - 登錄名單來源線索：賽程卡下方一行，各系列各自一版（#237 自 #238 轉入）。
 // - 公告來源、無單場連結的原因：頁尾 <details>。
 
@@ -74,8 +74,8 @@ function ProgressRow({ s, side, seed, nameOf }: { s: JourneySeries; side: SideTa
 }
 
 /** 賽程一列：日期時刻與狀態在上、主客與球場在下。下一場以底色與「下一場」標記；正式場次才可點進單場。 */
-function GameRow({ s, isNext, asOf, changed = false }: { s: JourneySlot; isNext: boolean; asOf: string | null; changed?: boolean }) {
-  const venue = s.venue ?? (s.venueNote?.startsWith("依挑戰賽勝隊") ? "球場依挑戰賽勝隊而定" : s.venueNote);
+function GameRow({ s, isNext, changed = false }: { s: JourneySlot; isNext: boolean; changed?: boolean }) {
+  const venue = s.venue ?? (s.venueNote?.startsWith("依挑戰賽勝隊") ? "球場待定" : s.venueNote);
   const body = (
     <span className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 gap-y-0.5">
       <span className="font-mono text-sm font-bold leading-6 text-ink">{slotGameLabel(s)}</span>
@@ -91,11 +91,11 @@ function GameRow({ s, isNext, asOf, changed = false }: { s: JourneySlot; isNext:
         {s.homeLabel}（主）<span className="text-muted">・{venue}</span>
       </span>
       {s.status === "result_pending" && (
-        <span className="col-start-2 text-xs text-down">已過預定開賽時間・本站尚無賽果紀錄{asOf ? `（本站賽果紀錄至 ${shortDay(asOf)}）` : ""}</span>
+        <span className="col-start-2 text-xs text-down">{POSTSEASON_COPY.pastNoResult}</span>
       )}
       {s.changeNote && <span className="col-start-2 text-xs text-down">{s.changeNote}</span>}
       {/* #268 B2：同一正式場次（year／kind／game_sno）有未入庫的官方賽程異動（daily summary coverage）。 */}
-      {changed && <span data-testid="ps-row-schedule-pending" className="col-start-2 text-xs font-bold text-down">賽程待更新・官方賽程已異動，本站正式資料尚未反映</span>}
+      {changed && <span data-testid="ps-row-schedule-pending" className="col-start-2 text-xs font-bold text-down">賽程待更新</span>}
     </span>
   );
   // 列在同一張 .card 內以分隔線排列（不畫框、不卡中卡）；下一場沿用日曆「今天」格的 bg-stub 底色標示。
@@ -145,8 +145,6 @@ function RosterLine({ name, leads }: { name: string; leads: RosterLead[] }) {
             </span>
           ))}
           。
-          {/* 連結點擊區 44px 會撐高所在行；說明另起一行，窄螢幕換行時才不會被拉開。 */}
-          <span className="block">登錄名單不是先發打線，也不代表球員可出賽。</span>
         </>
       )}
     </p>
@@ -181,7 +179,6 @@ function SeriesView({ journey, k, nameOf, seedOf }: {
   const branch = slots.find((x) => !x.venue && x.venueNote?.startsWith("依挑戰賽勝隊"));
   const branchSeqs = slots.filter((x) => x.venueNote === branch?.venueNote).map((x) => `G${x.seq}`).join("、");
   const cFirst = journey.slots.find((x) => x.kind === "C");
-  const anyAnnounced = slots.some((x) => !x.row);
 
   return (
     <div className="space-y-3">
@@ -199,10 +196,10 @@ function SeriesView({ journey, k, nameOf, seedOf }: {
           </p>
         )}
         {s.tally.ties > 0 && (
-          <p className="mt-1 text-xs text-muted">本系列有 {s.tally.ties} 場正式和局，不計入任何一方勝場。</p>
+          <p className="mt-1 text-xs text-muted">{s.tally.ties} 場和局</p>
         )}
         {s.status === "unknown" && (
-          <p className="mt-1 text-xs text-down">系列狀態待確認：官方資料互相矛盾或尚未取得，暫不判定勝負。</p>
+          <p className="mt-1 text-xs text-down">系列狀態待確認，暫不判定勝負。</p>
         )}
         <p className="mt-3 border-t border-line pt-2 text-sm text-ink">
           {k === "E"
@@ -217,7 +214,7 @@ function SeriesView({ journey, k, nameOf, seedOf }: {
       <Card padding="" className="overflow-hidden">
         <ol aria-label={`${s.name}賽程`} className="divide-y divide-line">
           {items.map((it) => "slot" in it
-            ? <GameRow key={it.slot.key} s={it.slot} isNext={journey.next?.key === it.slot.key} asOf={journey.dataAsOf}
+            ? <GameRow key={it.slot.key} s={it.slot} isNext={journey.next?.key === it.slot.key}
                 changed={hasScheduleChange(journey.scheduleChanges, it.slot.row)} />
             : <ReserveRow key={it.reserve} date={it.reserve} />)}
         </ol>
@@ -225,7 +222,7 @@ function SeriesView({ journey, k, nameOf, seedOf }: {
       <RosterLine name={s.name} leads={ann.series[k].rosterLeads} />
       <p className="text-xs leading-relaxed text-muted">
         {branch && <><b className="font-bold text-ink">{branchSeqs} 球場</b>：{branch.venueNote}。<br /></>}
-        「{POSTSEASON_COPY.conditional}」＝{POSTSEASON_COPY.conditionalNote}。{anyAnnounced && "尚無比分的場次為官方公告安排，本站尚無正式場次紀錄。"}
+        「{POSTSEASON_COPY.conditional}」＝{POSTSEASON_COPY.conditionalNote}。
       </p>
     </div>
   );
@@ -260,7 +257,13 @@ export function PostseasonOverview({ journey, nameOf, seedOf, active }: {
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id="ps-h" className="text-xl font-bold tracking-[0.04em] text-ink">季後賽</h2>
-          <span className="text-[12.5px] text-muted">官方公告賽程・{journeyAsOfText(journey)}{/* #268：預設分頁可能是另一系列，已過開賽時間仍無賽果的場次在標頭明示一次 */}
+          <span className="self-center">
+            <InfoDot label="季後賽說明" content={[
+              journey.slots.some((s) => s.kind === cur && !s.row) && "不能點的場次是官方公告的安排，本站還沒有正式紀錄。",
+              ann.series[cur].rosterLeads.length > 0 && "登錄名單不是先發名單，球員不一定出賽。",
+            ]} />
+          </span>
+          <span className="text-[12.5px] text-muted">官方公告・{journeyAsOfText(journey)}{/* #268：預設分頁可能是另一系列，已過開賽時間仍無賽果的場次在標頭明示一次 */}
             {journey.slots.some((s) => s.status === "result_pending") && (
               <b data-testid="ps-pending" className="font-bold text-down">
                 {`・${journey.slots.filter((s) => s.status === "result_pending").map((s) => `${series[s.kind].name} G${s.seq}`).join("、")} 賽果待更新`}

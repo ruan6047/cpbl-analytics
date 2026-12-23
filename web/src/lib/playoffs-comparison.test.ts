@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  COMPARISON_COPY, NOTE_COPY, T5_COPY, comparisonBarVM, comparisonNotes, comparisonPath, defaultScope, formatMetric,
+  COMPARISON_COPY, COMPARISON_METHOD_HELP, LIMIT_COPY, T5_COPY, comparisonBarVM, comparisonLimits, comparisonPath, defaultScope, formatMetric,
   scopeStatusNote, showT5, streakVM, styleTagsVM, taipeiStamp,
   type ComparisonPayload,
 } from "./playoffs-comparison.ts";
@@ -104,17 +104,11 @@ test("defaultScope: series when it has teams, else season", () => {
   assert.equal(comparisonPath(2026, "C"), "/api/v1/playoffs/comparison?season=2026&series=C");
 });
 
-// —— 頁尾說明（#285 契約 r3 §2.4／§2.5）——
+// —— 標題旁圖標：數據有限的原因（#498）——
 
-test("notes(null) and normal available payload return empty array; dynamic notes are area-prefixed and plain text", () => {
-  assert.deepEqual(comparisonNotes(null), []);
-  assert.deepEqual(comparisonNotes(p2025), []);
-  assert.deepEqual(comparisonNotes(p2026), []);
-});
-
-test("notes(data) is pure: same input gives identical output, input not mutated", () => {
+test("comparisonLimits：資料到齊或未開打時沒有原因；純函式不改輸入", () => {
   const before = JSON.stringify(p2025);
-  assert.deepEqual(comparisonNotes(p2025), comparisonNotes(p2025));
+  for (const d of [null, p2025, p2026]) assert.deepEqual(comparisonLimits(d), []);
   assert.equal(JSON.stringify(p2025), before);
 });
 
@@ -124,35 +118,31 @@ test("taipeiStamp formats ISO timestamp in Taipei time without reading clock", (
   assert.equal(taipeiStamp("2026-10-15T05:02:01+00:00"), "2026-10-15 13:02");
 });
 
-test("notes(data): stale, missing summary, pending source and metric — reasons go to footer", () => {
+test("comparisonLimits：背景過期帶日期、還沒建好、缺場、算不出來各一句", () => {
   const stale = structuredClone(p2025);
   stale.scopes.season_a.status = "stale";
-  stale.scopes.season_a.source!.stale_reason = "pending_rebuild";
-  assert.match(comparisonNotes(stale).find((n) => n.key === "teams.summary_stale")!.text, /來源已有更正/);
-  stale.scopes.season_a.source!.stale_reason = "games_changed";
-  assert.match(comparisonNotes(stale).find((n) => n.key === "teams.summary_stale")!.text, /下一次每日更新/);
+  stale.scopes.season_a.source!.built_at = "2026-10-14T05:02:01+00:00";
+  for (const why of ["pending_rebuild", "games_changed"] as const) {
+    stale.scopes.season_a.source!.stale_reason = why;
+    assert.deepEqual(comparisonLimits(stale), ["例行賽數字是 10/14 的版本，更新中的格子標「待更新」。"]);
+  }
 
   const missing = structuredClone(p2026);
   missing.scopes.season_a = { status: "summary_missing", source: null, teams: {}, scales: {}, league: null };
-  const mk = comparisonNotes(missing).map((n) => n.key);
-  assert.ok(mk.includes("teams.summary_missing") && !mk.includes("teams.summary_built_at"));
+  assert.deepEqual(comparisonLimits(missing), [LIMIT_COPY.summaryMissing]);
 
   const pending = structuredClone(p2025);
   pending.scopes.series.status = "pending_source";
   pending.scopes.series.missing_game_keys = ["2025/C/4", "2025/C/5"];
   pending.scopes.series.covered_game_keys = ["2025/C/1", "2025/C/2", "2025/C/3"];
-  const ps = comparisonNotes(pending).find((n) => n.key === "teams.series_pending_source")!;
-  assert.equal(ps.text, NOTE_COPY.seriesPending("第 4、5 場", 3));
+  assert.deepEqual(comparisonLimits(pending), ["本系列第 4、5 場還沒到，攻守數字只算 3 場。"]);
 
   const metric = structuredClone(p2025);
-  metric.scopes.series.teams[L].metrics.der = null;
-  metric.scopes.series.teams[L].null_reasons["metric:der"] = ["zero_denominator"];
-  metric.scopes.series.teams[R].metrics.der = null;
-  metric.scopes.series.teams[R].null_reasons["metric:der"] = ["zero_denominator"];
-  const mu = comparisonNotes(metric).filter((n) => n.key === "teams.metric_unavailable");
-  assert.equal(mu.length, 1); // 同一原因多格共用一條
-  assert.match(mu[0].text, /樣本為 0/);
-  assert.ok(!comparisonNotes(p2025).some((n) => n.key === "teams.metric_unavailable"));
+  for (const code of [L, R]) {
+    metric.scopes.series.teams[code].metrics.der = null;
+    metric.scopes.series.teams[code].null_reasons["metric:der"] = ["zero_denominator"];
+  }
+  assert.deepEqual(comparisonLimits(metric), ["攻守指標的「—」表示目前算不出來：樣本為 0。"]); // 同一原因多格共用一句
 });
 
 test("T5 and all copy carry no prediction language", () => {
@@ -164,8 +154,8 @@ test("T5 and all copy carry no prediction language", () => {
   };
   walk(T5_COPY);
   walk(COMPARISON_COPY);
-  walk(NOTE_COPY);
-  for (const n of comparisonNotes(p2025)) strings.push(n.text);
+  walk(LIMIT_COPY);
+  walk(COMPARISON_METHOD_HELP);
   assert.ok(strings.length > 30);
   for (const s of strings) assert.doesNotMatch(s, /預測|預期|誤差/, s);
 });

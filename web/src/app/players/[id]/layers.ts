@@ -85,12 +85,12 @@ export const roleLabel = (r: Role): string => (r === "batting" ? "打擊" : "投
 export const SPARSE_PITCHES = 50;
 
 /**
- * 逐球追蹤的稀疏警示文案；不稀疏、無樣本或尚未載入時回 null
+ * 逐球追蹤的稀疏警示文案（標題旁驚嘆號的提示）；不稀疏、無樣本或尚未載入時回 null
  * （「無資料」由各卡自己的空態負責，與稀疏是不同狀態）。
  */
 export function sparsePitchNote(pitches: number | null | undefined): string | null {
   if (pitches == null || pitches <= 0 || pitches >= SPARSE_PITCHES) return null;
-  return `本季僅 ${pitches} 顆逐球樣本（部分球場未配置追蹤設備），以下分布與比率僅供參考。`;
+  return `只有 ${pitches} 球有追蹤資料，分布和比率看個大概就好。`;
 }
 
 export type DataGroup =

@@ -1,16 +1,12 @@
-import type { ReactNode } from "react";
-
-import { Tooltip } from "@/components/tooltip";
-import { Card, InfoDot, TeamLogo } from "@/components/ui";
+import { Card, dotNotes, InfoDot, TeamLogo } from "@/components/ui";
 import {
-  ROSTER_ROLE_TEXT,
   shortDate,
   taipeiTime,
   type PlayoffsWatch,
   type WatchTeam,
 } from "@/lib/playoffs-watch";
 import { teamShortName } from "@/lib/postseason-journey";
-import { PitcherLoadRow, dayLabel } from "./watch-load-strip";
+import { PitcherLoadRow } from "./watch-load-strip";
 
 export function WatchSection({ data }: { data: PlayoffsWatch | null }) {
   return (
@@ -62,15 +58,12 @@ function Starters({ data }: { data: PlayoffsWatch }) {
 
 // —— 4A：牛棚近期使用負荷 ——————————————————————————————————————————————
 
-function bullpenNote(data: PlayoffsWatch): ReactNode {
-  return (
-    <div className="space-y-1">
-      <p>球數與出賽日的描述，不是健康判斷、可用性或教練調度。</p>
-      {data.teams.some((t) => t.roster_status === "submitted") ? (
-        <p>預設列名單中 #終結、#勝利組、#長中繼；{ROSTER_ROLE_TEXT}。</p>
-      ) : null}
-    </div>
-  );
+/** 哪一天哪一隊的投球資料不完整；詳細原因在每位投手的燈號提示。 */
+function bullpenLimits(data: PlayoffsWatch): string[] {
+  return data.teams.filter((t) => t.roster_status === "submitted").flatMap((t) => {
+    const gaps = t.days.filter((d) => !d.complete).map((d) => shortDate(d.date));
+    return gaps.length ? [`${gaps.join("、")} ${teamShortName(t.team_code)}的投球資料不完整。`] : [];
+  });
 }
 
 function Bullpen({ data }: { data: PlayoffsWatch }) {
@@ -80,15 +73,11 @@ function Bullpen({ data }: { data: PlayoffsWatch }) {
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="text-sm font-bold text-ink">牛棚近期使用負荷</h3>
-        <InfoDot label="牛棚負荷說明" content={bullpenNote(data)} />
-        {/proposed/.test(data.policy_version) ? (
-          <Tooltip suppressUnderline content={<p>門檻為本站建議值（{data.policy_version}，尚未經歷史資料校準）。</p>}>
-            <button type="button" data-proposed aria-label="建議門檻：顯示說明"
-              className="pm-st pm-st--sample relative touch-manipulation before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-[''] hover:text-ink">
-              建議門檻
-            </button>
-          </Tooltip>
-        ) : null}
+        <InfoDot label="牛棚負荷說明" {...dotNotes([
+          `只描述球數和出賽日，不代表身體狀況或今天能不能投。${
+            data.teams.some((t) => t.roster_status === "submitted") ? "角色由本站標註。" : ""}`,
+          /proposed/.test(data.policy_version) && "燈號門檻是本站建議值，還沒用歷史資料校準。",
+        ], bullpenLimits(data))} />
         {refreshed ? <span className="ml-auto text-xs text-muted tabular-nums">資料更新 {refreshed}</span> : null}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
@@ -101,24 +90,11 @@ function Bullpen({ data }: { data: PlayoffsWatch }) {
 function TeamLoad({ team, scaleMax }: { team: WatchTeam; scaleMax: number }) {
   const shown = team.pitchers.filter((p) => p.default_visible);
   const others = team.pitchers.filter((p) => !p.default_visible);
-  const gaps = team.days.filter((d) => !d.complete);
   return (
     <Card padding="p-3.5" className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2">
         <TeamLogo code={team.team_code} name={teamShortName(team.team_code)} size={20} decorative />
         <h4 className="text-sm font-bold text-ink">{teamShortName(team.team_code)}</h4>
-        {team.roster_status === "submitted" && gaps.length ? (
-          <Tooltip suppressUnderline content={
-            <ul className="space-y-0.5">
-              {gaps.map((d) => <li key={d.date}>{shortDate(d.date)}（{dayLabel(d.offset)}）：{d.text.join("；")}</li>)}
-            </ul>
-          }>
-            <button type="button" data-team-gaps aria-label="部分日期資料不完整：顯示理由"
-              className="relative inline-flex min-h-6 touch-manipulation items-center rounded border border-dashed border-line-strong px-1.5 text-xs text-muted before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-[''] hover:text-ink">
-              部分日期資料不完整
-            </button>
-          </Tooltip>
-        ) : null}
       </div>
       {team.roster_status !== "submitted" ? (
         <p role="status" className="mt-2 text-sm text-muted">{team.roster_text}；不以出賽紀錄代替名單。</p>
