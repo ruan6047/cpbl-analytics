@@ -364,7 +364,9 @@ def test_the_count_is_saved_even_when_no_row_changes(season):
     season.run()
     before = dump()
     _do(f"UPDATE {store.SEASON_GAMES} SET games = 1 WHERE year = %s", YEAR)
-    assert season.run()[0] == 0 and dump() == before
+    code, result = season.run()
+    assert code == 0 and dump() == before
+    assert result["A"]["state"] == "verified"       # 有寫入，要經過提交前的檢查並列進結果
     with db.conn() as c:
         assert c.execute(f"SELECT kind_code, games FROM {store.SEASON_GAMES}").fetchall() == [("A", 2)]
 
