@@ -102,9 +102,7 @@ export default async function VenuesPage() {
     <div>
       <header className="mb-6">
         <h1 className="text-[24px] font-bold leading-tight tracking-[0.04em] text-ink md:text-[26px]">球場</h1>
-        <p className="mt-1.5 text-sm text-muted">
-          規格來自官網球場介紹（外野距離單位：呎）{data ? `；場次與觀眾為 ${data.season} 一軍例行賽統計` : ""}。
-        </p>
+        {data && <p className="mt-1.5 text-sm text-muted">外野距離（呎）・{data.season} 一軍例行賽</p>}
       </header>
       {!data ? (
         <SourceUnavailable label="球場清單" className="py-8" />

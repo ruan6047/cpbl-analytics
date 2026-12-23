@@ -8,13 +8,12 @@
 // 1. 比較條＝共享尺度＋方向：同一指標同一 scope 一條軸，兩隊共用軸域；缺值格只寫「—」，不畫成 0。
 // 2. 排名標籤只在全年 A；對戰／本系列只並列兩隊原始值、不顯示聯盟平均（#347 需求方裁定，取代 D2 的平均參考）；樣本數值（n 場、n 打席…）留格內（F1）。
 // 3. 連續紀錄同 scope、不跨賽別；全年 A 標「例行賽結束時」，不稱「進行中」。
-// 4. T5 並列「例行賽背景 vs 本系列實際」，文案零「預測／預期／誤差」（測試逐字掃描文案表與頁尾說明）。
+// 4. T5 並列「例行賽背景 vs 本系列實際」，文案零「預測／預期／誤差」（測試逐字掃描文案表與圖標說明）。
 // 5. **說明性注意事項不在區內就地顯示**（#285 契約 r3 §2、§2.4、§2.5）：資料來源、樣本限制、方向圖例、
-//    具體缺值原因一律由 `comparisonNotes(data)` 交 S04 頁尾；格內只留簡短狀態「—」「待更新」。
+//    具體缺值原因一律在標題旁圖標（`comparisonLimits(data)`，#498）；格內只留簡短狀態「—」「待更新」。
 // 6. 使用者可見字串集中在 COMPARISON_COPY／T5_COPY／NOTE_COPY（掃描對象）。
 
 import { SEMANTICS_BADGE, TEAM_STYLE_COPY, outsToIp, type TeamStyleAxisKey, type TeamStyleSemantics } from "@/lib/team-style";
-import type { PlayoffsNote } from "@/lib/playoffs-notes";
 import type { SeriesStatusV2 } from "@/lib/postseason-series-contract";
 import { streakLabel, type StreakFact } from "@/lib/team-streak";
 
@@ -110,11 +109,11 @@ export const COMPARISON_COPY = {
   scopeTabsLabel: "比較範圍",
   scopeLabel: { season_a: "例行賽", head_to_head_a: "例行賽對戰", series: "本系列" } as Record<ComparisonScopeKey, string>,
   streakLabel: { season_a: "例行賽", head_to_head_a: "對戰", series: "本系列" } as Record<ComparisonScopeKey, string>,
-  /** 方向只留箭頭（格內）；「數值高／低較好」的說明句在頁尾圖例（NOTE_COPY.directionLegend）。 */
+  /** 方向只留箭頭（格內）；「數值高／低較好」的說明句在標題旁圖標（COMPARISON_METHOD_HELP）。 */
   higherBetter: "↑",
   lowerBetter: "↓",
   missingValue: "—",
-  /** 格內／區內簡短狀態（跨卡頁尾裁定：缺值格保留「—」「待更新」；具體原因在頁尾）。 */
+  /** 格內／區內簡短狀態（跨卡頁尾裁定：缺值格保留「—」「待更新」；具體原因在標題旁圖標）。 */
   status: {
     stale: "待更新",
     summary_missing: "待更新",
@@ -138,7 +137,7 @@ export const COMPARISON_COPY = {
 export const COMPARISON_METHOD_HELP =
   "比較條兩隊共用同年例行賽六隊全距尺度（↑ 高較好、↓ 低較好）；全年與對戰只計例行賽已完成場次，本系列讀取季後賽逐場 box。";
 
-// T5：例行賽背景與本系列實際並列；⛔ 不稱預測誤差。「不是事前判斷」的說明句在頁尾（NOTE_COPY.t5）。
+// T5：例行賽背景與本系列實際並列；⛔ 不稱預測誤差。
 export const T5_COPY = {
   heading: "例行賽背景 vs 本系列實際",
   /** 欄名精簡（375 寬不換行、不橫捲）；完整語意在區標題「例行賽背景 vs 本系列實際」。 */
@@ -238,7 +237,7 @@ export function streakVM(scope: ComparisonScopeKey, view: ComparisonTeamView | u
   return `${COMPARISON_COPY.streakLabel[scope]} ${streakLabel(view?.streak)}`;
 }
 
-/** 區內簡短狀態（無則 null）；具體原因在頁尾（comparisonNotes）。 */
+/** 區內簡短狀態（無則 null）；具體原因在標題旁圖標（comparisonLimits）。 */
 export function scopeStatusNote(scope: SeasonScope | HeadToHeadScope | SeriesScope): string | null {
   return scope.status === "available" ? null : COMPARISON_COPY.status[scope.status];
 }
@@ -266,23 +265,13 @@ export const comparisonPath = (year: number, series: "E" | "C"): string =>
 /** registry 更新方式（M4）：本系列 box 晚到時 context_version 可能不變 ⇒ 每輪重取。 */
 export const COMPARISON_REFRESH = "every_round" as const;
 
-// —— 頁尾說明（#285 契約 r3 §2.4／§2.5：notes(data) 純函式、同步、不讀時鐘／window、不發請求）——
+// —— 標題旁圖標：數據有限的原因（#498；純函式、不讀時鐘／window、不發請求）——
 
-/** 頁尾說明型別即 S04 的 `PlayoffsNote`（`web/src/lib/playoffs-notes.ts`）。 */
-export type ComparisonNote = PlayoffsNote;
-
-export const NOTE_COPY = {
-  directionLegend: "比較條兩隊共用同一條尺度：範圍取同年例行賽六隊的最小到最大值，並擴大到涵蓋兩隊在該範圍的數值；↑ 表示數值高較好，↓ 表示數值低較好。",
-  source: "全年與對戰數據由本站以官方逐場 box 加總後計算，只計例行賽已完成場次；本系列數據直接讀取季後賽逐場 box。",
-  sample: "對戰與本系列場數少，比率容易隨單場起伏，請搭配格內樣本數（場數、打席、局數）閱讀。",
-  t5: "「例行賽背景 vs 本系列實際」是兩個範圍的實際表現並列，不是對結果的事前判斷。",
-  builtAt: (when: string, games: number) => `例行賽背景摘要建置於 ${when}（台北時間），涵蓋 ${games} 場已完成例行賽。`,
-  stalePending: (when: string) => `例行賽背景的來源已有更正，重新建置完成前先顯示 ${when} 建置的版本，格內標「待更新」。`,
-  staleGames: (when: string) => `例行賽賽果已更新，背景摘要將於下一次每日更新後重建；目前顯示 ${when} 建置的版本，格內標「待更新」。`,
-  summaryMissing: "例行賽背景摘要尚未建置，全年與對戰範圍暫無數據，格內標「待更新」。",
-  seriesPending: (missing: string, covered: number) =>
-    `本系列${missing}的逐場 box 尚未送達，本系列攻守指標只計已到的 ${covered} 場；勝敗與連續紀錄不受影響。`,
-  metricUnavailable: (reasons: string) => `格內「—」表示該指標目前無法計算：${reasons}。`,
+export const LIMIT_COPY = {
+  stale: (date: string) => `例行賽數字是 ${date} 的版本，更新中的格子標「待更新」。`,
+  summaryMissing: "例行賽數字還沒準備好，先標「待更新」。",
+  seriesPending: (missing: string, covered: number) => `本系列${missing}還沒到，攻守數字只算 ${covered} 場。`,
+  metricUnavailable: (reasons: string) => `攻守指標的「—」表示目前算不出來：${reasons}。`,
   reason: { column_null: "部分逐場欄位缺值", zero_denominator: "樣本為 0", box_missing: "逐場 box 未送達", unknown: "資料不足" },
 } as const;
 
@@ -311,9 +300,9 @@ function metricReasonText(data: ComparisonPayload): string | null {
       for (const [k, reasons] of Object.entries(team.null_reasons ?? {})) {
         if (!k.startsWith("metric:") || team.metrics[k.slice(7) as ComparisonMetricKey] != null) continue;
         for (const r of reasons) {
-          found.add(r.startsWith("column_null:") ? NOTE_COPY.reason.column_null
-            : r.startsWith("box_missing:") ? NOTE_COPY.reason.box_missing
-            : r === "zero_denominator" ? NOTE_COPY.reason.zero_denominator : NOTE_COPY.reason.unknown);
+          found.add(r.startsWith("column_null:") ? LIMIT_COPY.reason.column_null
+            : r.startsWith("box_missing:") ? LIMIT_COPY.reason.box_missing
+            : r === "zero_denominator" ? LIMIT_COPY.reason.zero_denominator : LIMIT_COPY.reason.unknown);
         }
       }
     }
@@ -321,27 +310,19 @@ function metricReasonText(data: ComparisonPayload): string | null {
   return found.size ? [...found].join("、") : null;
 }
 
-/**
- * registry `notes(data)`：第 2 區交 S04 頁尾的說明（固定在前、依資料在後；key 依「同一件事」穩定）。
- * `notes(null)` 只回固定說明。純函式、同步、不讀時鐘、不讀 window、不發請求。
- */
-export function comparisonNotes(data: ComparisonPayload | null): ComparisonNote[] {
-  const notes: ComparisonNote[] = [];
-  if (!data) return notes;
+/** 第 2 區「數據有限」的原因；都不成立時為空。 */
+export function comparisonLimits(data: ComparisonPayload | null): string[] {
+  if (!data) return [];
+  const out: string[] = [];
   const season = data.scopes.season_a;
-  const when = taipeiStamp(season.source?.built_at);
-  if (season.status === "summary_missing") {
-    notes.push({ key: "teams.summary_missing", text: NOTE_COPY.summaryMissing });
-  } else if (season.status === "stale" && when) {
-    notes.push({ key: "teams.summary_stale", text: season.source?.stale_reason === "pending_rebuild"
-      ? NOTE_COPY.stalePending(when) : NOTE_COPY.staleGames(when) });
-  }
+  const built = taipeiStamp(season.source?.built_at);
+  if (season.status === "summary_missing") out.push(LIMIT_COPY.summaryMissing);
+  else if (season.status === "stale" && built) out.push(LIMIT_COPY.stale(`${Number(built.slice(5, 7))}/${Number(built.slice(8, 10))}`));
   const series = data.scopes.series;
   if (series.status === "pending_source" && series.missing_game_keys.length) {
-    notes.push({ key: "teams.series_pending_source",
-      text: NOTE_COPY.seriesPending(gameNos(series.missing_game_keys), series.covered_game_keys.length) });
+    out.push(LIMIT_COPY.seriesPending(gameNos(series.missing_game_keys), series.covered_game_keys.length));
   }
   const reasons = metricReasonText(data);
-  if (reasons) notes.push({ key: "teams.metric_unavailable", text: NOTE_COPY.metricUnavailable(reasons) });
-  return notes;
+  if (reasons) out.push(LIMIT_COPY.metricUnavailable(reasons));
+  return out;
 }

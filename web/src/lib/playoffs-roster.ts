@@ -1,10 +1,9 @@
-// #286 S05：季後賽第 3 區「系列賽 32 人資格名單」型別、排字與頁尾說明（`playoffs-roster/v1`）。
+// #286 S05：季後賽第 3 區「系列賽 32 人資格名單」型別與排字（`playoffs-roster/v1`）。
 // #350 方案 D：兩隊並列、依位置分區、每區先列綜合成績再列人名（分區與合計是本檔純函式）。
 //
 // - 個人統計、層級由後端算（PRD「前後端責任」）；區塊綜合成績在這裡以後端給的原始計數「先加總再算率」。
-// - 說明性注意事項（28 人登錄、資格≠可用、G 定義、PR 來源、二軍背景）⛔ 在區內就地顯示，一律經
-//   `rosterNotes(data)` 交 S04 頁尾（需求方 Q4、#281 6194693029；#285 掛點契約 §2.4、§2.5）。格內只留「—」「待更新」。
-// - 頁尾 key 一律 `roster.*`（#285 裁定 6195728927：G1 前不用 `common.*`）。
+// - 說明性注意事項（28 人登錄、資格≠可用、G 定義、PR 來源、二軍背景）⛔ 在區內就地顯示，一律進
+//   標題旁圖標（`ROSTER_METHOD_HELP`、`rosterLimits`；#498，取代 #281 6194693029 的頁尾）。格內只留「—」「待更新」。
 
 import type { Card as AbilityCardData } from "@/components/ability-card";
 import type { StatRow } from "@/lib/client";
@@ -110,9 +109,6 @@ export type PlayoffsRoster = {
   missing_reason: string[];
 };
 
-/** 頁尾說明（結構同 #285 `PlayoffsNote`；S04 型別尚未在 main，故於此宣告同形）。 */
-export type RosterNote = { key: string; text: string; source?: { label: string; url: string } };
-
 export const ROSTER_COPY = {
   heading: "系列賽名單",
   loadFailed: "第 3 區資料暫時無法讀取，其他區不受影響。",
@@ -123,8 +119,6 @@ export const ROSTER_COPY = {
   scopeLabel: "資料範圍",
   pitchers: "投手",
   fielders: "野手（依主守位）",
-  legend: { background: "灰底是該位置的綜合成績（例行賽一軍成員合計）；點名字看個人成績與能力。",
-    series: "灰底是該位置的綜合成績（本系列成員合計）；點名字看個人成績與能力。" },
 } as const;
 
 /** 第 3 區兩種 scope（PRD 第 3 區用語）。切換是元件內狀態，端點一次帶齊（契約 §2.1）。 */
@@ -379,35 +373,28 @@ export function fielderBlocks(teams: readonly RosterTeam[], scope: RosterScope):
     });
     if (cols.some((c) => c.members.length || c.composite.kind === "pending")) {
       out.push({ key: "fld-DH", label: DH_BLOCK_LABEL, role: "batting",
-        note: `${scope === "series" ? "本系列" : "例行賽"} DH 先發 ≥${DH_MIN_STARTS[scope]} 場`, columns: cols });
+        note: `DH 先發 ${DH_MIN_STARTS[scope]} 場以上`, columns: cols });
     }
   }
   return out;
 }
 
-// —— 頁尾說明（僅留動態缺值／待更新提示；固定方法說明收進區塊標題 ⓘ Tooltip） ——————————————————
+// —— 標題旁圖標：方法說明＋數據有限的原因（#498） ——————————————————
 
 export const ROSTER_METHOD_HELP = [
   "官方公布的系列賽 32 人資格名單（非當場 28 人登錄或先發名單）。",
+  "灰底是該位置所有成員的合計。",
   "投手依本站角色分區、野手依例行賽一軍出賽最多的守位（主守位）分區；灰底綜合成績是該區成員的合計（先加總再算率），不是「打該守位時」的成績。",
   "指定打擊區：例行賽背景列例行賽 DH 先發 4 場以上，本系列實戰列本系列 DH 先發 1 場以上；列入者仍留在主守位區。",
   "同一人可能出現在多區（投手多角色、野手同時在守位區與 DH 區），各區分別計入。",
 ] as const;
 
-/** 純函式、同步、不讀時鐘／window。只回動態缺資料／待更新說明。 */
-export function rosterNotes(data: PlayoffsRoster | null): RosterNote[] {
+/** 「數據有限」的原因；名單與逐場紀錄都到齊時為空。 */
+export function rosterLimits(data: PlayoffsRoster | null): string[] {
   if (!data) return [];
-  const out: RosterNote[] = [];
-  for (const t of data.teams) {
-    if (t.roster_status === "missing") {
-      out.push({ key: `roster.roster_missing.${t.team_code}`,
-        text: `${teamLabel(t)} 的系列賽名單尚未提交，暫不列出該隊球員。` });
-    }
-  }
-  if (data.scopes.series.status === "pending_source" && data.scopes.series.pending_games?.length) {
-    out.push({ key: "roster.series_box_pending",
-      text: `本系列第 ${data.scopes.series.pending_games.join("、")} 場的逐場紀錄尚未送達，本系列實戰數據暫不含這幾場。` });
-  }
+  const out = data.teams.filter((t) => t.roster_status === "missing").map((t) => `${teamLabel(t)}的名單還沒提交，先不列。`);
+  const { status, pending_games: pending } = data.scopes.series;
+  if (status === "pending_source" && pending?.length) out.push(`第 ${pending.join("、")} 場紀錄還沒到，本系列數字先不算。`);
   return out;
 }
 

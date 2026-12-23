@@ -4,7 +4,7 @@
 // 本季成績卡 + 官方進階 PR（dataTab=season）；生涯成績 + 最佳單季 + 里程碑（dataTab=career）。
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Card, EmptyState, ENTITY_LINK_TEXT, PercentileBar, Skeleton, StatAbbr, StatTile, TeamLogo } from "@/components/ui";
+import { Card, EmptyState, ENTITY_LINK_TEXT, InfoDot, Notice, PercentileBar, Skeleton, StatAbbr, StatTile, TeamLogo } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { detail, type PlayerProfile, type StatRow } from "@/lib/client";
 import { fmtIP } from "@/lib/format";
@@ -60,10 +60,9 @@ export function SeasonSection({ profile, s, role, seasonKind, advanced }: {
         <div className="flex flex-col">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <h2 className="text-base font-bold tracking-[0.04em] text-ink">本季成績</h2>
-            <span className="text-[12.5px] text-muted">{role === "batting" ? "三圍見頁首，這裡不重複" : "防禦率與勝敗見頁首"}</span>
             {profile.roster_level === "二軍" && (
               <span className="text-[11px] text-faint">
-                {seasonKind === "D" ? "二軍選手 · 採計二軍數據" : "一軍數據（本季一軍出賽）"}
+                {seasonKind === "D" ? "二軍數據" : "一軍數據"}
               </span>
             )}
           </div>
@@ -108,7 +107,10 @@ export function SeasonSection({ profile, s, role, seasonKind, advanced }: {
           })() : <Card className="flex-1"><EmptyState>本季無{role === "batting" ? "打擊" : "投球"}成績</EmptyState></Card>}
         </div>
         <div className="flex flex-col">
-          <h2 className="mb-3 text-base font-bold tracking-[0.04em] text-ink">官方進階・百分位 PR</h2>
+          <div className="mb-3 flex items-center gap-2">
+            <h2 className="text-base font-bold tracking-[0.04em] text-ink">官方進階・百分位 PR</h2>
+            {prRows.length > 0 && <InfoDot label="官方進階說明" content="長條是聯盟百分位，越長越好；石油藍是 90 以上。" />}
+          </div>
           <Card hoverable className="flex-1">
             {advanced === null ? (
               <div className="space-y-2.5 py-1" aria-hidden>
@@ -117,12 +119,9 @@ export function SeasonSection({ profile, s, role, seasonKind, advanced }: {
             ) : prRows.length === 0 ? (
               <EmptyState>無官方進階資料</EmptyState>
             ) : (
-              <>
-                <div className="space-y-1.5">
-                  {prRows.map((d) => <PercentileBar key={d.name} name={d.name} value={d.value} pr={d.pr} def={d.def} />)}
-                </div>
-                <p className="mt-3 text-[12.5px] text-muted"><b className="mr-1.5 font-bold text-ink">PR 越高越好</b>條長＝聯盟百分位；石油藍＝PR 90 以上。方向沿用官方 PR。</p>
-              </>
+              <div className="space-y-1.5">
+                {prRows.map((d) => <PercentileBar key={d.name} name={d.name} value={d.value} pr={d.pr} def={d.def} />)}
+              </div>
             )}
           </Card>
         </div>
@@ -138,10 +137,7 @@ export function CareerSummary({ careerStats, role }: { careerStats: CareerStats 
   const coachSections = (
     <>
       {careerStats?.coach_ambiguous && (
-        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-md bg-surface-2 p-3 text-xs text-ink">
-          <span className="pm-st">資料限制</span>
-          系統檢測到同名同姓球員，為保障資料精確度，已暫停自動關聯教練與總教練經歷。
-        </div>
+        <Notice className="mb-6">有同名同姓的人，暫不顯示教練經歷。</Notice>
       )}
       {hasManager && (
         <section className="mb-6">
@@ -171,10 +167,15 @@ export function CareerSummary({ careerStats, role }: { careerStats: CareerStats 
         </section>
       )}
       <StaffChampionshipsSection data={careerStats?.staff_championships}
-        heading={<h2 className="mb-2.5 text-base font-semibold text-ink">教練團奪冠</h2>} />
+        heading={<h2 className="text-base font-semibold text-ink">教練團奪冠</h2>} />
       {hasCoachHistory && (
         <section className="mb-6">
-          <h2 className="mb-2.5 text-base font-semibold text-ink">生涯歷程</h2>
+          <div className="mb-2.5 flex items-center gap-2">
+            <h2 className="text-base font-semibold text-ink">生涯歷程</h2>
+            {careerStats.coach_history?.some((r) => r.needs_review) && (
+              <InfoDot kind="limited" label="生涯歷程說明" content="標「待查」的經歷還沒核對生日，可能是同名的人。" />
+            )}
+          </div>
           <DataTable
             columns={[
               {
@@ -226,8 +227,7 @@ export function CareerSummary({ careerStats, role }: { careerStats: CareerStats 
                   <span className="flex items-center gap-1.5">
                     {r.pos}
                     {r.needs_review && (
-                      <span title="來源未經生日核對，可能為同名者資料"
-                        className="rounded bg-surface-2 px-1 py-0.5 text-[10px] font-semibold text-faint">待查</span>
+                      <span className="rounded bg-surface-2 px-1 py-0.5 text-[10px] font-semibold text-faint">待查</span>
                     )}
                   </span>
                 ),
@@ -239,11 +239,6 @@ export function CareerSummary({ careerStats, role }: { careerStats: CareerStats 
             rowKey={(r, i) => `${r.from_year}-${r.to_year}-${r.team_raw}-${i}`}
             dense
           />
-          {careerStats.coach_history?.some((r) => r.needs_review) && (
-            <p className="mt-2 text-xs text-faint">
-              標「待查」的列來自台灣棒球維基館，未能以出生日期核對身分（同名者可能混入），尚待人工複查。
-            </p>
-          )}
         </section>
       )}
     </>

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { DataTable, type Column } from "@/components/table";
 import { Tooltip } from "@/components/tooltip";
-import { ENTITY_LINK, NameTag, Pill, TeamLogo, prColor } from "@/components/ui";
+import { SectionTitle } from "@/components/postmark";
+import { ENTITY_LINK, InfoDot, NameTag, Pill, TeamLogo, prColor } from "@/components/ui";
 import { fmtIP } from "@/lib/format";
 
 export type Fmt = "i" | "f1" | "f2" | "f3" | "ip";
@@ -60,6 +61,7 @@ function cmp(a: number | string | null, b: number | string | null, dir: 1 | -1):
 }
 
 export default function Leaderboard({
+  title,
   rows,
   cols,
   defaultSort,
@@ -68,6 +70,8 @@ export default function Leaderboard({
   qualKey,
   qualMin,
 }: {
+  /** 區塊標題由這裡畫：依率值排序時才有「沒到門檻不列名次」的說明圖標，排序狀態在本元件。 */
+  title: { id: string; text: string };
   rows: Row[];
   cols: Col[];
   defaultSort: string;
@@ -237,6 +241,9 @@ export default function Leaderboard({
 
   return (
     <div>
+      <SectionTitle as="h2" size="sm" id={title.id} cue={`共 ${rows.length} 人`}
+        dot={qualifying && <InfoDot label="完整排名說明"
+          content={`沒到規定${qualKey === "ip" ? "局數" : "打席"}的排在後面，不列名次。`} />}>{title.text}</SectionTitle>
       {(filters.length > 0 || hasPrimary) && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
           {filters.map((f) => (
@@ -270,13 +277,6 @@ export default function Leaderboard({
         </div>
       )}
 
-      {qualifying && qualCount >= 0 && (
-        <p className="mb-2 text-xs text-muted">
-          依{cols.find((c) => c.key === sortKey)?.label} 排序：灰階 {view.length - qualCount} 人未達
-          {qualMin ? `規定門檻（${qualKey === "ip" ? "投球局數" : "打席"} ≥ ${qualMin}）` : "規定門檻"}，
-          置底且不列入名次，避免小樣本失真。
-        </p>
-      )}
       <DataTable
         columns={columns}
         rows={view}

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { StatRow } from "@/lib/client";
+import { dots, plain, visibleMarkup } from "../../../../test/markup.ts";
 import { SeasonTrendCard } from "./trend.tsx";
 
 // #318：SeasonTrendCard 依預設指標（打者 OPS+、投手 ERA+）的點數切換呈現。
@@ -19,7 +20,9 @@ test("石翔宇（OPS+ 0 點）：改列說明＋本季摘要＋逐場小表，�
   assert.match(html, /height:220px/);
   assert.doesNotMatch(html, /recharts-responsive-container/);
   const t = text(html);
-  assert.match(t, /OPS\+ 以近 15 場滾動計算，目前可畫的點不足 2 個/);
+  // 為什麼改列逐場收進驚嘆號，標題留短標（#498 裁定，取代 #318 的一行說明）
+  assert.match(plain(visibleMarkup(html)), /賽季走勢（近 15 場滾動） 改列逐場/);
+  assert.deepEqual(dots(html), [{ kind: "limited", label: "賽季走勢說明，數據有限", text: "近 15 場走勢的點太少，改列逐場紀錄。" }]);
   assert.match(t, /本季 11 場（4\/11–10\/4） · 安打 2 · 全壘打 0 · 打點 5/);
   // 表頭與 11 列逐場（新到舊）
   assert.match(t, /日期安打全壘打打點/);
@@ -30,7 +33,7 @@ test("石翔宇（OPS+ 0 點）：改列說明＋本季摘要＋逐場小表，�
 
 test("謝榮豪（ERA+ 1 點）：投手欄位為三振／被安打／四壞", () => {
   const t = text(renderToStaticMarkup(<SeasonTrendCard trend={load("xierounghao")} role="pitching" isRetired={false} />));
-  assert.match(t, /ERA\+ 以近 15 場滾動計算/);
+  assert.match(t, /改列逐場/);
   assert.match(t, /本季 12 場（4\/22–10\/5） · 三振 5 · 被安打 12 · 四壞 7/);
   assert.match(t, /日期三振被安打四壞/);
 });
@@ -41,6 +44,7 @@ test("足量對照（郭天信、陳冠偉）：維持原折線分支，不出�
     assert.match(html, /recharts-responsive-container/, name);
     assert.doesNotMatch(html, /season-game-log/, name);
     assert.doesNotMatch(html, /<table/, name);
+    assert.doesNotMatch(html, /改列逐場/, name);
   }
 });
 

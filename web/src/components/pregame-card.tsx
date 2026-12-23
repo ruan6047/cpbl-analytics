@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { dotNotes, InfoDot } from "@/components/ui";
 import { PREGAME_COPY, type PregameCardModel } from "@/lib/pregame-card";
 
 // 可嵌入賽前勝率模組（UX-OUTCOME-HOME）。純展示、server-safe：
@@ -31,8 +32,13 @@ export function PregameCard({ model, homeName, variant = "card" }: {
       className="rounded-md bg-surface-2 px-3 py-2.5"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-bold text-ink">
+        {/* 降級揭露（ML-OUTCOME-SIMPLE-LEAK2 紅線 5）：這個機率不是最新回測那一版模型算的，
+            或模型沒過檢查，圖標就換成驚嘆號、原因排第一行（#498 裁定：收進圖標，不再另列一段）。
+            文字由 resolvePregameCard 從同一份 response 推導，⛔ 不在這裡另外判斷。 */}
+        <span className="inline-flex items-center gap-1 text-xs font-bold text-ink">
           {PREGAME_COPY.eyebrow}
+          <InfoDot label={`${PREGAME_COPY.eyebrow}說明`}
+            {...dotNotes([model.modelNote], [model.servingNotice, !model.primarySignal && PREGAME_COPY.signalUnavailable])} />
         </span>
         <Link
           href={model.methodologyHref}
@@ -54,42 +60,21 @@ export function PregameCard({ model, homeName, variant = "card" }: {
         <div className="h-full rounded-full bg-ink" style={{ width: `${pct}%` }} />
       </div>
 
-      <p className="mt-1.5 truncate text-xs text-muted">
-        {model.primarySignal ? (
-          <>
-            {model.primarySignal.label}{" "}
-            <span className="font-mono tabular-nums">{model.primarySignal.valueText}</span>
-            <span
-              className={
-                model.primarySignal.favors === "home"
-                  ? "ml-1 text-up"
-                  : model.primarySignal.favors === "away"
-                    ? "ml-1 text-down"
-                    : "ml-1 text-faint"
-              }
-            >
-              {model.primarySignal.favorsText}
-            </span>
-          </>
-        ) : (
-          PREGAME_COPY.signalUnavailable
-        )}
-      </p>
-
-      {model.trainedThroughText && (
-        <p className="mt-1 text-[10px] text-faint">{model.trainedThroughText}</p>
-      )}
-
-      {/* 降級揭露（ML-OUTCOME-SIMPLE-LEAK2 紅線 5）：這個機率不是最新回測那一版模型算的。
-          用 text-muted 而非 faint——它是必須被讀到的限制，不是次要註腳；但仍不放大成
-          警示框，避免搶走賽況頁焦點。文字由 resolvePregameCard 從同一份 response 推導。 */}
-      {model.servingNotice && (
-        <p
-          data-testid="pregame-serving-notice"
-          role="note"
-          className="mt-1.5 border-t border-line pt-1.5 text-[11px] leading-relaxed text-muted"
-        >
-          {model.servingNotice}
+      {model.primarySignal && (
+        <p className="mt-1.5 truncate text-xs text-muted">
+          {model.primarySignal.label}{" "}
+          <span className="font-mono tabular-nums">{model.primarySignal.valueText}</span>
+          <span
+            className={
+              model.primarySignal.favors === "home"
+                ? "ml-1 text-up"
+                : model.primarySignal.favors === "away"
+                  ? "ml-1 text-down"
+                  : "ml-1 text-faint"
+            }
+          >
+            {model.primarySignal.favorsText}
+          </span>
         </p>
       )}
     </div>
@@ -97,7 +82,7 @@ export function PregameCard({ model, homeName, variant = "card" }: {
 }
 
 /** 票券右格版：缺模型／不支援等四態照樣只寫一句附註（不造 50%）；可用時寫「主隊勝率 NN%」，
- *  主訊號與訓練截止年收成一行小字，方法連結保留（點機率必須能追到方法）。 */
+ *  主訊號收成一行小字，方法連結保留（點機率必須能追到方法）；模型說明收在賽程標題旁的圖標（整頁一顆）。 */
 function PregameAside({ model, homeName }: { model: PregameCardModel; homeName?: string }) {
   if (model.status !== "available") {
     return <p className="text-right text-xs leading-snug text-muted" role="note">{model.message}</p>;
@@ -117,7 +102,6 @@ function PregameAside({ model, homeName }: { model: PregameCardModel; homeName?:
       <Link href={model.methodologyHref} className="text-[11px] text-accent underline decoration-accent/40 underline-offset-2">
         {PREGAME_COPY.methodologyLabel}
       </Link>
-      {model.trainedThroughText && <span className="text-[11px] text-muted">{model.trainedThroughText}</span>}
     </div>
   );
 }

@@ -1,19 +1,17 @@
-// `/playoffs` 第 1 區系列累計榜（#288 S07 WP-G2）：`playoffs-series-summary/v1` 型別鏡像＋檢視純函式＋頁尾說明。
+// `/playoffs` 第 1 區系列累計榜（#288 S07 WP-G2）：`playoffs-series-summary/v1` 型別鏡像＋檢視純函式。
 // 唯一來源是 `src/cpbl/playoffs/series_summary.py`；本檔只排字，⛔ 重算 ΔRE24、排序或涵蓋。
 //
 // 紅線：
-// - 格內缺值只用「—」「待更新」（#281 6194693029）；原因寫頁尾（`seriesSummaryNotes`，MOUNT-CONTRACT r3 §2.4／§2.5）。
+// - 格內缺值只用「—」「待更新」（#281 6194693029），整張榜讀取失敗寫「暫時無法讀取」（#498）；原因寫標題旁圖標（`summaryLimits`，#498）。
 // - 排名已由後端以未四捨五入值排好；同展示值 ⛔ 加任何「領先」字樣；RE24 第一 ⛔ 稱 MVP（A05、G07）。
 // - 單場 MVP 次數只來自官方單場 MVP；本卡不顯示官方系列獎項（需求方 6216986617、6217030580），⛔ 由次數推獎項。
 //   API 仍回傳 `awards`（後端刻意保留給未重載的舊分頁），本檔型別不再鏡射、畫面不讀。
-// - `seriesSummaryNotes` 純函式、同步：⛔ 讀時鐘、⛔ 發請求、⛔ 讀 window；key 依「同一件事」穩定、不帶索引或時間。
 // - 三大轉折（WP-G3）：選取與排序全在後端（全系列母體、|ΔWP| 或整組降級 |ΔRE24|、時間序）；前端只排字。
 //   勝率擺動沿用單場 recap 的「受益隊＋整數百分點」呈現（`WpSwingBadge`），⛔ 顯示勝率水平值。
 
 import { marginText, situationText } from "./game-facts.ts";
-import type { PlayoffsNote } from "./playoffs-notes.ts";
 import { SERIES_NAME } from "./playoffs-series-view.ts";
-import type { PlayoffsOverview, PlayoffsSeriesCode } from "./playoffs-types.ts";
+import type { PlayoffsSeriesCode } from "./playoffs-types.ts";
 
 export type SeriesSummaryStatus = "ok" | "partial" | "pending_pa" | "no_completed_games" | "unavailable";
 
@@ -98,6 +96,7 @@ export type SeriesSummary = {
 
 export const SUMMARY_COPY = {
   pending: "待更新",
+  unavailable: "暫時無法讀取",
   missing: "—",
   batterHeading: "打者",
   pitcherHeading: "投手",
@@ -106,17 +105,11 @@ export const SUMMARY_COPY = {
   mvpListHeading: "單場 MVP 次數",
   turningHeading: "三大轉折",
   turningCoveredHeading: "已涵蓋場次轉折",
-  turningByWp: "依勝率擺動選出・依時間排列",
-  turningByRe24: "依 |ΔRE24| 選出・依時間排列",
 } as const;
 
 /** 轉折小標：有未涵蓋場時不稱「三大轉折」（PRD：不能宣稱全系列前三）。 */
 export function turningHeading(t: Pick<SeriesTurning, "scope">): string {
   return t.scope === "full" ? SUMMARY_COPY.turningHeading : SUMMARY_COPY.turningCoveredHeading;
-}
-
-export function turningCaption(t: Pick<SeriesTurning, "degraded">): string {
-  return t.degraded ? SUMMARY_COPY.turningByRe24 : SUMMARY_COPY.turningByWp;
 }
 
 /** 局面：「G2・4 局上　1 出局　一壘、三壘有人・0–0」（沿用單場關鍵打席的 `situationText`／`marginText`）。 */
@@ -143,9 +136,14 @@ export function showSummary(b: SeriesSummaryBlock | null | undefined): b is Seri
   return !!b && b.status !== "no_completed_games";
 }
 
-/** 榜格是否有數字可排（pending_pa／unavailable ⇒ 榜格「待更新」）。 */
+/** 榜格是否有數字可排（pending_pa／unavailable ⇒ 榜格只有狀態字，見 `boardEmptyText`）。 */
 export function boardReady(b: SeriesSummaryBlock): boolean {
   return b.status === "ok" || b.status === "partial";
+}
+
+/** 榜格沒有數字時的狀態字：讀取失敗與逐打席還沒到分開寫。 */
+export function boardEmptyText(b: SeriesSummaryBlock): string {
+  return b.status === "unavailable" ? SUMMARY_COPY.unavailable : SUMMARY_COPY.pending;
 }
 
 /** 一位小數、帶正負號；四捨五入到 0 時不帶號（避免「-0.0」）。 */
@@ -177,58 +175,41 @@ export function summaryTitle(b: Pick<SeriesSummaryBlock, "kind_code">): string {
   return `${SERIES_NAME[b.kind_code]}累計榜`;
 }
 
-function gameList(nos: readonly number[]): string {
-  return nos.map((n) => `G${n}`).join("、");
+function gameNos(nos: readonly number[]): string {
+  return `第 ${nos.join("、")} 場`;
 }
 
-/** 未涵蓋場的說法：只有未送達／只有不完整／兩者都有。 */
-function gapWord(b: SeriesSummaryBlock): string {
-  const excluded = new Set(b.excluded_games.map((e) => e.series_game_no));
-  const notArrived = b.missing_games.filter((n) => !excluded.has(n)).length;
-  if (excluded.size && notArrived) return "尚未送達或不完整";
-  return excluded.size ? "不完整" : "尚未送達";
+/** 累計榜沒涵蓋到的場數短標；到齊時不出現。 */
+export function coverageTag(b: SeriesSummaryBlock): string | null {
+  return b.status === "partial" || b.status === "pending_pa" ? `${b.games_covered}/${b.games_total} 場` : null;
 }
 
-/** 單一系列的頁尾說明（依資料）。key 帶系列代號以區分 E／C 同一類狀態。 */
-function blockNotes(b: SeriesSummaryBlock): PlayoffsNote[] {
-  const name = SERIES_NAME[b.kind_code];
-  const k = (s: string) => `series.${s}.${b.kind_code}`;
-  const out: PlayoffsNote[] = [];
-  if (b.status === "partial") {
-    out.push({ key: k("summary_partial"), text: `${name}累計榜只涵蓋 ${b.games_covered}/${b.games_total} 場；${gameList(b.missing_games)} 逐打席資料${gapWord(b)}，不是完整系列排行。` });
-  } else if (b.status === "pending_pa") {
-    out.push({ key: k("summary_pending"), text: `${name}已完賽 ${b.games_total} 場，逐打席資料${gapWord(b)}，累計榜待更新。` });
-  } else if (b.status === "unavailable") {
-    out.push({ key: k("summary_unavailable"), text: `${name}累計榜暫時無法讀取，比分與官方 MVP 不受影響。` });
-  }
-  if (b.pitcher_unattributed > 0) {
-    out.push({ key: k("pitcher_unattributed"), text: `${name}有 ${b.pitcher_unattributed} 個打席中換投後保送的責任投手無法判定，未計入投手榜。` });
-  }
-  if (b.mvp_missing_games.length) {
-    out.push({ key: k("mvp_missing"), text: `${name} ${gameList(b.mvp_missing_games)} 官方單場 MVP 本站尚未取得，次數未計入。` });
-  }
+/** 轉折平常怎麼挑（勝率是模型推算的，要說）；沒有轉折資料或改用得分期望時回 null（後者寫在 `summaryLimits`，兩種算法不並列）。
+ *  涵蓋範圍由小標（三大轉折／已涵蓋場次轉折）與「n/N 場」短標承載，這裡不重說。 */
+export function turningNote(b: SeriesSummaryBlock): string | null {
   const t = b.turning_points;
-  if (t && boardReady(b)) {
-    if (t.degraded) {
-      out.push({ key: k("turning_degraded_re24"), text: `${name}勝率資料不完整，三大轉折改以得分期望變化絕對值排序。` });
-    }
-    if (t.scope === "covered_only") {
-      out.push({ key: k("turning_partial"), text: `${name}轉折只涵蓋 ${b.games_covered}/${b.games_total} 場，不是全系列前三。` });
-    }
+  if (!boardReady(b) || !t || t.degraded) return null;
+  return "轉折依模型推算的勝率變化挑選。";
+}
+
+/** 累計榜與轉折「數據有限」的原因（依資料；都不成立時為空）。 */
+export function summaryLimits(b: SeriesSummaryBlock): string[] {
+  const out: string[] = [];
+  if (b.status === "unavailable") out.push("累計榜暫時無法讀取，比分和官方 MVP 不受影響。");
+  if (coverageTag(b)) {
+    // 整場排除＝逐打席到了但不完整，不能說「還沒到」
+    const broken = b.excluded_games.map((e) => e.series_game_no);
+    const absent = b.missing_games.filter((n) => !broken.includes(n));
+    const gaps = [absent.length && `${gameNos(absent)}資料還沒到`, broken.length && `${gameNos(broken)}資料不完整`].filter(Boolean);
+    out.push(`${gaps.join("，")}，沒算進來。`);
   }
+  if (b.pitcher_unattributed > 0) out.push(`有 ${b.pitcher_unattributed} 個打席無法判定責任投手，沒算進投手榜。`);
+  if (b.mvp_missing_games.length) out.push(`${gameNos(b.mvp_missing_games)} MVP 還沒取得，次數沒算進去。`);
+  if (boardReady(b) && b.turning_points?.degraded) out.push("有場次缺勝率，轉折改依得分期望變化挑選。");
   return out;
 }
 
-/** WP-K3：逐場焦點是否顯示（新版 API 才帶 year／context_version；舊版不顯示、也不出頁尾）。 */
+/** WP-K3：逐場焦點是否顯示（新版 API 才帶 year／context_version；舊版不顯示）。 */
 export function highlightsEnabled(s: Pick<SeriesSummary, "year" | "context_version">): boolean {
   return typeof s.year === "number" && !!s.context_version;
-}
-
-/** 第 1 區累計榜的頁尾說明：只回資料缺漏或降級時的動態說明（方法說明已收進區塊標題 ⓘ Tooltip）。 */
-export function seriesSummaryNotes(o: Pick<PlayoffsOverview, "series_summary"> | null): PlayoffsNote[] {
-  const s = o?.series_summary;
-  if (!s) return [];
-  const blocks = [s.current, s.previous].filter(showSummary);
-  if (!blocks.length) return [];
-  return blocks.flatMap(blockNotes);
 }

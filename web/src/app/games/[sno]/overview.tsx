@@ -141,7 +141,7 @@ export function GameOverview({ wp, log, homeName, awayName, homeColor, awayColor
         <Card padding="p-3" className="min-w-0">
           <div className="mb-1.5 flex items-baseline justify-between px-3 pt-1">
             <span className="text-base font-bold tracking-[0.04em]">
-              關鍵時刻 <span className="text-xs font-normal text-muted">（點擊看該打席）</span>
+              關鍵時刻
             </span>
             <span className="flex items-center gap-2 text-[10px] text-muted">
               <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-full" style={{ background: awayColor }} />客 {awayName}</span>

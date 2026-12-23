@@ -27,6 +27,11 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
 // 攻守概覽 OPS/ERA/WHIP 由逐場 gamelog 聚合，僅 2018+ 有逐場個人資料（[[data-coverage-by-year]]）。
 const MIN_SPLIT_YEAR = 2018;
 
+/** 這三區只有全年資料（官方個人與特殊戰績沒有上下半季），切到半季時不跟著變。 */
+function YearScope() {
+  return <span className="ml-2 rounded bg-surface-2 px-1.5 py-0.5 align-middle text-[10px] font-medium tracking-normal text-muted">全年</span>;
+}
+
 export default async function TeamPage({ params, searchParams }: {
   params: Promise<{ code: string }>;
   searchParams: Promise<{ year?: string }>;
@@ -231,7 +236,7 @@ export default async function TeamPage({ params, searchParams }: {
     // key：跨 RSC→client 邊界傳入 TeamTabs 的節點會被視為 list child，需 key 以免 React 警告。
     <div key="season-supporting" className="space-y-5">
       <section key="lineup">
-        <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">主力選手</h2>
+        <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">主力選手<YearScope /></h2>
         {lineupNameUnknown ? <SourceUnavailable label="主力選手" /> : (
           <>
             <RosterBoard fieldCells={lineupCells} designatedHitter={dhCell} groups={rosterGroups}
@@ -245,7 +250,7 @@ export default async function TeamPage({ params, searchParams }: {
       </section>
 
       <section key="h2h">
-        <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">對戰各隊</h2>
+        <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">對戰各隊<YearScope /></h2>
         {!yearStdR.ok ? <SourceUnavailable label="對戰各隊" /> : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {opponents.map((o) => (
@@ -260,7 +265,7 @@ export default async function TeamPage({ params, searchParams }: {
       </section>
 
       <section key="splits">
-        <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">戰績分項</h2>
+        <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">戰績分項<YearScope /></h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Card teamColor={color} className="p-4">
             <div className="mb-2 text-sm font-semibold text-ink">主客場</div>
@@ -321,8 +326,7 @@ export default async function TeamPage({ params, searchParams }: {
     </section>
   ) : teamGames.length > 0 ? (
     <section key="recent-games">
-      <h2 className="mb-1 text-xl font-bold tracking-[0.04em]">近期賽事</h2>
-      <p className="mb-3 text-xs text-muted">當季最近完賽（點入看賽況）。下一場見上方對戰卡。</p>
+      <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">近期賽事</h2>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {teamGames.map((g) => {
           const [gy, gm, gd] = g.game_date.split("-").map(Number);
@@ -380,8 +384,7 @@ export default async function TeamPage({ params, searchParams }: {
       <div key="roster" className="space-y-8">
         {(rst.first_batters.length > 0 || rst.first_pitchers.length > 0 || rst.farm.length > 0) && (
           <section key="players">
-            <h2 className="mb-1 text-xl font-bold tracking-[0.04em]">現役球員</h2>
-            <p className="mb-3 text-xs text-muted">本季登錄名單；一軍取自當季成績、二軍取自二軍逐場。點擊看個人頁。</p>
+            <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">現役球員</h2>
             <div className="space-y-4">
               <RosterChips label="一軍打者" players={rst.first_batters} color={color} />
               <RosterChips label="一軍投手" players={rst.first_pitchers} color={color} />
@@ -400,7 +403,7 @@ export default async function TeamPage({ params, searchParams }: {
     groups.push({ value: "legends", label: "歷屆成員", content: (
       <section key="legends">
         <h2 className="mb-1 text-xl font-bold tracking-[0.04em]">歷代成員</h2>
-        <p className="mb-3 text-xs text-muted">曾效力此球團（含前身）之球員與教練，依生涯出賽數／任期排序。</p>
+        <p className="mb-3 text-xs text-muted">含前身球隊</p>
         {(() => {
           const tabs = [] as { label: string; content: React.ReactNode }[];
           if (roster.batters.length) tabs.push({ label: `打者 (${roster.batters.length})`, content: (
@@ -438,7 +441,7 @@ export default async function TeamPage({ params, searchParams }: {
       <div key="eras" className="space-y-8">
         <section key="records">
           <h2 className="mb-1 text-xl font-bold tracking-[0.04em]">隊史紀錄</h2>
-          <p className="mb-3 text-xs text-muted">含改名/轉賣前身的 franchise 全史（一軍例行賽）。</p>
+          <p className="mb-3 text-xs text-muted">含前身・一軍例行賽</p>
           {eras.championship_count > 0 && (
             <div className="mb-3 rounded-md bg-surface p-3">
               <div className="flex items-baseline gap-1.5">
@@ -472,8 +475,7 @@ export default async function TeamPage({ params, searchParams }: {
 
         {eras.eras.length > 1 && (
           <section key="timeline">
-            <h2 className="mb-1 text-xl font-bold tracking-[0.04em]">球隊沿革</h2>
-            <p className="mb-3 text-xs text-muted">改名/轉賣視為同一支球隊，依隊名/年代分時期（一軍例行賽）。</p>
+            <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">球隊沿革</h2>
             <DataTable
               columns={[
                 { header: "時期", cell: (e, i) => <span className="inline-flex items-center gap-1.5 font-medium"><EraBadge name={e.name} code={e.code} size={18} />{e.name}{isActive && i === eras.eras.length - 1 && <ActivePill className="ml-0.5 font-normal" />}</span>, nowrap: true, className: "font-sans" },

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { METHODOLOGY_SECTIONS } from "./methodology-anchors.ts";
 import {
+  DATA_NOTES,
   METHODOLOGY_CONTENT,
   NOT_ON_SITE,
   SECTION_IDS,
@@ -68,4 +70,31 @@ test("#478：WP 驗證段寫明只驗到 2026-08-07 的 240 場，不承諾季�
   for (const stale of ["季末須重跑", "進行中賽季", "持續增加", "數字變動是正常狀態"]) {
     assert.equal(all.includes(stale), false, `不得出現「${stale}」`);
   }
+});
+
+test("#498 數據說明：從頁面刪掉的來源與算法各有落點", () => {
+  const body = (id: string) => DATA_NOTES.find((n) => n.id === id)?.body ?? "";
+  for (const [no, id, text] of [
+    ["N102", "ds-tracking", "由球場設備收集"],
+    ["N119", "ds-source", "逐打席與守備局數 2018 年起（二軍同）"],
+    ["N123", "ds-source", "二軍的救援、中繼只有當季與歷年彙總"],
+    ["N246", "ds-source", "球場頁的選手差距用官方生涯分項，含 2018 年以前"],
+    ["N142", "ds-style", "速度戰＝上壘後啟動盜壘的頻率"],
+    ["N144", "ds-style", "選球紀律是合成項目，沒有單一原始值，歷年圖改畫和聯盟的差距"],
+    ["N150", "ds-roster", "一軍取自當季成績，二軍取自二軍逐場"],
+    ["N155", "ds-roster", "教練取自官方現役名單，總教練由本站維護"],
+    ["N157", "ds-champion", "中文維基百科"],
+    ["N240", "ds-park", "該季沒有其他球場場次可比的隊不計入"],
+    ["N240", "ds-park", "該季在這裡的場數，乘上在其他球場的場均，加總成期望值"],
+    ["N060", "ds-rebuild", "先發名單（依第一輪打席）"],
+    ["N065", "ds-rebuild", "首球好球率、揮空率"],
+  ]) assert.ok(body(id).includes(text), `${no} 在 ${id} 找不到「${text}」`);
+  assert.equal(new Set(DATA_NOTES.map((n) => n.id)).size, 7);
+});
+
+test("#498 球風七項的名稱與順序和球風頁相同（對照 API 真實回應的軸名）", () => {
+  const { style_axes } = JSON.parse(readFileSync(new URL("./__fixtures__/playoffs_comparison_2026-C.json", import.meta.url), "utf8")) as
+    { style_axes: { label: string }[] };
+  const body = DATA_NOTES.find((n) => n.id === "ds-style")!.body;
+  assert.deepEqual([...body.matchAll(/(?:^|；)([^＝；]+)＝/g)].map((m) => m[1]), style_axes.map((a) => a.label));
 });

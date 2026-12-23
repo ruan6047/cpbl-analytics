@@ -14,6 +14,7 @@ import {
   INSIGHT_LABELS,
   deriveInsightState,
   fmtDelta,
+  insightNotes,
   subjectDelta,
 } from "./insight-state.ts";
 
@@ -26,27 +27,26 @@ test("四種 fail-closed fixture 各解出對應狀態，不合併為泛用資�
   assert.equal(deriveInsightState(FIXTURE_NO_BASELINE_CE).kind, "no_baseline");
 });
 
-test("四種 fail-closed 文案標題彼此相異，且說明不共用", () => {
+test("四種 fail-closed 各有自己的一句原因，不共用", () => {
   const entries = [
     INSIGHT_COPY.low_coverage,
     INSIGHT_COPY.no_prior,
     INSIGHT_COPY.gated,
     INSIGHT_COPY.no_baseline,
   ];
-  assert.equal(new Set(entries.map((e) => e.title)).size, 4);
-  assert.equal(new Set(entries.map((e) => e.body)).size, 4);
+  assert.equal(new Set(entries).size, 4);
 });
 
-test("compact 摘要來源：五種非 ok 態各有專屬標題，收合層不得泛化原因", () => {
-  // 球員頁 compact 摘要取 INSIGHT_COPY[state.kind].title；五態齊備且互異，
+test("compact 摘要來源：五種非 ok 態各有專屬的一句，收合層不得泛化原因", () => {
+  // 球員頁 compact 摘要取 INSIGHT_COPY[state.kind]；五態齊備且互異，
   // 才不會把不同原因（如無對戰紀錄／C–E 無基準）收合成單一「樣本不足」。
   const kinds = ["no_baseline", "no_data", "low_coverage", "no_prior", "gated"] as const;
-  const titles = kinds.map((k) => INSIGHT_COPY[k].title);
+  const titles = kinds.map((k) => INSIGHT_COPY[k]);
   assert.equal(titles.filter(Boolean).length, 5);
   assert.equal(new Set(titles).size, 5);
   // no_data（無對戰紀錄）與 no_baseline（C–E 無基準）非樣本量問題，標題不得稱「樣本」
-  assert.ok(!INSIGHT_COPY.no_data.title.includes("樣本"));
-  assert.ok(!INSIGHT_COPY.no_baseline.title.includes("樣本"));
+  assert.ok(!INSIGHT_COPY.no_data.includes("樣本"));
+  assert.ok(!INSIGHT_COPY.no_baseline.includes("樣本"));
 });
 
 test("低覆蓋狀態帶回 API 的覆蓋率與閘門值（不自創閾值）", () => {
@@ -111,7 +111,7 @@ test("洞察標籤用候選語氣，全部文案不出現「天敵」斷言", ()
   assert.match(INSIGHT_LABELS.disadvantages, /候選/);
   assert.match(INSIGHT_LABELS.advantages, /候選/);
   const all = [
-    ...Object.values(INSIGHT_COPY).flatMap((c) => [c.title, c.body]),
+    ...Object.values(INSIGHT_COPY),
     ...Object.values(INSIGHT_LABELS),
   ].join("");
   assert.ok(!all.includes("天敵"));
@@ -153,4 +153,22 @@ test("insights coverage 是全 scope 評估，與 query_sample 分開", () => {
   assert.ok("ratio" in (FIXTURE_OK_BATTING.coverage ?? {}));
   assert.ok("opponents" in FIXTURE_OK_BATTING.query_sample);
   assert.ok(!("ratio" in FIXTURE_OK_BATTING.query_sample));
+});
+
+// —— #498：標題旁圖標 ——
+
+test("洞察說明：生涯範圍帶實際涵蓋率；名單不穩定才換驚嘆號", () => {
+  const base = FIXTURE_OK_BATTING;
+  const career = { ...base, scope: "career" as const, coverage: { ...base.coverage!, ratio: 0.452 } };
+  const stable = insightNotes({ ...career, sensitivity: { ...base.sensitivity!, stable: true } });
+  assert.deepEqual(stable, {
+    info: ["描述過去的對戰，不是預測。右上角的差距，樣本少的已往平均拉近。",
+      "對戰以官方紀錄為主；未列的配對與 2027 年起由逐打席算，可能不含 2018 年前交手。", "現有對戰資料只涵蓋官方生涯的 45%。"],
+    limits: [],
+  });
+  assert.deepEqual(insightNotes({ ...career, sensitivity: { ...base.sensitivity!, stable: false } }).limits,
+    ["換個算法，名單就可能不同。"]);
+  // 本季／指定年度的分母是該範圍的官方紀錄，不是生涯：不寫「官方生涯」
+  assert.equal(insightNotes({ ...career, scope: "season" }).info.length, 1);
+  assert.equal(insightNotes({ ...career, coverage: null }).info.length, 1);
 });

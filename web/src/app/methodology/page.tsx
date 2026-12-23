@@ -7,6 +7,7 @@ import { pregameServingNotice, type PregameServingMeta } from "@/lib/daily-summa
 import { METHODOLOGY_SECTIONS } from "@/lib/methodology-anchors";
 import {
   BENCHMARK_NOTE,
+  DATA_NOTES,
   ENTRY_FIELD_LABELS,
   METHODOLOGY_CONTENT,
   METRIC_GLOSSARY,
@@ -316,6 +317,12 @@ export default async function MethodologyPage() {
           </a>
         ))}
         <a
+          href="#data-notes"
+          className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-2"
+        >
+          數據說明
+        </a>
+        <a
           href="#not-on-site"
           className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-muted hover:bg-surface-2"
         >
@@ -336,6 +343,21 @@ export default async function MethodologyPage() {
           </ModelSection>
         ))}
 
+        <Card>
+          <section aria-labelledby="data-notes">
+            <h2 id="data-notes" className="scroll-mt-24 text-lg font-bold tracking-[0.04em] text-ink">
+              數據說明
+            </h2>
+            <dl className="mt-3 space-y-3">
+              {DATA_NOTES.map(({ id, title, body }) => (
+                <div key={id} id={id} className="scroll-mt-24">
+                  <dt className="text-sm font-semibold text-ink">{title}</dt>
+                  <dd className="mt-0.5 text-sm leading-relaxed text-muted">{body}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        </Card>
         <Card>
           <section aria-labelledby="not-on-site-heading">
             <h2 id="not-on-site" className="scroll-mt-24 text-lg font-bold tracking-[0.04em] text-ink">

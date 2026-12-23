@@ -72,11 +72,8 @@ test("主身分：有打擊先打擊，否則投球", () => {
   assert.equal(primaryRole([]), "batting");
 });
 
-test("稀疏警示：有樣本但過少才出現，且帶球數與原因", () => {
-  const note = sparsePitchNote(14);
-  assert.ok(note && note.includes("14"));
-  assert.ok(note!.includes("僅供參考"));
-  assert.ok(note!.includes("設備"));
+test("稀疏警示：有樣本但過少才出現，且帶球數與看法", () => {
+  assert.equal(sparsePitchNote(14), "只有 14 球有追蹤資料，分布和比率看個大概就好。");
 });
 
 test("稀疏警示：樣本充足、全無樣本或未載入都不顯示", () => {

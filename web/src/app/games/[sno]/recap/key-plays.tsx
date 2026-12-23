@@ -13,7 +13,8 @@
 //   * 勝率擺動為主資訊、ΔRE24 降為次要 chip（`muted`）——一個對勝負、一個對得分期望，
 //     互補而不重複。擺動量以**受益隊＋恆正值**標示（同生產卡），方向由隊名與隊色承載；
 //     主隊視角只留在資料層與勝率條的幾何。
-//   * WP 模型不可用時後端降級為 |ΔRE24| 選取，本卡**必須顯示降級註記**（不靜默換準則）。
+//   * WP 模型不可用時後端降級為 |ΔRE24| 選取，本卡**必須顯示降級**（不靜默換準則）：
+//     標題留「依得分期望」、圖標換驚嘆號（#498）；沒有打席入選時標題列照出，讀者才知道是依哪個準則判斷。
 //   * 垃圾時間（分差 ≥7）**不再降飽和**：|ΔWP| 選取下 81 場實測 0 命中（舊 |ΔRE24| 選法
 //     為 15 命中），呈現層的補丁已無對象。事實旗標仍在資料裡、降級路徑仍可能選到，故
 //     保留「分差 ≥7」文字標籤，只移除淡底。
@@ -22,10 +23,10 @@
 //     本檔只負責「選哪些打席、怎麼揭露選取準則」，一列長什麼樣由 PlayCard 決定。
 
 import Link from "next/link";
-import { Card, EmptyState, Eyebrow } from "@/components/ui";
+import { Card, dotNotes, EmptyState, InfoDot } from "@/components/ui";
 import { PlayCard } from "@/components/play-card";
 import { PaScoreLine } from "@/components/pa-score-line";
-import { WP_SWING_DISCLOSURE } from "@/components/wp-swing-badge";
+import { WP_SWING_NOTE } from "@/components/wp-swing-badge";
 import {
   marginText, personName, scoreAfterPlay, signedDelta, situationText, wpSwingLabel,
   type KeyPlaySelection, type PaFact,
@@ -45,43 +46,27 @@ export function KeyPlays({ plays, selection, homeName, awayName, homeCode, awayC
 }) {
   const homeColor = teamColor(String(homeCode ?? ""));
   const awayColor = teamColor(String(awayCode ?? ""));
-  // 降級＝後端拿不到 WP 模型時退回 |ΔRE24| 選取（signal 由後端揭露，前端不自行推斷）。
+  // 降級＝後端無法依 |ΔWP| 挑選時退回 |ΔRE24|（signal 由後端揭露，前端不自行推斷）。
+  // 勝率曲線另外取數、可能仍有資料，提示只說這一區的挑選，不得說整場沒有勝率（#498）。
   const degraded = selection?.signal === "delta_re24";
-  if (plays.length === 0) {
-    return (
-      <Card padding="p-3" className="min-w-0">
-        <Eyebrow className="mb-2 px-1">關鍵打席</Eyebrow>
-        <EmptyState>
-          {degraded
-            ? "本場沒有足以列為關鍵的打席（|ΔRE24| 皆低於門檻）。"
-            : "本場沒有足以列為關鍵的打席（勝率擺動皆低於門檻）。"}
-        </EmptyState>
-      </Card>
-    );
-  }
+  // 兩種準則都按變化的絕對值排，過門檻才列（`pa_facts.key_plays`）。
+  const how = `最大的打席，增減都算，${plays.length ? "照時間排" : "變化太小的不列"}。`;
   return (
     <Card padding="p-3" className="min-w-0">
-      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 px-2 pt-1">
-        <span className="text-sm font-semibold">
-          關鍵打席{" "}
-          <span className="text-xs font-normal text-faint">
-            {degraded ? "（依 |ΔRE24| 選出・依時間排列）" : "（依勝率擺動選出・依時間排列）"}
-          </span>
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 px-2 pt-1">
+        <span className="inline-flex items-center gap-1 text-sm font-semibold">
+          關鍵打席
+          {degraded && <span className="text-xs font-normal text-muted">依得分期望</span>}
+          <InfoDot label="關鍵打席說明" {...dotNotes(
+            degraded ? [] : [`挑勝率變化${how}`, WP_SWING_NOTE],
+            [degraded && `無法依勝率挑選，改挑得分期望變化${how}`])} />
         </span>
-        {!degraded && (
-          <Link href={methodologyHref("key-plays")}
-            title={WP_SWING_DISCLOSURE}
-            className="text-[10px] text-muted underline-offset-2 hover:underline">
-            勝率變化・選取準則
-          </Link>
-        )}
+        <Link href={methodologyHref("key-plays")}
+          className="text-[10px] text-muted underline-offset-2 hover:underline">
+          選取方法
+        </Link>
       </div>
-      {degraded && (
-        <p className="mx-2 mb-1.5 rounded-lg bg-surface-2 px-2 py-1 text-[11px] text-muted">
-          勝率模型目前不可用，本場改以得分期望值變化 |ΔRE24| 選取關鍵打席。
-        </p>
-      )}
-      <ol className="space-y-0.5">
+      {plays.length === 0 ? <EmptyState>本場沒有明顯的關鍵打席。</EmptyState> : <ol className="space-y-0.5">
         {plays.map((play) => {
           const swingLabel = wpSwingLabel(play.delta_wp, homeName, awayName);
           const swing = swingLabel ? `，勝率推向${swingLabel.team} ${swingLabel.pt} 個百分點` : "";
@@ -116,7 +101,7 @@ export function KeyPlays({ plays, selection, homeName, awayName, homeCode, awayC
             </li>
           );
         })}
-      </ol>
+      </ol>}
     </Card>
   );
 }

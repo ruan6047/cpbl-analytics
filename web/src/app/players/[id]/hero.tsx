@@ -266,7 +266,7 @@ export function PlayerHero({ profile, careerStats, ability, role, s, scope, curr
                 {abSel.eff === "season" ? `${seasonText}能力` : "生涯能力"}
               </div>
               {/* 雷達單色（#218：石油藍線＋淡底），不吃隊色 */}
-              <AbilityCard card={abSel.card} chartSize="hero" showChartOverall hideNote />
+              <AbilityCard card={abSel.card} chartSize="hero" showChartOverall />
             </div>
           )}
         </div>

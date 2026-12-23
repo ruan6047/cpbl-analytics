@@ -3,7 +3,7 @@
 // 單組打者×投手對決卡：首屏只放核心結果，進階計數與比例主動展開。
 // 單季由逐打席計算；生涯以官方紀錄為底，官方未列出的配對與 2027 年起的比賽由逐打席計算（#478）。
 import Link from "next/link";
-import { Card, EmptyState, ENTITY_LINK, StatGrid, TeamLogo } from "@/components/ui";
+import { Card, EmptyState, ENTITY_LINK, InfoDot, StatGrid, TeamLogo } from "@/components/ui";
 import { KIND_LABEL } from "@/lib/client";
 import type { Kind, PairDetail, PairRow, Role, YearCoverage } from "./api";
 import OpponentTeamMark from "./opponent-team-mark";
@@ -14,14 +14,14 @@ const KIND_ORDER: Kind[] = ["A", "E", "C"];
 
 function coverageText(c: YearCoverage): string {
   const parts: string[] = [];
-  if (c.career) parts.push("生涯彙總");
-  if (c.annual_years.length) parts.push(`年度：${c.annual_years.join("、")}`);
-  return parts.length ? parts.join("；") : "無";
+  if (c.career) parts.push("生涯");
+  if (c.annual_years.length) parts.push(`${c.annual_years.join("、")} 年`);
+  return parts.join("、");
 }
 
 function KindSection({ row, role }: { row: PairRow; role: Role }) {
   const batterView = role === "batting";
-  // 比例欄只有官方 2026 年中以前的單季列有值；整列都沒有時不佔版面，也不顯示成 0。
+  // 逐打席算不出這些比例，只有補正前的官方單季列有值；整列都沒有時不佔版面，也不顯示成 0。
   const ratios: [string, React.ReactNode][] = [
     row.strike_pct,
     row.swing_pct,
@@ -142,21 +142,24 @@ export default function PairCard({
           </Link>
           <span className="text-xs font-normal text-muted">投手</span>
         </span>
+        <InfoDot label="單組對決說明" content={[
+          "列的是打者成績；查投手時，就是他被打的成績。",
+          data.scope === "career"
+            ? "生涯以官方紀錄為主；官方未列的配對從 2018 年起算，可能不含更早的交手。"
+            : "單季由逐打席計算。",
+        ]} />
         <span className="ml-auto rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">
           {scopeLabel}
         </span>
       </div>
-      <p className="mt-1 text-xs text-faint">
-        數值{role === "batting" ? "以打者成績呈現" : "以打者成績呈現（主角為投手，讀作被打成績）"}；
-        單季對戰由逐打席計算；生涯對戰以官方紀錄為主，官方未列出的配對從 2018 年起算，可能不含更早的交手。此組對戰資料涵蓋：{coverageText(data.coverage)}。
-      </p>
 
       {rows.length === 0 ? (
         <EmptyState>
-          此範圍（{scopeLabel}）查無這組對決的資料。
+          查無這組對決的資料。
+          {/* 別的範圍有資料＝兩人交手過，不能說「可能沒有交手過」 */}
           {data.coverage.career || data.coverage.annual_years.length
-            ? "可改查上列涵蓋範圍。"
-            : "兩人可能不曾交手（同隊不對戰）。"}
+            ? `有資料的範圍：${coverageText(data.coverage)}。`
+            : "兩人可能沒有交手過。"}
         </EmptyState>
       ) : (
         <div className="mt-4 space-y-4">

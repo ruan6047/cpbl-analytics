@@ -153,7 +153,7 @@ function RefreshedCard({ r }: { r: TeamRecordsFranchiseRefreshed }) {
     : <>
         {`目前 ${r.current}`}
         {" "}
-        <InfoDot label={`${r.label} 原紀錄保持人`} content={`原紀錄 ${r.prior_record}（${r.prior_holder}）`} />
+        <InfoDot label={`${r.label} 原紀錄保持人`} content={`原紀錄 ${r.prior_record}（${r.prior_holder}）`} dense />
       </>;
   return (
     <RecordCard

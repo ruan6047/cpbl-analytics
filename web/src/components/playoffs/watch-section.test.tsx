@@ -3,6 +3,7 @@ import test from "node:test";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { visibleMarkup } from "../../../test/markup.ts";
 import { Tooltip } from "@/components/tooltip.tsx";
 import { WatchSection } from "./watch-section.tsx";
 import { streakOf, streakText } from "./watch-load.ts";
@@ -16,11 +17,11 @@ import type { Load, LoadLevel, PlayoffsWatch, RecentAppearance, WatchPitcher, Wa
 // （6191101762，PLAN-r2 §16 的 E14／E16／E19／E20／E22／E24／E25）改為「兩層都不出現」並註明項次。
 
 function text(node: ReactNode): string {
-  return renderToStaticMarkup(<>{node}</>).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"')
+  return visibleMarkup(renderToStaticMarkup(<>{node}</>)).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 }
 
-/** 平常畫面：SSR 不渲染 `Tooltip` 內容（掛載後、互動時才 portal 出來），所以這就是「沒互動時看得到的字」。 */
+/** 平常畫面：SSR 不渲染 `Tooltip` 內容，`visibleMarkup` 再去掉 `InfoDot` 只給螢幕閱讀器的描述，剩下就是「沒互動時看得到的字」。 */
 const visible = (data: PlayoffsWatch | null) => text(<WatchSection data={data} />);
 
 /** 展開元件樹（本區元件都無 hook，可直接呼叫），收集每個 `Tooltip` 的觸發元素與提示內容。 */
@@ -94,7 +95,7 @@ test("版面契約（#347）：先發與「未知＋資料不完整」燈號可�
     assert.ok(!/whitespace-nowrap|shrink-0/.test(lampText[0]), `燈號文字須可換行：${lampText[0]}`);
     assert.ok(tokens(classOf(html, "data-name")[0]).includes("[overflow-wrap:anywhere]"));
   }
-  assert.match(text(<PitcherLoadRow p={pitcher("1", "先發", load("starter_exempt"))} scaleMax={1} />), /先發投手，不套用牛棚負荷燈號/);
+  assert.match(renderToStaticMarkup(<PitcherLoadRow p={pitcher("1", "先發", load("starter_exempt"))} scaleMax={1} />), /data-lamp-text[^>]*>先發</);
   assert.match(text(<PitcherLoadRow p={pitcher("2", "中繼", unknownGap)} scaleMax={1} />), /未知.*資料不完整/);
 });
 
@@ -154,17 +155,16 @@ test("四種燈號與先發不套燈號：顏色旁都有文字", () => {
   const v = visible(d);
   const t = tips(d);
   // 燈號點＋等級文字常駐（需求方裁定 1：保留燈號）。
-  for (const s of ["高負荷", "中負荷", "低負荷", "先發投手，不套用牛棚負荷燈號"]) assert.match(v, re(s));
+  for (const s of ["高負荷", "中負荷", "低負荷", "先發"]) assert.match(v, re(s));
   // 觸發理由改由點／移入燈號出現。
   for (const s of ["前一日 30 球（≥30）", "連續 2 日登板（≥2）"]) {
     assert.match(t, re(s));
     assert.doesNotMatch(v, re(s));
   }
-  // proposed 標記：畫面上常駐短籤，全文在區塊 ⓘ。
-  assert.match(v, /建議門檻/);
-  assert.match(t, /playoffs-policy\/v2\.0-proposed/);
-  assert.match(t, /不是健康判斷、可用性或教練調度/);
-  assert.doesNotMatch(v, /不是健康判斷/);
+  // 建議值與「不代表身體狀況」都在標題旁同一顆圖標（#498）。
+  assert.match(t, /燈號門檻是本站建議值，還沒用歷史資料校準。/);
+  assert.match(t, /不代表身體狀況或今天能不能投/);
+  assert.doesNotMatch(v, /建議門檻|身體狀況/);
 });
 
 test("灰色：列已知球數與理由，不出觸發理由、不寫可用", () => {
@@ -184,7 +184,7 @@ test("灰色：列已知球數與理由，不出觸發理由、不寫可用", ()
     .map((m) => `${m[1]}:${m[2]}:${m[3]}`);
   assert.deepEqual(cells, ["3:1:0", "2:0:?", "1:1:20", "0:1:0"]);
   assert.doesNotMatch(t, /近期球數/); // E14
-  assert.doesNotMatch(`${v} ${t}`.replace("不是健康判斷、可用性或教練調度", ""), /可用|待命/);
+  assert.doesNotMatch(`${v} ${t}`, /可用|待命/);
   assert.doesNotMatch(`${v} ${t}`, /連續登板/); // E16；灰的「連投 ?」見下
   assert.match(t, /完整休息 無法判定（近期資料不完整）/);
   // R1：未知 ⛔ 顯示成不累——不出低負荷、不出綠點、摘要不給數字、不完整日格是「?」不是 0。
@@ -261,7 +261,7 @@ test("官方先發投手（#320 A2）：更換顯示「{姓名}（已更換）�
 test("名單未提交：不列投手", () => {
   const d = watch([team("ACN011", [], false)]);
   assert.match(visible(d), /32 人名單尚未提交；不以出賽紀錄代替名單/);
-  assert.doesNotMatch(tips(d), /預設列名單中/); // #289 版只在名單已提交時出現這句
+  assert.doesNotMatch(tips(d), /角色由本站標註/); // 只在名單已提交時出現這句
   assert.doesNotMatch(`${visible(d)} ${tips(d)}`, /近期球數/);
   assert.doesNotMatch(renderToStaticMarkup(<WatchSection data={d} />), /data-strip/);
 });
@@ -298,10 +298,9 @@ test("平常畫面不出現說明句；裁定保留的都在提示裡、裁定�
   assert.doesNotMatch(html, /role="tooltip"/);
   // #289 版常駐、#300 改進提示且裁定保留的每一句（逐項對照表的機器版；E 編號＝PLAN-r2 §16）。
   for (const s of [
-    "球數與出賽日的描述，不是健康判斷、可用性或教練調度", // E21（ⓘ）
-    "門檻為本站建議值（playoffs-policy/v2.0-proposed，尚未經歷史資料校準）", // E23（建議門檻籤提示）
-    "預設列名單中 #終結、#勝利組、#長中繼；角色為本站註記，非官方數據", // E26（ⓘ）
-    "10/15（前天）：投手逐場紀錄尚未送達", // E3 隊伍缺資料原因（日標籤同 E8 改白話）
+    "只描述球數和出賽日，不代表身體狀況或今天能不能投。角色由本站標註。", // E21、E26
+    "燈號門檻是本站建議值，還沒用歷史資料校準。", // E23
+    "10/15 兄弟的投球資料不完整。", // E3 隊伍缺資料
     "近 2 日共 26 球（≥25）", // E12
     "完整休息 4 天（最後投球 10/12）", // E15
     "保留賽 另有保留賽 12 球日期未定", // E14 保留部分
@@ -323,10 +322,8 @@ test("平常畫面不出現說明句；裁定保留的都在提示裡、裁定�
   ]) {
     assert.doesNotMatch(`${v} | ${t}`, re(s), `已裁定移除卻仍出現：${s}`);
   }
-  // 常駐的只有狀態：建議門檻籤、資料更新時間、隊伍缺資料短標、保留賽 +? 記號、連投摘要。
-  assert.match(v, /建議門檻/);
+  // 常駐的只有狀態：資料更新時間、保留賽 +? 記號、連投摘要。
   assert.match(v, /資料更新 10\/17 10:24/);
-  assert.match(v, /部分日期資料不完整/);
   assert.match(v, /保留賽 \+\?/);
   assert.match(v, /連投 2 天・26 球・\? 局/);
 });

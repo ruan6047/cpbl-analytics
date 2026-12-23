@@ -21,38 +21,29 @@ export type InsightState =
   | { kind: "gated"; eligible: number; gatedOut: number; note: string }
   | { kind: "ok"; note: string | null };
 
-/** 四種 fail-closed 狀態（＋no_data）的標題／說明文案。禁止確定語氣（無「天敵」）。 */
+/** 四種 fail-closed 狀態（＋no_data）的說明，各一句、不共用（#498）。禁止確定語氣（無「天敵」）。 */
 export const INSIGHT_COPY = {
-  no_baseline: {
-    title: "此賽事類型沒有可用比較基準",
-    body:
-      "官方季彙總僅涵蓋一軍例行賽，季後挑戰賽與總冠軍賽沒有同賽事類型的官方 " +
-      "baseline 可供比較，因此不產生洞察結論。上方基礎實績即為此賽事類型的" +
-      "原始對戰樣本與範圍。",
-  },
-  no_data: {
-    title: "此範圍沒有可用的洞察母體",
-    body: "該資料範圍缺少官方季彙總或對戰紀錄，無法建立比較基準。",
-  },
-  low_coverage: {
-    title: "可觀察樣本覆蓋率未達門檻",
-    body:
-      "對戰樣本相對官方生涯的可觀察打席未達門檻，且屬非隨機子集，" +
-      "不產生洞察結論。基礎實績查詢不受影響。",
-  },
-  no_prior: {
-    title: "缺少可比較母體，無法建立收縮基準",
-    body:
-      "此範圍可用配對樣本不足，經驗貝氏先驗無法可靠估計；" +
-      "不以聯盟平均硬補基準，因此不輸出排行。",
-  },
-  gated: {
-    title: "有對戰資料，但證據強度不足",
-    body:
-      "所有候選經小樣本回縮後皆未通過可信度閘門——差異可能只是雜訊，" +
-      "不足以構成任何方向性結論，因此不列出排行，也不做程度較弱的暗示。",
-  },
+  no_baseline: "季後賽沒有可比較的官方基準。",
+  no_data: "這個範圍沒有可用的對戰資料。",
+  low_coverage: "對戰資料涵蓋率不足。",
+  no_prior: "可比較的對戰太少。",
+  gated: "差距不夠明確，可能只是巧合。",
 } as const;
+
+/**
+ * 洞察標題旁的說明（#498）：API 的 disclaimer 是後端用語，前端改用自己的短句。
+ * 涵蓋率的分母依查詢範圍而變（後端 `load_insight_universe` 只取該範圍的官方季彙總），
+ * 所以「官方生涯」這一句只在生涯範圍出現；其他範圍看畫面上的涵蓋率量尺。
+ * 對戰的來源（#478）同樣只在生涯範圍說明：單季全部由逐打席計算，沒有缺 2018 年前交手的問題。
+ */
+export function insightNotes(r: InsightsResponse): { info: string[]; limits: string[] } {
+  const info = ["描述過去的對戰，不是預測。右上角的差距，樣本少的已往平均拉近。"];
+  if (r.scope === "career" && r.coverage) {
+    info.push("對戰以官方紀錄為主；未列的配對與 2027 年起由逐打席算，可能不含 2018 年前交手。");
+    info.push(`現有對戰資料只涵蓋官方生涯的 ${Math.round(Math.min(r.coverage.ratio, 1) * 100)}%。`);
+  }
+  return { info, limits: r.sensitivity && !r.sensitivity.stable ? ["換個算法，名單就可能不同。"] : [] };
+}
 
 /** 洞察卡標題：候選語氣（描述性），不用斷言式「天敵」。 */
 export const INSIGHT_LABELS = {

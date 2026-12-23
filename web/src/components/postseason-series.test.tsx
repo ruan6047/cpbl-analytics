@@ -60,14 +60,14 @@ test("台灣大賽未定事項：只寫場次列寫不下的對手條件與 G3�
   assert.match(t, /G3、G4 球場 依挑戰賽勝隊而定：兄弟晉級→大巨蛋／統一晉級→亞太主/);
   // G5–G7 已由官方公告確定（大巨蛋），不再列為未定。
   assert.doesNotMatch(t, /G5|本站未取得/);
-  assert.match(t, /本站尚無季後賽果紀錄，本站賽果紀錄至 10\/04/);
+  assert.match(t, /賽果紀錄至 10\/04/);
   const html = renderToStaticMarkup(node);
   const details = /<details[^>]*>([\s\S]*?)<\/details>/.exec(html)?.[1] ?? "";
   assert.match(details, /<summary[^>]*>資料來源與單場連結<\/summary>/);
   assert.match(details, /本站尚無官方台灣大賽場次編號，暫不提供單場連結/);
   assert.match(details, /CPBL 官方 10\/05 公告，本站 10\/06 14:28 取得，10\/08 重新核對官網公告/);
   assert.doesNotMatch(html, /<details[^>]*\bopen\b/);
-  assert.doesNotMatch(text(<PostseasonExplainer journey={j} showAsOf={false} />), /本站賽果紀錄至/);
+  assert.doesNotMatch(text(<PostseasonExplainer journey={j} showAsOf={false} />), /賽果紀錄至/);
 });
 
 // #268 N14（#273 盤點轉入）：挑戰賽分出勝負後，舊版把這塊改寫成「對手 已確定：兄弟（挑戰賽勝隊）」

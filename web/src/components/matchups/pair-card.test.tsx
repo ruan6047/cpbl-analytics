@@ -3,19 +3,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { PairRow } from "./api.ts";
+import { dots, plain, visibleMarkup } from "../../../test/markup.ts";
+import type { PairRow, Scope } from "./api.ts";
 import PairCard from "./pair-card.tsx";
 
 const RATIO_LABELS = /好球率|揮棒率|揮空率|滾地／平飛／飛球比例/;
 
-const render = (row: Partial<PairRow>) =>
+const render = (row: Partial<PairRow>, scope: Scope = "season") =>
   renderToStaticMarkup(
     <PairCard
       data={{
         hitter: "0000000001",
         pitcher: "0000000011",
         kind_code: null,
-        scope: "season",
+        scope,
         from_year: 2027,
         to_year: 2027,
         coverage: { career: true, annual_years: [2026, 2027] },
@@ -51,6 +52,11 @@ test("比例欄有值：照常顯示，個別空格用破折號；真的 0 不�
   assert.match(card, /進階（計數與比例）/);
 });
 
-test("來源說明寫明可能不含 2018 年前的交手", () => {
-  assert.match(render({}), /官方未列出的配對從 2018 年起算，可能不含更早的交手/);
+test("來源說明在圖標裡，跟著查詢範圍換；畫面上沒有長句", () => {
+  const career = render({}, "career");
+  assert.equal(dots(career).length, 1);
+  assert.match(plain(career), /生涯以官方紀錄為主；官方未列的配對從 2018 年起算，可能不含更早的交手。/);
+  assert.match(plain(render({})), /單季由逐打席計算。/);
+  assert.doesNotMatch(plain(render({})), /2018/);
+  assert.doesNotMatch(plain(visibleMarkup(career)), /官方紀錄為主/);
 });
