@@ -517,11 +517,11 @@ export default function MatchupExplorer({
                 {teamName ? `・${teamName}` : ""}」查無對戰紀錄。
                 {scope === "range" && (
                   <span className="mt-1 block text-xs">
-                    官網對戰資料僅提供本季年度列與生涯彙總
+                    單季對戰資料從 2026 年開始
                     {list.coverage.annual_years.length
                       ? `（此球員年度資料涵蓋：${list.coverage.annual_years.join("、")}）`
                       : ""}
-                    ，歷史年度區間多半無資料；可改查「生涯」或「本季」。
+                    ，更早的交手只算在生涯裡；可改查「生涯」或「本季」。
                   </span>
                 )}
               </EmptyState>

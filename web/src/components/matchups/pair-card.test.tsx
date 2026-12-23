@@ -1,0 +1,56 @@
+// #478 單組對戰卡：來源說明與比例欄空白時的呈現。數字與代號都是假值。
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import type { PairRow } from "./api.ts";
+import PairCard from "./pair-card.tsx";
+
+const RATIO_LABELS = /好球率|揮棒率|揮空率|滾地／平飛／飛球比例/;
+
+const render = (row: Partial<PairRow>) =>
+  renderToStaticMarkup(
+    <PairCard
+      data={{
+        hitter: "0000000001",
+        pitcher: "0000000011",
+        kind_code: null,
+        scope: "season",
+        from_year: 2027,
+        to_year: 2027,
+        coverage: { career: true, annual_years: [2026, 2027] },
+        items: [
+          {
+            kind_code: "A", hitter_name: "打者甲", pitcher_name: "投手乙", plate_appearances: 12, at_bats: 10, hits: 3,
+            singles: 3, doubles: 0, triples: 0, total_bases: 3, rbi: 1, bb: 2, ibb: 0, hbp: 0, sac_hit: 0, sac_fly: 0, so: 2,
+            home_runs: 0, ground_out: 4, fly_out: 2, avg: 0.3, obp: 0.417, slg: 0.3, ops: 0.717, goao: 2, strike_pct: null,
+            swing_pct: null, first_pitch_swing_pct: null, whiff_pct: null, gb_pct: null, ld_pct: null, fb_pct: null, ...row,
+          } as PairRow,
+        ],
+      }}
+      role="batting"
+      scopeLabel="本季"
+      kind="A"
+    />,
+  );
+
+test("比例欄整列空白：整塊不顯示，也不顯示成 0% 或破折號", () => {
+  const card = render({});
+  assert.doesNotMatch(card, RATIO_LABELS);
+  assert.doesNotMatch(card, /%|—/);
+  assert.match(card, /進階計數/);
+  assert.match(card, /滾飛比<\/span><span[^>]*>2\.00/, "計數與滾飛比照常顯示");
+});
+
+test("比例欄有值：照常顯示，個別空格用破折號；真的 0 不當成空白", () => {
+  const card = render({ strike_pct: 61.54, whiff_pct: 0 });
+  assert.match(card, RATIO_LABELS);
+  assert.match(card, /61\.5%/);
+  assert.match(card, /揮空率<\/span><span[^>]*>0\.0%/);
+  assert.match(card, /首球揮棒率<\/span><span[^>]*>—/);
+  assert.match(card, /進階（計數與比例）/);
+});
+
+test("來源說明寫明可能不含 2018 年前的交手", () => {
+  assert.match(render({}), /官方未列出的配對從 2018 年起算，可能不含更早的交手/);
+});

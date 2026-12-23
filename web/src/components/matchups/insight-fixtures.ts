@@ -6,7 +6,7 @@ import type { InsightsResponse } from "./api";
 const METHOD_OK = {
   metric: "woba_generic_v1",
   baseline_source: "official_season_aggregates（全史，可驗證）",
-  observed_source: "batter_pitcher_matchups 對戰爬蟲樣本",
+  observed_source: "官方生涯對戰紀錄＋逐打席計算（官方未列出的配對、2027 年起）",
   expected:
     "league + batter_dev + pitcher_dev（leave-pair-out：兩側 baseline 先扣除被評配對；對稱，角色翻轉不得雙方同優）",
   sigma2: 0.238834,
@@ -25,7 +25,7 @@ const base = {
   gated_out: 0,
   sensitivity: null,
   disclaimer:
-    "描述性統計（經驗貝氏收縮後的 wOBA 差），不代表因果或未來預測；baseline／聯盟均值取自官方完整季彙總，對戰觀察值來自對戰爬蟲樣本；小樣本已回縮並以可信度與覆蓋率閘門過濾。",
+    "描述性統計（經驗貝氏收縮後的 wOBA 差），不代表因果或未來預測；baseline／聯盟均值取自官方完整季彙總，對戰觀察值以官方對戰紀錄為主，官方未列出的配對與 2027 年起的比賽由逐打席計算，可能不含 2018 年前的交手；小樣本已回縮並以可信度與覆蓋率閘門過濾。",
 } as const;
 
 /** fail-closed #4：C–E 無同賽事類型官方 baseline（API _empty_insights 形狀）。 */
