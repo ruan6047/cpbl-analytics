@@ -220,6 +220,18 @@ def test_lane_image_comes_from_its_own_root_only_record(tmp_path, monkeypatch):
         "compose.season.yml", "compose.season-pi-source.yml"))]
 
 
+@pytest.mark.parametrize("change", [{"allow_www": False}, {"daily": []}])
+def test_the_request_folder_for_the_pi_is_mounted_only_when_box_requests_are_approved(tmp_path, monkeypatch, change):
+    _, rendered = _render(tmp_path, 2027)
+    host = Launcher(tmp_path, monkeypatch, 2027)
+    host.install(rendered)
+    card, gate = host.base / "approved.json", host.root / "enabled/weekly-pitches-vps-2027-writer-go"
+    card.write_text(json.dumps({**json.loads(card.read_bytes()), **change}))
+    gate.write_text(json.dumps({**json.loads(gate.read_bytes()), "policy_sha256": hashlib.sha256(card.read_bytes()).hexdigest()}))
+    host.module.launch("weekly")
+    assert _files(host.calls[0][1]) == [str(host.root / "compose.yml"), str(host.base / "compose.season.yml")]
+
+
 @pytest.mark.parametrize("body", ["", "cpbl-analytics-runtime-jobs:latest", "sha256:" + "cd" * 31, FAKE_IMAGE + "\nextra"])
 def test_lane_image_must_be_an_immutable_id(tmp_path, monkeypatch, body):
     _, rendered = _render(tmp_path, 2027)
