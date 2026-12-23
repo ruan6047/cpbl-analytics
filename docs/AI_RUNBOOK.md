@@ -929,6 +929,10 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
 | 程式要撤回 | 還原 PR；讀取端沒有改，新表留著不影響 | 部署前 |
 
 - 快照表 `cpbl.batter_pitcher_matchups_official_snapshot` 在 2027 球季結束前不刪。`restore` 之後快照還在，要再補正一次得先取得授權清空它。
+- **補正後不要再跑的入口**（會把官方舊值寫進對戰表，程式沒有擋）：`cpbl-scrape-fighting`、`cpbl-refresh-recent`；
+  `scripts/refresh-cpbl-prod.sh` 帶 `WITH_DETAIL` 時也會用本機的對戰表覆蓋正式庫（Mac 已切換後平常回 78，救援模式不會擋）。
+  每日更新只重寫當季有交手的配對，其他被蓋掉的生涯列不會自己改正。補救要另外授權：先 `reset-daily`（生涯列全部回到基底），再對 2027 起每一年各跑一次 `season --year <年>`。
+  2026 年度列若被 `cpbl-scrape-fighting 2026` 蓋掉，這兩個指令救不回來，要用備份處理。
 - **季後官方才更正**：當年由每日更新自己跟上。跨年後 lane 不再算去年，用 `season --year <年>` 手動重算那一季，不寫的條件和每日更新相同。2026 以前的更正不會跟上。
 
 **已知限制**（隨補正上線）：
@@ -1160,7 +1164,7 @@ production 映像尚未部署，先停止同步並完成正常 main deploy，不
 | `cpbl-live-worker [--once]` | stats 單場 API → Redis canonical snapshot；集中式 lock／kill switch／adaptive polling | **已 production cutover（2026-07-30）**，生產以 `prod_cpbl_live_worker` 常駐；碼內預設 `LIVE_GAME_WORKER_ENABLED=false`，本機須顯式開啟 |
 | `cpbl-scrape-advanced` | 官方進階 + 官方 PR(stats.cpbl) | 進階數據刷新 |
 | `cpbl-scrape-detail` / `cpbl-scrape-fighting` | 選手對戰各隊/分項 / 投打對決 | **分項/vs各隊已改重算停爬**（見 build-splits）；detail 僅剩季後 C/E 生涯補抓、fighting 是補正前的官方來源，補正後**不要再跑**：會把官方舊值寫回生涯列 |
-| `cpbl-refresh-recent [fast]` | 抓昨天/今天：games+累計+(增量)對戰/逐球 + **重算分項寫回**，寫 `refresh_log` | 每日增量（本機跑） |
+| `cpbl-refresh-recent [fast]` | 抓昨天/今天：games+累計+(增量)對戰/逐球 + **重算分項寫回**，寫 `refresh_log` | 每日增量（本機跑）。投打對戰補正後**不要再對同一個資料庫跑**：它會抓當天打者的官方生涯對戰、寫回 `batter_pitcher_matchups` 的生涯列，把補正後的值蓋掉 |
 | `cpbl-build-splits [year] [kinds]` | **重算**本季 splits+vs各隊四表並寫回 + 生涯(base+本季)（純 DB 不爬，**生產可自跑**） | 已含於 refresh；手動重建分項 |
 | `cpbl-anchor-career <season> <csv_dir>` | 錨定生涯基底（官方生涯−官方本季同刻相減，一次性/重錨） | 只在需要重錨時用；跨年結轉改用 `python -m cpbl.ingest.career_rollover`（〈每年開季〉） |
 | `cpbl-ingest-editorial` | 私有 Google Sheet → 嚴格驗證 → append-only 編輯內容 revisions（公開 API 仍唯讀） | **暫停（2026-07-19）**：不得執行 ingest 或 production migration；待其他項目完成後重新規劃。歷史契約見 [`EDITORIAL_DATA_PIPELINE.md`](EDITORIAL_DATA_PIPELINE.md)。 |
@@ -1271,9 +1275,9 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
   `to_year`。可用 `opponent_team`（自動展開歷史 franchise 隊碼）、`opponent_id`、`limit`、
   `sort`、`order` 篩選。跨年只加總原始計數再重算 rate；無可加總分母的逐年百分比回 `null`。
 - `/matchups?hitter=&pitcher=`：同樣支援 scope／年度與 `kind_code`，保留單組進階欄位。
-- `year=9999` 是官網生涯彙總保留值。年度 scope 永不 fallback 到 9999；response 的 `coverage`
-  會分開回報 `career` 與 `annual_years`。**啟用「本季／指定年度」UI 前必先完整執行
-  `cpbl-scrape-fighting <year>` 並確認所有目標球員都有年度 coverage**，不可用單人抽樣資料上線。
+- `year=9999` 是生涯列的保留值：補正後以官方紀錄為主，加上逐打席計算的配對與 2027 年起各年。年度 scope 永不 fallback 到 9999；response 的 `coverage`
+  會分開回報 `career` 與 `annual_years`。年度列從 2026 年開始，全部由逐打席自算：2026 年由一次性補正寫入，
+  2027 年起由賽季寫入 lane 的 `matchups` 組每日重算（〈投打對戰的一次性補正〉）；不再用 `cpbl-scrape-fighting` 補年度列。
 
 ---
 
