@@ -4,6 +4,7 @@ import test from "node:test";
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { dots } from "../../test/markup.ts";
 import { MainTabs } from "./hierarchical-tabs.tsx";
 import { PregameNotes, TeamNotes } from "./pregame-notes.tsx";
 import { matchupEmptyText, NOTES_COPY, savedProbabilityCard, type BullpenItem, type MatchupItem, type NotesResults, type NotesVersion, type PregameNotesResponse } from "@/lib/pregame-notes.ts";
@@ -42,6 +43,15 @@ test("同一版號在開打前後顯示同一個勝率，都是這一版存下�
   for (const started of [false, true]) {
     const html = render(none, started);
     assert.ok(html.includes("發布時沒有取得賽前勝率") && !html.includes("現役勝率卡"));
+  }
+});
+
+test("#498 保存版勝率卡（含先前版本）的提示說當時用的模型，不說目前", () => {
+  assert.ok(real.earlier.length > 0);
+  for (const started of [false, true]) {
+    const tips = dots(render(real, started)).filter((d) => d.label.startsWith("賽前勝率說明"));
+    assert.deepEqual(tips.map((d) => d.text),
+      Array(1 + real.earlier.length).fill("當時用的模型不是最新回測的那一版。 由模型估算，模型資料到 2025 季。"));
   }
 });
 

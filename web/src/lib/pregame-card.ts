@@ -125,15 +125,16 @@ export function pregameServingNotice(axis: PregameServingMeta): string | null {
 }
 
 /** 首頁與單場圖標用的短句（#498 H1／G1）：同一個判別碼收成三句，完整說明在方法頁（`pregameServingNotice`）。
- *  只有 `serving_gate_failed` 才說沒過檢查；未知的判別碼一律講「無法確認」，⛔ 不誤述成別的成因。 */
-export function pregameServingLimit(axis: PregameServingMeta): string | null {
+ *  只有 `serving_gate_failed` 才說沒過檢查；未知的判別碼一律講「無法確認」，⛔ 不誤述成別的成因。
+ *  `saved`＝賽前看點保存的當時輸出：那是發布當下的模型，不說「目前用的」（#498 裁定 2026-12-23）。 */
+export function pregameServingLimit(axis: PregameServingMeta, saved = false): string | null {
   if (axis.degradation == null && axis.status !== "serving_previous") return null;
   switch (axis.degradation) {
     case "serving_gate_failed":
       return "這個模型沒有通過上線檢查，機率可能不準。";
     case "gate_failed":
     case "version_mismatch":
-      return "目前用的模型不是最新回測的那一版。";
+      return `${saved ? "當時" : "目前"}用的模型不是最新回測的那一版。`;
     default:
       return "無法確認目前的模型是不是最新一版。";
   }
@@ -238,6 +239,8 @@ export type ResolvePregameInput = {
   response: PregameResponse | null;
   game: PregameGameRef;
   fetchFailed?: boolean;
+  /** 保存的當時輸出（`resolveSavedPregameCard`），只影響降級短句的用詞。 */
+  saved?: boolean;
 };
 
 const HREF = methodologyHref("pregame");
@@ -289,7 +292,7 @@ export function pickPrimarySignal(
 
 /** 把 pregame API response＋單場 gameRef 解成卡片 view model；永不 throw、永不造 50%。 */
 export function resolvePregameCard(input: ResolvePregameInput): PregameCardModel {
-  const { response, game, fetchFailed } = input;
+  const { response, game, fetchFailed, saved } = input;
   if (fetchFailed || response == null) return unavailable("error", PREGAME_COPY.error);
   // 模型只涵蓋一軍例行賽（game_features 全史 kind A）；其他賽別誠實標示不支援。
   if (game.kind_code !== "A")
@@ -308,7 +311,7 @@ export function resolvePregameCard(input: ResolvePregameInput): PregameCardModel
     primarySignal: pickPrimarySignal(item.signals ?? {}),
     modelNote: pregameModelNote(response.trained_through),
     // 機率與 serving 狀態出自同一份 response——這就是不變式，不得改成另外抓一次。
-    servingNotice: response.serving ? pregameServingLimit(response.serving) : null,
+    servingNotice: response.serving ? pregameServingLimit(response.serving, saved) : null,
     methodologyHref: HREF,
   };
 }
@@ -326,6 +329,7 @@ export type SavedPregameOutput = {
 export function resolveSavedPregameCard(saved: SavedPregameOutput, game: PregameGameRef): PregameCardModel {
   return resolvePregameCard({
     game,
+    saved: true,
     response: {
       available: true,
       trained_through: saved.trained_through ?? undefined,

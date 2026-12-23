@@ -281,7 +281,7 @@ test("resolvePregameCard 由 response.serving 推導降級短句，不引入第�
   const lib = read("lib/pregame-card.ts");
 
   assert.ok(
-    lib.includes("response.serving ? pregameServingLimit(response.serving) : null"),
+    lib.includes("response.serving ? pregameServingLimit(response.serving, saved) : null"),
     "告示必須來自傳入的那一份 response",
   );
   assert.equal(

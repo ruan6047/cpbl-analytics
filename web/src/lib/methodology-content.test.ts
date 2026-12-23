@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { METHODOLOGY_SECTIONS } from "./methodology-anchors.ts";
@@ -78,8 +79,8 @@ test("#498 數據說明：從頁面刪掉的來源與算法各有落點", () => 
     ["N119", "ds-source", "逐打席與守備局數 2018 年起（二軍同）"],
     ["N123", "ds-source", "二軍的救援、中繼只有當季與歷年彙總"],
     ["N246", "ds-source", "逐年成績 1990 年起"],
-    ["N142", "ds-style", "跑壘＝上壘後啟動盜壘的頻率"],
-    ["N144", "ds-style", "選球是合成項目，沒有單一原始值，歷年圖改畫和聯盟的差距"],
+    ["N142", "ds-style", "速度戰＝上壘後啟動盜壘的頻率"],
+    ["N144", "ds-style", "選球紀律是合成項目，沒有單一原始值，歷年圖改畫和聯盟的差距"],
     ["N150", "ds-roster", "一軍取自當季成績，二軍取自二軍逐場"],
     ["N155", "ds-roster", "教練取自官方現役名單，總教練由本站維護"],
     ["N157", "ds-champion", "中文維基百科"],
@@ -88,4 +89,11 @@ test("#498 數據說明：從頁面刪掉的來源與算法各有落點", () => 
     ["N065", "ds-rebuild", "首球好球率、揮空率"],
   ]) assert.ok(body(id).includes(text), `${no} 在 ${id} 找不到「${text}」`);
   assert.equal(new Set(DATA_NOTES.map((n) => n.id)).size, 7);
+});
+
+test("#498 球風七項的名稱與順序和球風頁相同（對照 API 真實回應的軸名）", () => {
+  const { style_axes } = JSON.parse(readFileSync(new URL("./__fixtures__/playoffs_comparison_2026-C.json", import.meta.url), "utf8")) as
+    { style_axes: { label: string }[] };
+  const body = DATA_NOTES.find((n) => n.id === "ds-style")!.body;
+  assert.deepEqual([...body.matchAll(/(?:^|；)([^＝；]+)＝/g)].map((m) => m[1]), style_axes.map((a) => a.label));
 });

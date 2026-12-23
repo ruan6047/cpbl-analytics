@@ -78,6 +78,15 @@ test("勝率卡只用發布當時存下的數字", () => {
   assert.equal(card.status === "available" && card.probabilityText, "57%");
 });
 
+test("#498 保存版說「當時用的模型」，不說「目前」；正常時沒有這句", () => {
+  const notice = (degradation: typeof SAVED_PREGAME_OUTPUT.degradation) => {
+    const card = savedProbabilityCard(real, { ...current, payload: { ...current.payload, win_probability: { ...SAVED_PREGAME_OUTPUT, degradation } } })!;
+    return card.status === "available" ? card.servingNotice : "沒有勝率";
+  };
+  for (const d of ["gate_failed", "version_mismatch"] as const) assert.equal(notice(d), "當時用的模型不是最新回測的那一版。");
+  assert.equal(notice(null), null);
+});
+
 // ── 頁籤清單（#396 F5）──
 const page = { kind: "A", started: false, completed: false, hasLivelog: false, hasBox: false, hasUmpire: false, away: "樂天", home: "台鋼" };
 const labels = (over: Partial<typeof page>) => gamePageTabs({ ...page, ...over }).map((t) => t.label);
