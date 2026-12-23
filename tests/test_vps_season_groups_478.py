@@ -152,8 +152,8 @@ def test_sabr_builds_once_per_input_change(sabr_inputs, tmp_path):
 @pytest.mark.parametrize(("change", "reason"), [
     ({"livelog": [1]}, "derived_sabr_game_coverage"),
     ({"games": [(1, date(YEAR, 4, 4)), (2, date(YEAR, 4, 5))]}, "derived_sabr_season_totals_pending"),
-    ({"behind": {"pitching_current": {"P1": {"missing": {"pa": 1}, "complete": False}}}}, "derived_sabr_season_totals_incomplete"),
-    ({"behind": {"batting_current": {"B1": {"missing": {"h": 1}, "complete": True}}}}, "derived_sabr_season_totals_incomplete"),
+    ({"behind": {"pitching_current": {"P1": {"missing": {"pa": 1}, "why": ["games"]}}}}, "derived_sabr_season_totals_incomplete"),
+    ({"behind": {"batting_current": {"B1": {"missing": {"h": 1}, "why": []}}}}, "derived_sabr_season_totals_incomplete"),
 ])
 def test_sabr_waits_instead_of_writing_partial_values(sabr_inputs, tmp_path, change, reason):
     sabr_inputs.update(change)
@@ -351,13 +351,89 @@ def test_a_missing_game_is_never_an_official_reduction(ledgered, player):
     assert ledgered.built == []
 
 
-@pytest.mark.parametrize(("player", "accepted"), [("R1", True), ("B1", False)], ids=["never-batted", "has-batted"])
-def test_a_runner_the_official_list_never_shows_does_not_hold_the_season(ledgered, player, accepted):
+def _hide(table, player):
     with db.conn() as c:
-        c.execute("DELETE FROM cpbl.batting_current WHERE player_id = %s", (player,))
+        assert c.execute(f"DELETE FROM cpbl.{table} WHERE (year, player_id) = (%s, %s)", (YEAR, player)).rowcount == 1
+
+
+def _never_settles(ledgered):
+    """同樣的內容在更晚的收據裡一再出現，也一直只是待補。"""
+    for day in range(6, 12):
+        ledgered.receipt(date(YEAR, 4, day))
+        assert ledgered.run() == BEHIND
+    assert ledgered.built == [] and "sabr_official_differences" not in ledgered.detail
+
+
+@pytest.mark.parametrize(("table", "player"), [("batting_current", name) for name in ("B1", "B2", "R1")]
+                         + [("pitching_current", name) for name in STAFF])
+def test_a_missing_row_never_becomes_an_official_number(ledgered, table, player):
+    """官方名單沒有這個人，就沒有「官方數字」可言；沒有打席、只有盜壘的人也一樣。"""
+    _hide(table, player)
+    _never_settles(ledgered)
+    assert ledgered.detail["sabr_waiting"] == {"since": f"{YEAR}-04-06", table: {"unlisted": 1}}
+
+
+@pytest.mark.parametrize(("table", "player", "column"), [
+    (table, player, column) for table, players in (("batting_current", LINES), ("pitching_current", STAFF))
+    for player in players for column in lane_sabr.USED[table]])
+def test_a_blank_number_never_becomes_an_official_number(ledgered, table, player, column):
+    """逐人逐欄設空，逐場合計是 0 的欄位與全零的守備替補也算：公式會把空值當 0，但官方沒有說它是 0。"""
+    _set(table, player, **{column: None})
+    _never_settles(ledgered)
+    assert ledgered.detail["sabr_waiting"][table] == {"blank": 1}
+
+
+@pytest.mark.parametrize("table", lane_sabr.SOURCES)
+def test_a_blank_number_of_someone_without_box_rows_waits_too(ledgered, table):
+    """公式讀整張當季表，不只讀有逐場成績的人。"""
+    used = lane_sabr.USED[table]
+    with db.conn() as c:
+        season_data._insert(c, table, year=YEAR, player_id="X1", team_code="AAA011", g=1, **(dict.fromkeys(used, 0) | {"bb": None}))
+    _never_settles(ledgered)
+
+
+@pytest.mark.parametrize(("table", "player", "column"), EVERY)
+def test_a_blank_box_number_proves_nothing(ledgered, table, player, column):
+    """逐場表那一格是空的，合計就少算了；官方少了同樣的數字也看不出來。"""
+    box, name = lane_sabr.BOX[table]
+    with db.conn() as c:
+        c.execute(f"UPDATE cpbl.{box} SET {lane_sabr.USED[table][column]} = NULL WHERE (year, game_sno, {name}) = (%s, 2, %s)", (YEAR, player))
+    _less(table, player, column)
+    _never_settles(ledgered)
+
+
+@pytest.mark.parametrize("change", ["row", "blank"])
+def test_a_repeated_reduction_does_not_carry_a_gap_along(ledgered, change):
+    """同一個人已確認過官方下修；之後列不見或欄位變空，要重新等。"""
+    _less("batting_current", "B1", "h")
+    ledgered.run()
+    ledgered.receipt(date(YEAR, 4, 7))
+    assert ledgered.run() == "verified"
+    _hide("batting_current", "B1") if change == "row" else _set("batting_current", "B1", h=None)
+    for day in (8, 9, 10):
+        ledgered.receipt(date(YEAR, 4, day))
+        assert ledgered.run() == BEHIND
+    assert ledgered.built == [YEAR]
+
+
+@pytest.mark.parametrize(("table", "player", "column"), EVERY)
+def test_every_explicit_lower_number_is_accepted_on_a_later_day(ledgered, table, player, column):
+    """有列、有數字、出賽數完整：只有這種才是官方下修，每一欄都要能放行。"""
+    _less(table, player, column)
     assert ledgered.run() == BEHIND
     ledgered.receipt(date(YEAR, 4, 7))
-    assert ledgered.run() == ("verified" if accepted else BEHIND)
+    assert ledgered.run() == "verified" and ledgered.detail["sabr_official_differences"] == {table: 1}
+
+
+def test_waiting_shows_since_when_until_the_player_is_listed(ledgered):
+    """代跑者一直沒列：每一輪都看得到從哪一天開始等；官方一列出來就補算。"""
+    _hide("batting_current", "R1")
+    for day in (6, 7, 8):
+        ledgered.clock.at = datetime(YEAR, 4, day, 11, tzinfo=TZ)
+        ledgered.receipt(date(YEAR, 4, day))
+        assert ledgered.run() == BEHIND and ledgered.detail["sabr_waiting"]["since"] == f"{YEAR}-04-06"
+    ledgered.publish(date(YEAR, 4, 9))
+    assert ledgered.run() == "verified" and "since" not in ledgered.memory
 
 
 def test_a_failed_run_keeps_the_differences_seen_so_far(ledgered, monkeypatch):
@@ -367,7 +443,7 @@ def test_a_failed_run_keeps_the_differences_seen_so_far(ledgered, monkeypatch):
     ledger = {"sabr": ledgered.memory}
     monkeypatch.setattr(lane_sabr, "execute", lambda *_: (_ for _ in ()).throw(ValueError("derived_scope_expired")))
     daily._sabr(_run(ledgered.root), {"year": YEAR, "expires_at": NOW}, ledger, lambda _: None)
-    assert ledger["sabr"] == {"state": "pending", "reason": "derived_scope_expired", "differences": seen}
+    assert ledger["sabr"] == {"state": "pending", "reason": "derived_scope_expired", "differences": seen, "since": f"{YEAR}-04-06"}
 
 
 @pytest.mark.parametrize(("table", "output"), [("batting_current", "batter_wsb"), ("pitching_current", "team_der")])
@@ -590,10 +666,14 @@ def test_pg_sabr_writes_only_the_current_year(tmp_path):
                     visiting_home_type=half, batting_order=n, out_cnt=(n - 1) % 3, hitter_acnt=f"H{n}", hitter_name=f"打{n}",
                     pitcher_acnt=f"P{half}", catcher_acnt=f"C{half}", pitch_cnt=n, content="三振", action_name="三振",
                     batting_action_name="三振", visiting_score=0, home_score=int(half == "2"))
-        _insert(c, "batting_gamelog", year=year, kind_code="A", game_sno=1, hitter_acnt="H1", visiting_home_type="1", sb=1)
-        _insert(c, "pitching_gamelog", year=year, kind_code="A", game_sno=1, pitcher_acnt="P1", visiting_home_type="2", so=3)
-        _insert(c, "batting_current", year=year, player_id="H1", team_code="AAA011", g=1, h=1, bb=0, sb=1, cs=0)
-        _insert(c, "pitching_current", year=year, player_id="P1", team_code="ACN011", g=1, pa=30, h=5, hr=0, bb=1, so=3)
+        bat, pit = (dict.fromkeys(lane_sabr.USED[name], 0) for name in lane_sabr.SOURCES)
+        boxed = {name: {value: 0 for value in used.values()} for name, used in lane_sabr.USED.items()}
+        _insert(c, "batting_gamelog", year=year, kind_code="A", game_sno=1, hitter_acnt="H1", visiting_home_type="1",
+                **boxed["batting_current"] | {"sb": 1})
+        _insert(c, "pitching_gamelog", year=year, kind_code="A", game_sno=1, pitcher_acnt="P1", visiting_home_type="2",
+                **boxed["pitching_current"] | {"so": 3})
+        _insert(c, "batting_current", year=year, player_id="H1", team_code="AAA011", g=1, **bat | {"h": 1, "sb": 1})
+        _insert(c, "pitching_current", year=year, player_id="P1", team_code="ACN011", g=1, **pit | {"pa": 30, "h": 5, "bb": 1, "so": 3})
         for metric, value in (("run_sb", 0.2), ("run_cs", -0.4)):
             _insert(c, "sabr_run_values", span="2018-2025", kind_code="A", metric=metric, value=value)
         for bases in ("___", "1__", "_2_", "__3", "12_", "1_3", "_23", "123"):

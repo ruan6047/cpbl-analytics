@@ -5,8 +5,11 @@
 所以另外逐人逐欄核對：SABR 用到的每一欄都要不少於逐場合計（欄位見 ``USED``；清單由測試對著 ``models/sabr.py`` 核對）。
 
 少於逐場合計有兩種可能：當季表還沒到齊，或官方下修了那個數字、逐場表沒有跟著改（逐場表只補空值、不覆寫）。
-分法是看出賽數和時間：官方那一列的出賽數已經蓋住逐場表的每一場，代表比賽都算進去了；此時同樣的差額在更晚一份
-收據裡還在，就是官方數字，照算並回報。第一次看到、或差額變了，一律先等。出賽數不足永遠是還沒到齊。
+只有明確存在的列、明確非空的數字才可能是下修：那一列的出賽數已經蓋住逐場表的每一場，代表比賽都算進去了；此時同樣的
+差額在更晚一份收據裡還在，就是官方數字，照算並回報。第一次看到、或差額變了，一律先等。
+
+其餘都是「不知道」，過多久都不會變成官方數字，會一直等到補上（``WAITS``）：官方沒有那一列、那一列有空格、出賽數不足、
+投手隊碼對不上、逐場表那一格是空的。等的時候八表停在上次成功的內容，``sabr_waiting`` 記從哪一天開始等、各有幾人。
 """
 
 from __future__ import annotations
@@ -40,6 +43,10 @@ USED = {
 }
 
 
+# 一直等的原因：官方未列、官方那一列有空格、逐場表有空格、出賽數不足、投手隊碼對不上。``fewer`` 是有列有數字但比較少，另外看時間。
+WAITS = ("unlisted", "blank", "box_blank", "games", "team")
+
+
 def totals_published(root: Path, year: int, last_game: date) -> date | None:
     """「最後一場完賽日之後」發布成功、且當季投打兩張表都真的有列的收據裡，最新一份的資料日期；沒有就是 ``None``。"""
     directory = root / RECEIPTS
@@ -60,39 +67,41 @@ def totals_published(root: Path, year: int, last_game: date) -> date | None:
 
 
 def _shortfalls(c, table: str, year: int, snos: list[int], teams: set[str]) -> dict[str, dict]:
-    """逐人比對當季表與逐場合計，回傳有短少的人：``missing`` 是各欄差額，``complete`` 是官方那一列有沒有蓋住每一場。
+    """逐人比對當季表與逐場合計，回傳有短少的人：``missing`` 是各欄差額，``why`` 是一直等的原因（空的才可能是官方下修）。
 
     逐場表任一欄有數字（或缺值，無從得知）的人都要核對，不只有打席的：代跑盜壘、只上場投球沒面對完打者的也會進公式。
+    公式讀當季表的每一列，所以沒有逐場成績的人，欄位有空格也算；逐場表全是 0 又沒列出的人，對公式沒有影響，不算。
     """
     (box, player), used = BOX[table], USED[table]
     values = [sql.Identifier("b", name) for name in used.values()]
     query = sql.SQL("""
         WITH played AS (
             SELECT {player} AS player_id, count(*) AS games,
-                   count(*) FILTER (WHERE ({total}) IS DISTINCT FROM 0) AS counted, {sums}
+                   count(*) FILTER (WHERE ({total}) IS DISTINCT FROM 0) AS counted,
+                   count(*) FILTER (WHERE ({total}) IS NULL) AS unknown, {sums}
               FROM cpbl.{box} b WHERE b.year=%s AND b.kind_code='A' AND b.game_sno=ANY(%s) GROUP BY 1)
-        SELECT p.player_id,p.games,p.counted,t.player_id IS NOT NULL,t.g,left(t.team_code,3),{pairs}
-          FROM played p LEFT JOIN cpbl.{current} t ON t.year=%s AND t.player_id=p.player_id
-         WHERE p.counted>0 ORDER BY p.player_id""").format(
+        , listed AS (SELECT t.*, ({blank}) AS blank FROM cpbl.{current} t WHERE t.year=%s)
+        SELECT coalesce(p.player_id,t.player_id),coalesce(p.games,0),coalesce(p.counted,0),coalesce(p.unknown,0),
+               t.player_id IS NOT NULL,coalesce(t.blank,false),t.g,left(t.team_code,3),{pairs}
+          FROM played p FULL JOIN listed t ON t.player_id=p.player_id
+         WHERE p.counted>0 OR t.blank ORDER BY 1""").format(
         player=sql.Identifier("b", player), box=sql.Identifier(box), current=sql.Identifier(table),
         total=sql.SQL("+").join(sql.SQL("abs({})").format(value) for value in values),
         sums=sql.SQL(",").join(sql.SQL("coalesce(sum({}),0) AS {}").format(value, sql.Identifier(name))
                                for name, value in zip(used, values, strict=True)),
-        pairs=sql.SQL(",").join(sql.SQL("p.{0}-coalesce(t.{0},0)").format(sql.Identifier(name)) for name in used))
+        blank=sql.SQL(" OR ").join(sql.SQL("t.{} IS NULL").format(sql.Identifier(name)) for name in used),
+        pairs=sql.SQL(",").join(sql.SQL("coalesce(p.{0},0)-coalesce(t.{0},0)").format(sql.Identifier(name)) for name in used))
     found = {}
-    for acnt, games, counted, listed, official, team, *gaps in c.execute(query, (year, snos, year)).fetchall():
+    for acnt, games, counted, unknown, listed, blank, official, team, *gaps in c.execute(query, (year, snos, year)).fetchall():
         missing = {name: int(gap) for name, gap in zip(used, gaps, strict=True) if gap > 0}
-        if not listed:
-            # 官方名單沒有他。沒有打席的人，官方可能本來就不列；有打席的一定要等到有。
-            missing, complete = missing | {"row": 1}, "pa" not in missing
-        else:
-            if (official or 0) < counted:
-                missing["g"] = counted - (official or 0)
-            if table == "pitching_current" and team not in teams:
-                missing["team_code"] = 1       # 隊碼不對，這一列會從全隊加總裡無聲消失
-            complete = (official or 0) >= games and not {"g", "team_code"} & set(missing)
-        if missing:
-            found[acnt] = {"missing": missing, "complete": complete}
+        # 沒有打席、只有盜壘的人，官方可能本來就不列；但「沒列」不是「列了 0」，一樣等。
+        why = {"unlisted": not listed, "blank": blank, "box_blank": bool(unknown),
+               "games": listed and (official or 0) < (games if missing else counted),
+               # 隊碼不對，這一列會從全隊加總裡無聲消失
+               "team": listed and table == "pitching_current" and counted > 0 and team not in teams}
+        why = [name for name in WAITS if why[name]]
+        if missing or why:
+            found[acnt] = {"missing": missing, "why": why}
     return found
 
 
@@ -118,18 +127,22 @@ def _inputs(year: int):
 
 
 def _settle(behind: dict, known: dict, as_of: date) -> tuple[dict, dict, dict]:
-    """把短少分成「還在等」與「官方數字就是如此」。回傳 (要記住的差額, 還在等的人數, 官方差額的人數)。"""
+    """把短少分成「還在等」與「官方數字就是如此」。回傳 (要記住的差額, 還在等的人數〔依原因〕, 官方差額的人數)。"""
     kept, waiting, official = {}, {}, {}
     for table, players in behind.items():
         for acnt, item in players.items():
-            if not item["complete"]:
-                waiting[table] = waiting.get(table, 0) + 1
+            if item["why"]:
+                reasons = waiting.setdefault(table, {})
+                reasons[item["why"][0]] = reasons.get(item["why"][0], 0) + 1
                 continue
             before = known.get(table, {}).get(acnt, {})
             since = before["since"] if before.get("missing") == item["missing"] else as_of.isoformat()
             kept.setdefault(table, {})[acnt] = {"missing": item["missing"], "since": since}
-            group = official if date.fromisoformat(since) < as_of else waiting
-            group[table] = group.get(table, 0) + 1
+            if date.fromisoformat(since) < as_of:
+                official[table] = official.get(table, 0) + 1
+            else:
+                reasons = waiting.setdefault(table, {})
+                reasons["fewer"] = reasons.get("fewer", 0) + 1
     return kept, waiting, official
 
 
@@ -141,7 +154,7 @@ def execute(run, year: int, previous: dict, expiry) -> dict:
     if previous.get("state") == "verified" and previous.get("basis") == basis:
         return previous
     known = previous.get("differences", {})
-    waiting_for = {"state": "pending", **({"differences": known} if known else {})}
+    waiting_for = {"state": "pending", **{name: previous[name] for name in ("differences", "since") if previous.get(name)}}
     if [sno for sno, _ in games] != covered:
         return {**waiting_for, "reason": "derived_sabr_game_coverage"}
     as_of = totals_published(run.root, year, max(day for _, day in games))
@@ -152,8 +165,10 @@ def execute(run, year: int, previous: dict, expiry) -> dict:
     if official:
         run.detail["sabr_official_differences"] = official
     if waiting:
-        run.detail["sabr_totals_behind"] = waiting
-        return {"state": "pending", "reason": "derived_sabr_season_totals_incomplete", **remembered}
+        since = previous.get("since", run.now.date().isoformat())
+        run.detail["sabr_totals_behind"] = {table: sum(reasons.values()) for table, reasons in waiting.items()}
+        run.detail["sabr_waiting"] = {"since": since, **waiting}
+        return {"state": "pending", "reason": "derived_sabr_season_totals_incomplete", "since": since, **remembered}
     _still_current(expiry)
     built = sabr.build_current_season(year)
     run.detail["sabr_results"] = built

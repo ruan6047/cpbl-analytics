@@ -225,9 +225,9 @@ def _sabr(run, policy, ledger, save):
     try:
         result = vps_season_sabr.execute(run, policy["year"], ledger.get("sabr", {}), expiry)
     except ValueError as error:
-        # 官方差額要跨日比對，這一輪出錯也要留著。
-        known = ledger.get("sabr", {}).get("differences")
-        result = {"state": "pending", "reason": str(error), **({"differences": known} if known else {})}
+        # 官方差額要跨日比對、等了多久也要接著算，這一輪出錯也要留著。
+        kept = {name: value for name, value in ledger.get("sabr", {}).items() if name in ("differences", "since")}
+        result = {"state": "pending", "reason": str(error), **kept}
     if not result:
         return 0
     ledger["sabr"] = result
