@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from cpbl import farm_championships
+from cpbl import farm_championships, head_managers
 from cpbl.api import staff_championships
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts
+from cpbl.api.helpers import _dicts
 from cpbl.api.routers.umpires import _CALLED, HALF_W, Z_BOT, Z_TOP
-from cpbl.api.rows import _MANAGER_ERAS_SQL
+from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 
@@ -26,7 +26,7 @@ _DONE_G = completed_games_sql_with_evidence("g")
 
 @router.get("/api/v1/people/coach/{name}")
 def coach_profile(name: str) -> dict:
-    """教練個人資料：歷年職務（coaches）＋總教練 era 戰績（managers）。
+    """教練個人資料：歷年職務（coaches）＋總教練任期戰績（2025 以前維基＋人工校正、2026 起逐場計算，見 cpbl.head_managers）。
     若名字唯一對應到球員 acnt，附 player_id 供前端連回球員頁（多對應＝歧義，不附）。"""
     with conn() as c:
         cur = c.cursor()
@@ -37,8 +37,7 @@ def coach_profile(name: str) -> dict:
             (name,),
         )
         roles = _dicts(cur)
-        cur.execute(_MANAGER_ERAS_SQL, (name,))
-        manager_eras = _dicts(cur)
+        manager_eras = head_managers.eras_for_name(cur, name)
         cur.execute(
             "SELECT phase, league, team_raw, team_code, pos, from_year, to_year, needs_review "
             "FROM cpbl.person_history "
@@ -68,7 +67,7 @@ def coach_profile(name: str) -> dict:
 
 
 @router.get("/api/v1/people/umpire/{name}")
-def umpire_profile(name: str, season: int = Query(DEFAULT_SEASON),
+def umpire_profile(name: str, season: int = Query(default_factory=current_season),
                    kind_code: str = Query("A")) -> dict:
     """裁判個人頁：各崗位執法場次＋主審好壞球判決**分布**（僅 TrackMan 場，描述性）＋近期主審場列表。
 

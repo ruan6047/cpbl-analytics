@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ActivePill, Card, EmptyState, ENTITY_LINK, ENTITY_LINK_TEXT } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import type { SpecialRecord, WL, WTL, api } from "@/lib/api";
+import { managerPostseasonText, managerRecordText, managerSourceText } from "@/lib/manager-record";
 
 type TeamPlayersData = Awaited<ReturnType<typeof api.teamPlayers>>;
 type Coach = NonNullable<TeamPlayersData["coaches"]>[number];
@@ -100,7 +101,7 @@ export function CoachGrid({ coaches, color }: { coaches: Coach[]; color: string 
   return (
     <section>
       <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">現役教練團</h2>
-      <p className="mb-3 text-[11px] text-faint">官方現役教練名單（一軍）；總教練居首。</p>
+      <p className="mb-3 text-[11px] text-faint">總教練依本站維護的名單，其他教練為官方現役名單（一軍）。</p>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {coaches.map((co) => (
           <Card key={`${co.pos}-${co.name}`} className="flex items-center gap-2.5 p-3">
@@ -125,20 +126,20 @@ export function CoachGrid({ coaches, color }: { coaches: Coach[]; color: string 
   );
 }
 
-// 歷任總教練（維基百科；可能需人工複查）
+// 歷任總教練（2025 以前維基百科＋人工校正 #494；2026 起站方名單＋逐場計算 #476）
 export function ManagersTable({ managers }: { managers: Manager[] }) {
   if (managers.length === 0) return null;
   return (
     <section>
       <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">歷任總教練</h2>
-      <p className="mb-3 text-[11px] text-faint">名單來源：中文維基百科各球隊條目；前球員姓名可點入球員頁。<span className="text-accent">勝-和-敗</span>於該年無換帥／代理時以本站逐場一軍資料重算（維基數據常滯後當季）；有中途換帥的年度沿用維基拆分。部分球隊維基無此表故未列。</p>
+      <p className="mb-3 text-[11px] text-faint">2025 年以前來自中文維基百科，有誤的部分依台灣棒球維基館（非官方）等來源校正；2026 年起由本站維護名單，照到任日期逐場計算，標 <span className="text-up">●</span>。任期跨 2025、2026 年的列是兩者合計。「戰績無法確認」表示不同來源的數字互相矛盾。季後賽「—」表示來源沒有這項資料。前球員姓名可點入球員頁。</p>
       <DataTable
         columns={[
           { header: "總教練", cell: (m) => <>{m.player_id ? <Link href={`/players/${m.player_id}`} className={ENTITY_LINK}>{m.name}</Link> : m.name}{m.era && <span className="ml-1.5 text-[10px] text-faint">{m.era}</span>}</>, nowrap: true, className: "font-sans" },
           { header: "任期", cell: (m) => (m.from === m.to ? m.from : `${m.from}–${m.to}`), nowrap: true, className: "text-muted" },
-          { header: "勝-和-敗", cell: (m) => <span title={m.source === "db" ? "本站逐場一軍資料重算" : "維基百科數據"}>{m.w}-{m.t}-{m.l}{m.source === "db" && <span className="ml-1 text-[9px] text-up align-top">●</span>}</span>, nowrap: true },
+          { header: "勝-和-敗", cell: (m) => <span title={managerSourceText(m.source)}>{managerRecordText({ w: m.w, t: m.t, l: m.l, notYetPlayed: m.not_yet_played, unverified: m.record_unverified })}{m.source === "db" && !m.not_yet_played && <span className="ml-1 text-[9px] text-up align-top">●</span>}</span>, nowrap: true },
           { header: "勝率", cell: (m) => (m.win_pct == null ? "—" : m.win_pct.toFixed(3).replace(/^0\./, ".")), className: "text-accent" },
-          { header: "季後賽", cell: (m) => m.postseason || "—", className: "text-muted" },
+          { header: "季後賽", cell: (m) => managerPostseasonText(m.postseason), className: "text-muted" },
           { header: "總冠軍", cell: (m) => (m.championships ? <span className="text-up">{m.championships}</span> : "—") },
         ] satisfies Column<(typeof managers)[number]>[]}
         rows={managers}

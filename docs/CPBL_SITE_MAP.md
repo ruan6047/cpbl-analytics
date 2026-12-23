@@ -281,7 +281,7 @@ robots.txt/sitemap.xml 被挑戰擋（307）；以下是 `/schedule` 頁導覽�
 
 | 模組 | 來源 | 內容 |
 |---|---|---|
-| `cpbl_managers` | zh.wikipedia API（球隊條目「歷屆總教練」表） | 歷任總教練任期戰績（rowspan 展開；僅部分球隊條目有） |
+| `cpbl_managers` | zh.wikipedia API（球隊條目「歷屆總教練」表） | 歷任總教練任期戰績（rowspan 展開；僅部分球隊條目有）。**只收 2025 以前**（#476）：2026 起由 `head_managers.json`＋逐場比賽計算，見 AI_RUNBOOK §3〈總教練名單更新（#476）〉；2025 以前有誤的人由 `head_manager_corrections.json` 在讀取時整組替換（#494） |
 | `cpbl_retired` | zh.wikipedia API（球隊條目「退休背號」段） | 各隊引退背號（wikitext 段落解析，格式跨隊變異） |
 | `cpbl_wiki` | zh.wikipedia API（`{{Infobox CPBL player}}` 個人頁） | 教練所屬球隊紀錄/國際賽獎牌/舊聯盟獎項；birthdate+左右打投高信心比對；429 → maxlag+退避 |
 | `cpbl_overseas` | twbsball `api.php`（query&prop=revisions 取 wikitext，**繞 Anubis 挑戰**） | 旅外經歷（各聯盟列表模板） |

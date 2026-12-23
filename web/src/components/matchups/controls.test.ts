@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  CURRENT_YEAR,
   DEFAULT_CONTROLS,
+  defaultYearRange,
   matchupsHref,
   visibleOpponentFranchises,
 } from "./controls.ts";
@@ -61,9 +61,11 @@ test("非預設排序寫進 URL；賽事類型非例行賽寫進 URL", () => {
   assert.equal(p.get("order"), "asc");
 });
 
-test("預設年度範圍界線合理（防止 CURRENT_YEAR 計算被改壞）", () => {
-  assert.ok(DEFAULT_CONTROLS.fromYear === CURRENT_YEAR - 1);
-  assert.ok(DEFAULT_CONTROLS.toYear === CURRENT_YEAR);
+test("預設年度範圍＝本季與前一年，跟著 API 的本季，不看瀏覽器年份（#490）", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-15T12:00:00+08:00") });
+  assert.deepEqual(defaultYearRange(2026), { fromYear: 2025, toYear: 2026 });
+  assert.deepEqual(defaultYearRange(2027), { fromYear: 2026, toYear: 2027 });
+  assert.deepEqual([DEFAULT_CONTROLS.fromYear, DEFAULT_CONTROLS.toYear], [2025, 2026]);
 });
 
 // ── 對手球隊下拉的可選集合（UX-PA-SIM-MATCHUP1 修既有 bug）────────────────────

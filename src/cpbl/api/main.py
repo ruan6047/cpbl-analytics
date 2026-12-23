@@ -31,6 +31,7 @@ from cpbl.api.routers import (
     playoffs_highlights,
     playoffs_roster,
     playoffs_watch,
+    pregame,
     projections,
     recap,
     report,
@@ -41,6 +42,7 @@ from cpbl.api.routers import (
     umpires,
     venues,
 )
+from cpbl.api.season import SeasonHeaderMiddleware
 from cpbl.api.timing import RequestTimingMiddleware, configure_access_log
 from cpbl.config import settings
 
@@ -78,6 +80,8 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"],
 )
+# 前端快取用它確認回應屬於哪一季（#490，cpbl.api.season）。
+app.add_middleware(SeasonHeaderMiddleware)
 # 最後加的 middleware 在最外層：計時涵蓋 CORS 與路由的全部處理時間（cpbl.api.timing）。
 app.add_middleware(RequestTimingMiddleware)
 # uvicorn 預設 logging 不會放行 cpbl.api.access 的 INFO；這裡給它 stdout handler，容器 CMD 關掉 uvicorn access log。
@@ -86,5 +90,5 @@ configure_access_log()
 for _mod in (info, projections, leaders, outcome, standings, players, games, daily,
              ability, tracking, trend, teams, umpires, people, venues, recap, facts, report,
              playoffs, playoffs_watch, playoffs_comparison, playoffs_roster, playoffs_highlights,
-             farm_championships):
+             farm_championships, pregame):
     app.include_router(_mod.router)

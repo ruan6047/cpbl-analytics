@@ -14,8 +14,8 @@ import {
   type SortKey,
 } from "@/components/matchups/api";
 import {
-  CURRENT_YEAR,
   DEFAULT_CONTROLS,
+  defaultYearRange,
   type ControlsPatch,
   type MatchupControls,
 } from "@/components/matchups/controls";
@@ -29,7 +29,7 @@ const SORT_KEYS: SortKey[] = ["plate_appearances", "avg", "ops", "home_runs", "s
 // 取代先前手刻 Toggle；explorer 專屬控制不動）。
 const ROLE_LABEL: Record<Role, string> = { batting: "打者對投手", pitching: "投手對打者" };
 
-export default function MatchupsClient() {
+export default function MatchupsClient({ currentSeason }: { currentSeason: number }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -40,18 +40,19 @@ export default function MatchupsClient() {
   const sortRaw = sp.get("sort") as SortKey | null;
   const controls: MatchupControls = useMemo(() => {
     const scopeRaw = sp.get("scope");
+    const range = defaultYearRange(currentSeason);
     return {
       kind: sp.get("kind") === "C" ? "C" : sp.get("kind") === "E" ? "E" : "A",
       scope: scopeRaw === "career" || scopeRaw === "range" ? scopeRaw : "season",
-      fromYear: Number(sp.get("from")) || CURRENT_YEAR - 1,
-      toYear: Number(sp.get("to")) || CURRENT_YEAR,
+      fromYear: Number(sp.get("from")) || range.fromYear,
+      toYear: Number(sp.get("to")) || range.toYear,
       team: sp.get("team"),
       opp: sp.get("opp"),
       pick: sp.get("pick") === "1",
       sort: sortRaw && SORT_KEYS.includes(sortRaw) ? sortRaw : "plate_appearances",
       order: sp.get("order") === "asc" ? "asc" : "desc",
     };
-  }, [sp, sortRaw]);
+  }, [sp, sortRaw, currentSeason]);
 
   const setParams = useCallback(
     (patch: Record<string, string | null>, mode: "replace" | "push" = "replace") => {
@@ -136,6 +137,7 @@ export default function MatchupsClient() {
         controls={controls}
         onPatch={onPatch}
         chrome="bar"
+        currentSeason={currentSeason}
         enablePaSim
         header={
           <>

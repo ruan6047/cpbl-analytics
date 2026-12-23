@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON, _real_ip
+from cpbl.api.helpers import _real_ip
+from cpbl.api.season import current_season
 from cpbl.db import conn
 
 router = APIRouter()
@@ -89,7 +90,7 @@ def recent_appearances(cur, ids: list[str], role: str, season: int, *, n: int, k
 def player_trend(
     player_id: str,
     role: str = Query("batting", pattern="^(batting|pitching)$"),
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A"),
 ) -> dict:
     """逐場趨勢：rate 型用「近 N 場滾動」（累積 rate 會收斂拉平、看不出冷熱手），

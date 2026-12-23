@@ -251,8 +251,6 @@ def _through_step5(cur):
     cur.execute("SELECT count(*) FROM cpbl.championships WHERE year = 2026")
     if cur.fetchone()[0]:
         pytest.skip("基底已有 2026 冠軍列（重產基底後請改用尚無冠軍列的年份）")
-    cur.execute("INSERT INTO cpbl.coaches (year, team_code, name, pos) VALUES (2026, 'AAA011', '葉君璋', %s)",
-                (ch.HEAD_COACH_POS,))
     blocks = runbook_blocks()
     files: dict[str, bytes] = {}
 
@@ -264,6 +262,10 @@ def _through_step5(cur):
 
     result = ch.ensure_season_champion(cur, REAL_MAJOR_2026, now=NOW, env={})
     assert (result["action"], result["manager"]) == ("inserted", "inserted")
+    # 2026 那列是 #469 首次執行（#476 之前的程式）寫的；現行程式改寫 HEAD_MANAGERS_*。回復程序要辨識的是
+    # 歷史那一列，所以把來源與備註還原成當時的值再驗。
+    cur.execute("UPDATE cpbl.championship_managers SET source_url = %s, note = %s WHERE year = 2026",
+                (ch.TEAM_PAGE_URL.format(code="AAA011"), ch.MANAGER_NOTE))
     ch._rebuild_members(cur, REAL_MAJOR_2026)
 
     out5 = _run_block(cur, blocks["wp3-5"], variables={"va": result["verified_at"]})

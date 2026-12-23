@@ -7,9 +7,10 @@ import logging
 from fastapi import APIRouter, Query
 
 from cpbl.api.coalesce import coalesced
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts
+from cpbl.api.helpers import _dicts
 from cpbl.api.response_cache import cached
 from cpbl.api.rows import _team_advanced
+from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.models import matchup
@@ -207,7 +208,7 @@ def _team_scoped_metrics(cur, season: int, half: str | None) -> dict[str, dict]:
 
 @router.get("/api/v1/season/team-split")
 @cached
-def season_team_split(season: int = Query(DEFAULT_SEASON)) -> dict:
+def season_team_split(season: int = Query(default_factory=current_season)) -> dict:
     """球隊頁攻守概覽的全年／上半季／下半季範圍切換資料（單一 gamelog+games 聚合路徑）。
 
     三範圍團隊 OPS/ERA/WHIP＋得失分同一口徑（見 `_team_scoped_metrics`），前端 client 端切換、
@@ -227,7 +228,7 @@ def season_team_split(season: int = Query(DEFAULT_SEASON)) -> dict:
 
 @router.get("/api/v1/season/standings")
 @cached
-def season_standings(season: int = Query(DEFAULT_SEASON)) -> dict:
+def season_standings(season: int = Query(default_factory=current_season)) -> dict:
     """本季戰績榜（games 即時彙整 + team_current 團隊進階：OPS/ERA/WHIP）。"""
     stats = matchup.team_stats(season)
     # 當季一律用 *_current 全年彙總（team_current 為下半季小樣本、口徑不一致）；缺值才退回。
@@ -256,7 +257,7 @@ def season_standings(season: int = Query(DEFAULT_SEASON)) -> dict:
 
 
 @router.get("/api/v1/postseason-summary")
-def postseason_summary(season: int = Query(DEFAULT_SEASON), kind_code: str = Query("A")) -> dict:
+def postseason_summary(season: int = Query(default_factory=current_season), kind_code: str = Query("A")) -> dict:
     """年度季後賽摘要與系列大比分。一軍＝挑戰賽(E)+台灣大賽(C)；二軍(kind_code=D)＝二軍總冠軍賽(F)。
 
     逐場的 `game_no` 是系列內完成順序；`game_sno` 是官方場次編號，前端據以組
@@ -381,13 +382,19 @@ def _computed_standings(season: int, kind_code: str, season_code: int = 0) -> li
 @router.get("/api/v1/seasons")
 @cached
 def seasons(kind_code: str = Query("A")) -> dict:
-    """有逐場資料的年份清單（供歷史年份選擇器）。"""
+    """有完賽資料的年份清單（供年份選擇器）＋本季 ``current_season``（#490，前端唯一的本季來源）。
+
+    本季只看一軍；一軍清單缺本季（開幕日到首場打完之間）時補上。二軍清單照實列有完賽的年份。
+    """
+    season = current_season()
     with conn() as c:
         years = [r[0] for r in c.execute(
             f"SELECT DISTINCT year FROM cpbl.games WHERE kind_code=%s AND {_DONE} "
             "ORDER BY year DESC", (kind_code,),
         ).fetchall()]
-    return {"years": years}
+    if kind_code == "A" and season not in years:
+        years = sorted([*years, season], reverse=True)
+    return {"years": years, "current_season": season}
 
 
 def _half_progress(season: int, game_season_code: str, kind_code: str) -> dict[str, int]:
@@ -430,7 +437,7 @@ def _annotate_half_champion(items: list[dict], remaining: dict[str, int]) -> dic
 @router.get("/api/v1/standings")
 @cached
 def official_standings(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     season_code: int = Query(0, ge=0, le=2, description="0=全年 1=上半季 2=下半季"),
     kind_code: str = Query("A"),
 ) -> dict:
@@ -457,7 +464,7 @@ def official_standings(
 @router.get("/api/v1/standings-trend")
 @cached
 def standings_trend(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A"),
     season_code: int = Query(0),
 ) -> dict:

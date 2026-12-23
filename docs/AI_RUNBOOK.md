@@ -329,12 +329,13 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 
 - **做什麼**：一軍收官判定 `status=decided`（看 status 不看 closed；#392 切回與 `CPBL_SEASON_CLOSE=open` 不影響）且 `cpbl.championships` 缺該年 ⇒ 補一列：
   冠軍＝收官判定、亞軍＝決勝場另一隊、franchise＝`franchise_of(冠軍)`、來源＝官方封王戰 box（`/box?year=Y&KindCode=C&gameSno=N`），直接 `verified`（需求方裁定 R1）。
-  奪冠總教練＝官網球隊頁現任一軍總教練（`cpbl.coaches`，`pos='一軍總教練'`），該隊該年恰 1 位才寫、來源記球隊頁；0 位或多位 ⇒ 不寫（裁定 R2）。
+  奪冠總教練＝站方總教練名單（`head_managers.json`，見下方〈總教練名單更新（#476）〉）中**封王那場比賽日期**的在任者；查無 ⇒ 不寫、隔天重試，名單讀不到 ⇒ 報錯且整筆不寫。
+  （#476 起取代原裁定 R2 的 `cpbl.coaches` 快照；2026 那列是舊程式寫的，`note` 仍是 `MANAGER_NOTE`，下方回復程序靠它辨識。）
   寫入一律 `ON CONFLICT (year) DO NOTHING`：⛔ 不覆蓋、不刪既有列；既有列冠軍與判定不符只記 warning（`present_conflict`）。實作：`src/cpbl/ingest/championships.py`。
 - **寫入者（新增）**：正式站 VPS 主機 timer `cpbl469-champion-autofill.timer`（每日 12:10 Asia/Taipei，`Persistent=true`）→
   `cpbl469-champion-autofill.service` → `docker exec prod_cpbl_api cpbl-champion-autofill`（unit 檔版本化在 `ops/vps/`）。
   首次安裝的首次執行由 WP3 執行者經 SSH 直接 `docker exec` 同一入口（下方步驟 4），之後由 timer 執行。
-  入口 ⛔ **不呼叫 `migrate()`**；補了列（`action=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
+  入口 ⛔ **不呼叫 `migrate()`**；有寫入（`action=inserted`，或冠軍列已在、只補上總教練的 `manager=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
   程式隨主站一般部署重建 `prod_cpbl_api` 送到，timer 裝一次即可、不分年份；**不屬 #393 lane**（不動 `/var/lib/cpbl393-*`、`cpbl393-*` timer），
   也不登記在 `scripts/schedule-registry.json`（該表只描述 Mac launchd，由 `scripts/schedule_watch.py` 以 plist 對帳，表達不了 VPS systemd）。
   另：`cpbl-refresh-recent` 內呼叫的 `build_championships()` 同樣先補列，補列失敗不連坐成員重建（回傳 `autofill.action="error"`）。
@@ -347,7 +348,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉由授權的 WP3 執行者逐步做、每步讀輸出判斷；⛔ 不跳步、⛔ 停下後不續做。
 - **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要改正式 `.env` 並重建 API 容器）。
 - **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝主站 submodule 指標部署回上一版（需求方授權）。
-- **已知限制**：總教練是現役快照，季中／季後換帥年會錯（需人改）；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
+- **已知限制**：名單沒在封王後下一次 12:10 補列**之前**更新並部署，就會寫進前任，之後只能人工改正式庫；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
 
 #### 首次安裝與回復程序（#469 WP3；需求方授權後由 WP3 執行者經 SSH 逐步執行）
 
@@ -591,6 +592,152 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
 timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自動補列。要停用：`systemctl disable --now cpbl469-champion-autofill.timer`（只擋後續觸發），或殺開關 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀不寫；需改正式 `.env` 並重建 API 容器，另需授權）。
 以後年份補錯時沒有不 migrate 的成員重建入口（規劃修訂 r3 K12）：停用後要人工刪列並另找重建方式，⛔ 不用 `cpbl-build-championships`。
 
+### 總教練名單更新（#476）：開季前與每次換帥，由需求方手動改一次
+
+- **為什麼手動**：2026 起誰在任只看 `src/cpbl/resources/head_managers.json`；戰績由 `cpbl.games` 逐場自動算（`src/cpbl/head_managers.py`），不用填。
+  2025 以前沿用 `cpbl.managers`（維基）加人工校正檔（見下一節 #494），⛔ 不再更新。影響頁面：球隊頁「歷任總教練」與「現役教練團」的總教練、教練個人頁、球員頁、球隊頁「球風」2026 起的總教練標記（該季帶最多場例行賽的人，場數相同不標）；另供 #469 奪冠總教練自動補列。
+- **不需要** SSH 或資料庫權限；需要本 repo 與主站 repo 的寫入權。
+
+**步驟**
+
+1. 在 GitHub 網頁編輯 `src/cpbl/resources/head_managers.json`：在清單**最後加一行**（前一行結尾補逗號），⛔ 不要改掉原本那行。選「開新分支並建立 PR」。
+
+   ```json
+   {"team": "富邦", "name": "新總教練姓名", "from": "2027-05-20"}
+   ```
+
+   - `team`：味全、兄弟、統一、富邦、樂天、台鋼。
+   - `name`：與球員資料同一寫法，不含空格。
+   - `from`：**新帥帶第一場比賽的日期**；那天的比賽全部算新帥（同日兩場由不同人帶時無法拆開）。休季先登記就填就任日。
+   - 代理也一樣加一行；原總教練回任時再加一行。
+2. 等 CI 綠後合併。填錯時 `api` 會紅在 `test_repo_list_is_valid`，訊息指出第幾筆、哪一欄。
+   擋得住：JSON 格式、隊名、日期格式、早於 2026-01-01、同隊日期沒有遞增、連續兩筆同名、少了某隊、改掉第一筆、姓名空白或含空格。**擋不住：姓名錯字、日期差幾天。**
+3. 更新主站指標並部署（可請 AI 代跑；**部署授權仍由需求方給**）。
+
+   ```bash
+   cd ~/Dev/PersonalWebsite && git pull --ff-only
+   git submodule update --init apps/subprojects/cpbl-analytics
+   git -C apps/subprojects/cpbl-analytics fetch origin main
+   # 先看這次會一起上線哪些變更；有需要先套 migration 或未授權部署的內容就停
+   git -C apps/subprojects/cpbl-analytics log --oneline HEAD..origin/main
+   git -C apps/subprojects/cpbl-analytics diff --stat HEAD origin/main -- migrations
+   ```
+
+   確認沒有上述內容後：
+
+   ```bash
+   cd ~/Dev/PersonalWebsite
+   git -C apps/subprojects/cpbl-analytics checkout --detach origin/main
+   git add apps/subprojects/cpbl-analytics
+   git commit -m "chore: bump cpbl-analytics for head manager update" && git push
+   ```
+
+4. 部署約 12 分鐘；球隊頁另有兩層各 600 秒快取，**部署完最多約 20 分鐘可見**（教練頁直接讀 API；球員頁有一層 API 快取）。開該隊球隊頁核對：姓名、任期年份、前任戰績沒有跑到新帥名下。
+
+**逐場怎麼算**：延賽算實際開打日；保留賽算**打完那天**的總教練；和局計入和局、不進勝率；季後賽不計入勝敗，只計「季後賽」次數。
+休季登記的新帥顯示隔年「尚未出賽」，上一季戰績留在前任；封王後沒打的備用場不算剩餘賽程，封王當天起就算休季。
+同一人離隊滿一整季再回來會分成兩列，同季被代理打斷仍是一列。休季回任的人先多一列隔年「尚未出賽」，開幕戰打完才與相連的上一段併成一列。
+
+**期限**：換帥若遇上封王，要在封王後下一次 12:10 自動補列**之前**部署，否則會寫進前任（`championship_managers` 自動流程不改既有列）。
+
+**名單故障時**：頁面退回只顯示 2025 以前並記 log（`cpbl.head_managers`），不會整頁失敗；自動補列退出碼 1、不寫，隔天重試。
+
+### 總教練舊資料校正（#494）：2025 以前的任期或戰績有誤時
+
+- **改哪裡**：`src/cpbl/resources/head_manager_corrections.json`（人工校正檔）。⛔ 不改 `cpbl.managers`：維基爬蟲每次整隊重寫，改了會被蓋掉。
+- **怎麼生效**：`src/cpbl/head_managers.py` 讀取維基列時，把校正檔列出的「球隊＋姓名」在該隊的列**整組換掉**，沒列出的人照維基。
+  球隊頁、教練頁、球員頁共用這條路。重跑爬蟲不會蓋掉，也不會重複套用；要改回維基就把那個人的列刪掉。
+- **同隊同名要列全**：只想改其中一段，也要把這個人在該隊的其他段一起列（例：劉榮華 2018 年那段與維基相同，仍在檔裡）。
+- **沒執教的年份要標明**：維基把中斷的任期併成一列。維基任期內沒有校正列的年份，要寫進檔案最前面的 `not_coaching`：`{"team", "name", "years"}`，例：劉榮華 2007、2009、2010。
+
+**欄位**（一列一段任期；中間沒執教就拆成多列）
+
+- `team`：味全、兄弟、統一、富邦、樂天、台鋼；`era_name`：當時隊名，例：興農牛、第一金剛、La New熊、Lamigo桃猿、兄弟象、富邦悍將。球隊頁顯示在姓名旁，球員頁顯示在「執教時期」（空的顯示「—」），教練頁不顯示；只影響顯示，不影響分組、排序與戰績。
+  味全、統一填 `""`：這兩隊的列在站上都沒有時期名稱。沒列在校正檔的人照維基顯示（興農時期是「興農熊&興農牛」，樂天的列是空的），所以同一頁會並存。
+- `from_year`、`to_year`：1990–2025。2026 起不在這裡改，見上一節。
+- `g`、`w`、`l`、`t`：場、勝、敗、和，相加必須等於場數。勝率由程式算。
+- `unverified`：來源互相矛盾、找不到第三個來源時填 `true`，並把上面四欄填 `null`；三頁會顯示「—（戰績無法確認）」。⛔ 不自行選一邊。
+- `postseason`：只有兄弟、統一填次數，其他隊填 `null`（來源沒有這項資料）。總冠軍數不用填，由 `championship_managers` 依年份歸屬。
+- `sources`：至少一個 `{"url", "revision"}`；`note`：錯在哪、為什麼採這個數字。
+
+**檢查**：改錯時 CI 的 `api` 會紅在 `test_repo_corrections_are_valid`，訊息指出第幾筆、哪一欄。
+擋得住：欄位缺漏、年份顛倒或重疊、加總不符、沒有來源、姓名與球隊對不到現有列、同隊同名漏列（維基任期內每一年都要有校正列或標明沒執教，頭、尾、中間漏掉都會擋）。
+**擋不住**：數字抄錯但加總剛好相符；把有執教的年份誤標成沒執教；同一年帶過兩段卻只列一段（檢查以年為單位）；整個人從檔案刪掉（會退回維基列，由下面的逐列對照表擋）。
+同時要更新 `tests/test_head_manager_corrections.py` 的 `CORRECTED`（逐列對照表）與 `NOT_COACHING`。
+「維基現有列」指 `tests/fixtures/managers_wiki_through_2025.json`（檢查器測試與下面的比對腳本共用）；重跑維基爬蟲後若列有增減，要一起更新。
+
+**上線前後比對**
+
+比對腳本只適用於部署前、部署後兩份存檔都沒有 2027 起的任期、戰績或球季的時候。任一份有，`check` 與 `diff` 不論回 0 或非 0、結束訊息寫什麼，都不能採信（需求方裁定，見 #494）：正常的 2027 變動會回 1，2027 的錯誤也可能回 0。
+新帥在休季登記後會顯示隔年「尚未出賽」，所以 2027 開打前也可能已經有 2027 的任期。
+
+**第 1 步：部署前**抓一份（只做 HTTP GET，約 84 次）：
+
+```bash
+uv run python scripts/compare_head_managers.py fetch <部署前目錄>
+```
+
+**第 2 步：部署後**等 20 分鐘再抓一份，用新目錄。兩次抓取都要離正式站上次更新比分 20 分鐘以上，否則球隊頁還是快取的舊場數，會和教練頁對不上：
+
+```bash
+uv run python scripts/compare_head_managers.py fetch <部署後目錄>
+```
+
+**第 3 步：判斷並比對**。這一個指令先查兩份存檔，都沒有 2027 起的內容才會接著跑 `diff`（`diff` 會先對部署後那一份做 `check`）：
+
+```bash
+uv run python - <部署前目錄> <部署後目錄> <<'PY'
+import sys
+from pathlib import Path
+from scripts.compare_head_managers import TEAMS, load, main
+
+before, after = map(Path, sys.argv[1:])
+total = 0
+for d in (before, after):
+    team, coach, styles = load(d)  # 照六隊隊碼逐一讀檔，缺一隊或隊碼不對就停
+    found = [f"{page} {TEAMS[r['team']]} {r['name']} {r['from']}–{r['to']}"
+             for page, rows in (("球隊頁", team), ("教練頁", coach)) for r in rows.values() if r["to"] >= 2027]
+    found += [f"球風 {TEAMS[code]} {year}" for code, years in styles.items() for year in years if year >= 2027]
+    print(f"{d}：2027 起的內容 {len(found)} 筆", *found, sep="\n  ")
+    total += len(found)
+if total:
+    sys.exit("停：有 2027 起的內容，沒有執行比對，改做「人工核對」")
+sys.exit(main(["diff", str(before), str(after)]))
+PY
+```
+
+看印出的訊息，不要只看退出碼：
+
+- 「結果：2026 以前全部符合」且退出碼 0：通過。有印「請人工核對」的還要照做。
+- 逐列印「不符：」：資料不符，退出碼 1。
+- 「停：」：改做下面的「人工核對」，不要再單獨跑 `check`、`diff`。
+- 其他錯誤（traceback、「存檔不完整或格式不符」、參數用法）：沒有比對結果。存檔有問題就重抓到新目錄；校正檔、名單或參數有問題要先改正，重抓沒有用。
+  單獨跑 `check`、`diff` 時，參數打錯、缺檔、不是合法 JSON、缺欄位、某隊沒有任期或球風、有重複列、校正檔或名單不合格式會回 2；其他格式錯誤（例：該是清單的欄位是 `null`）會印 traceback 並回 1。第 3 步在判斷時遇到存檔錯誤，也是 traceback、回 1。
+
+`rc=0` 的意思（只在兩份存檔都沒有 2027 起的內容時有效）：
+
+- `check`：六隊都有資料，2025 以前該有的列都在，每隊 2026 年最後一任有到 2026 的任期，任期沒有重複列；兩頁的年份、場、勝、敗、和、勝率、季後賽、總冠軍、無法確認、尚未出賽這幾欄相同；勝敗和相加等於場數、勝率與勝敗相符，無法確認的列五欄全空；任期不含沒執教的年份；2025 以前各段冠軍數與 migration 054 相同；球風 2025 以前與研究判定相同；2026 六隊都有這一季，標的是該季帶過比賽的人。那一季只有一位總教練時不能沒有標記。
+- `diff`：上面全部，加上校正檔沒列的人前後完全相同、列到的人年份、戰績與季後賽和校正檔相同、各人冠軍數總和不變、球風 2025 以前不變。
+- **不包含**：數字是否符合史實（沒校正的列只比前後與加總）；上面沒列的欄位（例：時期名稱、資料來源、球員連結）；2026 的戰績數字；2026 的冠軍歸屬（只查最多多一座）。
+- **2026 同一季有兩位以上總教練**：會印「請人工核對」，標其中任一人或不標都算 `rc=0`，要照下面「人工核對」的球風那一點確認。
+
+**人工核對**（任一份存檔有 2027 起的內容時，取代 `check` 與 `diff`；逐列看並回報）
+
+判準是部署後那一份對得上來源。要求前後相同的只有校正檔沒列的人在 2025 以前的列，和 2025 以前的球風標記；2026 起的內容前後可以不同。
+
+- **迄年 2025 以前的列**：校正檔列的人與校正檔相同；其他人前後完全相同，一列不多、一列不少。
+- **迄年 2026 以後的列**：用部署後那一版的 `head_managers.json`，把 2026 起到抓取時已完賽的例行賽，依比賽日當天的在任者逐場分給各任總教練，再對到各自的列（規則見上一節「逐場怎麼算」）。⛔ 不用全隊完賽場數。
+  - 場、勝、敗、和＝分到的場次；從 2025 以前連續帶下來的列，再加上那個人 2025 以前的部分（校正檔；沒列的看上面說的「維基現有列」）。
+  - 起訖年＝帶過比賽（含季後賽）的第一季到最後一季；還沒帶過比賽的在任者是 0 場、「尚未出賽」，年份為登記當年，當年賽程已結束就是隔年；沒帶過比賽就卸任的人沒有列。
+  - 季後賽＝2025 以前的次數，加上 2026 起帶過季後賽的球季數；味全、富邦、樂天、台鋼從 2025 以前連續帶下來的列是空的。
+  - 前後不同時要說得出原因（例：兩次抓取之間完賽的比賽、名單變更、比分更正），說不出的要查清楚。
+  - 逐場結果看正式站 `/api/v1/games/calendar?season=<年>` 的 `game_date`、比分與 `completed`；只算 `kind_code` 是 `A` 的，`E`、`C` 是季後賽。
+- **每一列**：兩頁相同；勝敗和相加等於場數；勝率＝勝÷（勝＋敗），取三位小數，沒有勝敗時是空的；無法確認的列五欄全空；任期不含校正檔 `not_coaching` 的年份。
+- **總冠軍數**：每列＝任期內的奪冠次數。2025 以前對 migration 054；2026 起看當年冠軍隊與封王當天的總教練，自動補列跑完前少一座屬正常。
+- **球風**：2025 以前的標記前後相同。2026 起逐隊逐季，標的是照上面分法帶最多場例行賽的人，場數相同不標。該隊已有完賽例行賽的球季就要有；只有開季初資料還沒齊時，網站先不顯示那一季才屬正常。
+
+**校正檔故障時**：頁面退回維基原列（會露出舊錯）並記 log（`cpbl.head_managers`），不會整頁失敗。
+
 ### 開季切回（#392）：需求方手動一條指令切回賽季中
 
 ⛔ 不自動切回（需求方裁定 #9／#12）。開季（建議熱身賽開始前）由需求方在**主 checkout 的 repo 根目錄**執行：
@@ -827,6 +974,45 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 | 球員頁 | `/players/{id}/batting|pitching|season|profile|fielding|vs-team|splits|matchups|advanced|discipline|arsenal|pitch-mix|trend`、`/players/roster`、`/matchups` |
 | 賽況 | `/games/recent`、`/games/{sno}/live`（含 records/batter_avg/has_tracking/tracking） |
 | 紀錄室 | `/records`、`/records/championships`、`/records/postseason`、`/records/team` |
+
+### 本季 [current season]（#490）
+
+- **唯一規則在 `src/cpbl/api/season.py`**：一軍例行賽（`kind_code='A'`）某年的首場日到了（台北日期）才換到那一年；首場日＝該年
+  `game_date`／`orig_date` 中最早的一天。賽程匯入、熱身賽、二軍先開打都不會切換。⛔ API 與前端不得用今天的年份當本季。
+- **更新**：首場日由 `/api/info` 的背景重算每 60 秒讀進記憶體；每次請求只比對日期（不查庫），所以開幕日 00:00 直接切、不用重啟。
+- **使用**：端點預設值寫 `Query(default_factory=current_season)`（`tests/test_default_season_routes_490.py` 會擋 import 時固定的年份）；前端讀
+  `/api/v1/seasons` 的 `current_season`（`web/src/lib/season-scope.ts`），⛔ 不用 `years[0]`。
+- **指定 2026 的來源不隨本季變**：`rows.py` 對 2026 起的一軍一律讀 `*_current`，⛔ 新球季寫入不得清掉舊年份的列。
+- **切換後多久一致**：API 立即；server 頁下一次請求（快取鍵含本季，web 行程記 60 秒、台北換日即作廢）；瀏覽器取數的頁重新載入；
+  `/api/info` 約 60 秒；已開著的分頁不會自動變。當天才匯入或更正首場日時，API 與 web 各再加最多約 60 秒（池忙時 API 的更新會延後，沒有上限）。
+  球員頁例外：切換範圍、頁籤、身分或層級，或改投打對決條件時，會重新確認本季，換季就整頁一起換；閒置畫面仍不自動變（#478）。
+  已知限制（需求方接受，#478）：開幕日前已開著的球員頁，跨過 00:00 後繼續操作，年份確認回來前可能短暫把上一季成績顯示在新年份標題下，
+  投打對決的對手人數與涵蓋資訊也可能短暫是舊條件的，重新整理即正常；換季後查無球員時可能保留舊的球隊或守位，要重新整理。
+- **`X-Cpbl-Season` 標頭**：值是「回答這個請求的 API 行程當時的本季」，⛔ 不保證內容屬於那一季，不能單獨拿來判斷切換完成：
+  `/api/info` 的內容是快照，00:00 後可能標頭已是新球季、`metrics.current_season` 還是舊的；明確指定歷史年份時標頭仍是本季；
+  內容也可能是切換前後重算的舊快取（下方已接受風險 2）；未處理的 500 不一定有標頭。
+- **web 共用快取**（`web/src/lib/api-cache.ts`）：只存標頭與快取鍵本季相同的成功回應；標頭不同或沒有標頭時照常顯示、不存。這擋的是多個 API
+  行程（部署新舊容器交替等）回不同年份，擋不住標頭相符但內容錯季的情況。
+- **新版 web 配沒有標頭的舊版 API**（#490 第一次部署，或只把 API 退回舊版）：這段期間 web 共用快取不寫入新內容，但不等於每次開頁都打 API：
+  - 沒有同鍵的舊內容（第一次部署時鍵的格式是新的，都屬這種）：每次開頁都向 API 取，屬預期。
+  - 已有同鍵的內容（只退 API 時可能有）：沒過期就直接命中、不打 API；過期後照樣先回舊內容，背景重取因為沒有標頭而存不進去，
+    所以會一直回舊內容，到 API 恢復標頭後重取成功為止（讀碼，未實測）。web log 此時可能有 `season mismatch`，是預期的。
+  - API 換回有標頭的版本後，不用清快取或重啟 web，但要**標頭與鍵的本季相同**才會寫入、之後才共用。web 行程的本季最多記 60 秒，
+    剛換版或正在切季時可能暫時不符；一直不符就比對 `/api/v1/seasons` 的 `current_season` 與該回應的標頭。
+- **故障行為**：讀不到庫 → 沿用上次的首場日；啟動後從未讀到（log「尚未讀到任何一軍首場日」）→ 台北 1–3 月取去年、4 月起取今年，讀到就改正。
+  前端單獨取不到年度端點時：對戰頁年度範圍用 2026，季後賽頁省略年份由端點決定，不依日期推定。首場日前賽程沒進正式站 → 停在去年，匯入後約 60 秒自動切。
+- **延賽**：開幕日全延仍算已開幕：保留 `orig_date` 時重啟也不變；沒保留時，開幕日當天讀過賽程的行程維持新球季，重啟後會回到去年，直到新日期。
+- **開季前宣布延後開幕**：要在原定日前更正賽程列（含 `orig_date`），否則會在舊日期切換並鎖定。若更正趕在 00:00 前但 API 還沒重讀，
+  會先切到新球季，之後成功讀到更正後的賽程才改回，而且依本季決定的內容可能較晚才對（下方已接受風險 2）。
+- **⛔ 開幕日前後半夜不要改一軍賽程**：前一晚到開幕日清晨不匯入、不更正 `kind_code='A'` 的列；要改就提早在前一天白天改完。
+  下面兩項風險都由這段時間的更正引起。
+- **已接受的風險**（需求方 2026-12-22 裁定，不修：[第 1 項](https://github.com/ruan6047/cpbl-analytics/issues/490#issuecomment-7946809621)、
+  [第 2 項](https://github.com/ruan6047/cpbl-analytics/issues/490#issuecomment-7947404555)）：
+  1. 開幕日全部延賽、賽程沒留原定日期，而且 API 從 00:00 到改期前一次都沒讀到資料庫：沒重啟的行程也可能從新球季退回去年，直到新日期。
+  2. 開幕日午夜前後才更正一軍賽程：**任何依本季決定內容的 API 回應與頁面**都可能暫時是錯的球季，各處也可能不一致。例如年份選單
+     （`/api/v1/seasons`）仍以新球季為本季；球隊頁現役名單（`/api/v1/teams/{code}/players` 的 `roster`）出現新球季人員，或一軍名單變空。
+     持續時間沒有實測。看到時回報處理：公開回應沒辦法單獨證明 API 已重讀賽程；重啟 API 要另取授權。
+- **開幕日檢查**：看內容、不看標頭：`/api/info` 的 `metrics.current_season` 與 `/api/v1/seasons` 的 `current_season` 都是新球季；戰績、排行在首場完賽前是空的，屬正常。
 
 ### 連續無自責分局數 contract（`/records/earned-run-free-streak`：端點已於 #443 下線，演算法由對帳腳本沿用）
 

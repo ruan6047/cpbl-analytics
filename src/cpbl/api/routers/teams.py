@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import DEFAULT_SEASON, _dicts
+from cpbl import head_managers
+from cpbl.api.helpers import _dicts
 from cpbl.api.response_cache import cached
 from cpbl.api.routers.venues import _NORM_VENUE
 from cpbl.api.rows import _ERA_SPLIT
+from cpbl.api.season import current_season
 from cpbl.api.team_hotzone import hot_zone
 from cpbl.api.team_records import upcoming_records
 from cpbl.api.team_style import team_style_payload
@@ -36,27 +38,6 @@ def teams_dim(active: bool = Query(True)) -> dict:
             "FROM cpbl.team_dim" + (" WHERE active=true" if active else "") + " ORDER BY team_code"
         )
         return {"items": _dicts(cur)}
-
-
-def _franchise_year_record(cur, fc: str, kind_code: str = "A") -> dict[int, dict]:
-    """franchise 跨年代各 era 隊碼合併的逐年一軍 W/L/T（kind A 故自動排除二軍）。
-
-    供總教練戰績以 DB 重算（維基數據常滯後當季）。回 {year: {w,l,t}}。
-    """
-    members = sorted({c for c in (set(_FRANCHISE) | set(_FRANCHISE.values()) | {fc})
-                      if _franchise_of(c) == fc})
-    cur.execute(
-        "SELECT year, home_team_code, home_score, away_score FROM cpbl.games "
-        f"WHERE kind_code=%s AND {_DONE} "
-        "AND (home_team_code = ANY(%s) OR away_team_code = ANY(%s))",
-        (kind_code, members, members))
-    rec: dict[int, dict] = {}
-    for y, hc, hs, as_ in cur.fetchall():
-        d = rec.setdefault(y, {"w": 0, "l": 0, "t": 0})
-        won = (hs > as_) if hc in members else (as_ > hs)
-        tie = hs == as_
-        d["t" if tie else "w" if won else "l"] += 1
-    return rec
 
 
 # 現役 franchise → CPBL 前的前身（台灣大聯盟 TML 隊伍無 CPBL 資料，使用者定調放棄、不列）
@@ -256,6 +237,10 @@ def team_players(code: str) -> dict:
             "WHERE team_code=%s AND year=(SELECT max(year) FROM cpbl.coaches WHERE team_code=%s) "
             "ORDER BY (pos LIKE '%%總教練%%') DESC, pos, uniform_no", (code, code))
         coaches = [{"pos": p, "name": n, "uniform_no": u} for p, n, u in cur.fetchall()]
+        # 總教練跟站方名單走（快照不會隨換帥更新，同一頁會出現新舊兩位；#476 裁定 2）。用 code 不用 fc：
+        # 名單只有現役隊碼，轉賣前的舊隊碼（如 AJK011）沒有「現役」教練團。
+        coaches = head_managers.with_current_head(coaches, head_managers.manager_on(
+            head_managers.terms_for_pages(), code, head_managers.taipei_today()))
         # 教練若為中職前球員（生涯有打/投紀錄）且同名唯一 → 附 player_id 供連結球員頁
         if coaches:
             names = list({c["name"] for c in coaches})
@@ -268,7 +253,7 @@ def team_players(code: str) -> dict:
             for c in coaches:
                 c["player_id"] = pid_of.get(c["name"])
         # 現役名單：一軍 current + 二軍 D-gamelog（022 farm 代碼）。已解散隊自然回空。
-        yr = DEFAULT_SEASON
+        yr = current_season()
         cur.execute("SELECT player_id, name FROM cpbl.batting_current WHERE team_code=%s AND year=%s "
                     "ORDER BY name", (code, yr))
         first_batters = [{"player_id": p, "name": n} for p, n in cur.fetchall()]
@@ -291,75 +276,22 @@ def team_players(code: str) -> dict:
             ") x GROUP BY acnt ORDER BY max(nm)", (yr, farm_code, yr, farm_code))
         farm = [{"player_id": p, "name": n} for p, n in cur.fetchall() if p not in first_ids]
         roster = {"first_batters": first_batters, "first_pitchers": first_pitchers, "farm": farm}
-        # 歷任總教練（維基；franchise 代碼）。同名前球員唯一者附 player_id 供連結。
-        cur.execute(
-            "SELECT era_name, name, from_year, to_year, w, l, t, win_pct, postseason, championships "
-            "FROM cpbl.managers WHERE team_code=%s ORDER BY from_year, name", (fc,))
-        managers = [{"era": e, "name": n, "from": fy, "to": ty, "w": w, "l": l, "t": t,
-                     "win_pct": wp, "postseason": po, "championships": ch}
-                    for e, n, fy, ty, w, l, t, wp, po, ch in cur.fetchall()]
-        # 官網 coaches 的現任一軍總教練（權威；維基歷任表常滯後當季/換帥）
-        head = next((c["name"] for c in coaches if "總教練" in c["pos"] or "監督" in c["pos"]), None)
+        # 歷任總教練：2025 以前維基＋人工校正、2026 起站方名單＋逐場計算（cpbl.head_managers）。同名前球員唯一者附 player_id。
+        managers = [{"era": m["era_name"], "name": m["name"], "from": m["from_year"], "to": m["to_year"],
+                     "g": m["g"], "w": m["w"], "l": m["l"], "t": m["ties"], "win_pct": m["win_pct"],
+                     "postseason": m["postseason"], "championships": m["championships"],
+                     "source": m["source"], "not_yet_played": m["not_yet_played"],
+                     "record_unverified": m["record_unverified"]}
+                    for m in head_managers.team_eras(cur, fc)]
         if managers:
-            mnames = list({m["name"] for m in managers} | ({head} if head else set()))
             cur.execute(
                 "SELECT name, max(id) FROM cpbl.players p WHERE name = ANY(%s) "
                 "AND (EXISTS(SELECT 1 FROM cpbl.batting_seasons b WHERE b.player_id=p.id) "
                 "  OR EXISTS(SELECT 1 FROM cpbl.pitching_seasons s WHERE s.player_id=p.id)) "
-                "GROUP BY name HAVING count(*)=1", (mnames,))
+                "GROUP BY name HAVING count(*)=1", (list({m["name"] for m in managers}),))
             mpid = {n: pid for n, pid in cur.fetchall()}
             for m in managers:
                 m["player_id"] = mpid.get(m["name"])
-            # 戰績以 DB 重算（維基常滯後當季）：僅當該總教練任期每一年都是該隊「唯一」
-            # 總教練（無換帥/代理）才採用——有 split 的年份無法由比賽逐場掛帥，保留維基拆分。
-            from collections import defaultdict as _dd
-            yr_cnt: dict[int, int] = _dd(int)
-            for m in managers:
-                if m["from"] and m["to"]:
-                    for y in range(m["from"], m["to"] + 1):
-                        yr_cnt[y] += 1
-            fyr = _franchise_year_record(cur, fc, "A")
-            for m in managers:
-                m["source"] = "wiki"
-                if not (m["from"] and m["to"]):
-                    continue
-                yrs = range(m["from"], m["to"] + 1)
-                if not all(yr_cnt[y] == 1 for y in yrs):
-                    continue   # 有 split 年 → 保留維基
-                w = sum(fyr.get(y, {}).get("w", 0) for y in yrs)
-                lo = sum(fyr.get(y, {}).get("l", 0) for y in yrs)
-                t = sum(fyr.get(y, {}).get("t", 0) for y in yrs)
-                if w + lo > 0:   # 有 DB 一軍資料才覆寫（早年無 games 不動）
-                    m["w"], m["l"], m["t"] = w, lo, t
-                    m["g"] = w + lo + t
-                    m["win_pct"] = round(w / (w + lo), 3)
-                    m["source"] = "db"
-            # 當季補丁：維基歷任表常缺當季。以官網現任總教練為準，若其維基列尚未涵蓋
-            # 當季（to < 當季），把當季 franchise 一軍 DB 戰績加上（當季尚無換帥故 solo，
-            # 其原總和已正確至 to_year，僅補當季）；若現任未在維基表（換帥）則新增當季列。
-            cur_year = max(fyr) if fyr else None
-            cur_rec = fyr.get(cur_year) if cur_year else None
-            if head and cur_rec and cur_rec["w"] + cur_rec["l"] > 0:
-                rows = [m for m in managers if m["name"] == head]
-                latest = max(rows, key=lambda m: m["to"] or 0) if rows else None
-                if latest and (latest["to"] or 0) >= cur_year:
-                    pass   # 維基已涵蓋當季（如味全葉君璋 to=2026）
-                elif latest:
-                    latest["w"] += cur_rec["w"]; latest["l"] += cur_rec["l"]; latest["t"] += cur_rec["t"]
-                    latest["to"] = cur_year
-                    latest["g"] = latest["w"] + latest["l"] + latest["t"]
-                    latest["win_pct"] = (round(latest["w"] / (latest["w"] + latest["l"]), 3)
-                                         if latest["w"] + latest["l"] else None)
-                    latest["source"] = "db"
-                else:   # 現任不在維基歷任表（換帥）→ 新增當季列
-                    managers.append({
-                        "era": managers[-1]["era"] if managers else "", "name": head,
-                        "from": cur_year, "to": cur_year, "w": cur_rec["w"], "l": cur_rec["l"],
-                        "t": cur_rec["t"], "g": cur_rec["w"] + cur_rec["l"] + cur_rec["t"],
-                        "win_pct": (round(cur_rec["w"] / (cur_rec["w"] + cur_rec["l"]), 3)
-                                    if cur_rec["w"] + cur_rec["l"] else None),
-                        "postseason": 0, "championships": 0,
-                        "player_id": mpid.get(head), "source": "db"})
         # 退休背號（維基；球迷/球團 holder_type 非 player → 不附球員連結）
         cur.execute(
             "SELECT number, holder_type, player_id, holder_name, status, note "
@@ -399,7 +331,7 @@ _VENUES_DIM_SQL = f"""
 
 
 @router.get("/api/v1/venues")
-def venues_dim(season: int = Query(DEFAULT_SEASON)) -> dict:
+def venues_dim(season: int = Query(default_factory=current_season)) -> dict:
     """球場維度：場地材質/室內/城市/容量 + 官網規格（座席/外野距離呎/大螢幕/地址）
     + 本季一軍使用統計（場次/場均觀眾/主隊）與歷年首末使用年。"""
     with conn() as c:
@@ -411,7 +343,7 @@ def venues_dim(season: int = Query(DEFAULT_SEASON)) -> dict:
 @router.get("/api/v1/special-records")
 @cached
 def special_records_endpoint(
-    season: int = Query(DEFAULT_SEASON),
+    season: int = Query(default_factory=current_season),
     kind_code: str = Query("A"),
 ) -> dict:
     """各隊特殊戰績（即時從逐場 + 逐局算）：場地/比分型/賽況軌跡/終局/賽程/對手先發/系列賽。"""
@@ -445,7 +377,7 @@ def team_style(code: str) -> dict:
 
 @router.get("/api/v1/teams/{code}/hot-zone")
 @cached
-def team_hot_zone(code: str, season: int = Query(DEFAULT_SEASON)) -> dict:
+def team_hot_zone(code: str, season: int = Query(default_factory=current_season)) -> dict:
     """球隊頁「近日焦點」素材 2：近期球員熱區——擊球品質（打者）＋投球宰制力（投手）。
 
     取代 UX-TEAM-FOCUS2 的 OPS 熱區（過程型指標，小樣本下仍有訊號）。口徑、
@@ -457,7 +389,7 @@ def team_hot_zone(code: str, season: int = Query(DEFAULT_SEASON)) -> dict:
 
 @router.get("/api/v1/teams/{code}/upcoming-records")
 @cached
-def team_upcoming_records(code: str, season: int = Query(DEFAULT_SEASON)) -> dict:
+def team_upcoming_records(code: str, season: int = Query(default_factory=current_season)) -> dict:
     """球隊頁「近日焦點」素材 3：即將挑戰的紀錄——生涯里程碑＋進行中連續安打＋
     隊史紀錄（僅計數型、含本季；連續型不做）。範圍限定一軍現役名單。口徑與退化語意見
     `cpbl.api.team_records` docstring（UX-TEAM-RECORDS1 需求方定案，不得自行更動）。

@@ -1,6 +1,5 @@
 "use client";
 
-import { TraitsContent } from "@/components/traits-content";
 
 // 本季成績卡 + 官方進階 PR（dataTab=season）；生涯成績 + 最佳單季 + 里程碑（dataTab=career）。
 import { useEffect, useMemo, useState } from "react";
@@ -9,6 +8,7 @@ import { Card, EmptyState, ENTITY_LINK_TEXT, PercentileBar, Skeleton, StatAbbr, 
 import { DataTable, type Column } from "@/components/table";
 import { detail, type PlayerProfile, type StatRow } from "@/lib/client";
 import { fmtIP } from "@/lib/format";
+import { managerGamesText, managerPostseasonText, managerRecordText } from "@/lib/manager-record";
 import { ADV, type CareerStats, type Role, f3, fmtAdv, numOf } from "./lib";
 import { BestSeasonGrid } from "./parts";
 import { StaffChampionshipsSection } from "@/components/staff-championships";
@@ -130,18 +130,6 @@ export function SeasonSection({ profile, s, role, seasonKind, advanced }: {
   );
 }
 
-// 選手特性（livelog 推算）：P/PA 耗球/滾飛比/方向傾向/兩好球後——與聯盟均值對照
-export function TraitsChips({ id, role }: { id: string; role: Role }) {
-  const [t, setT] = useState<{
-    traits: Record<string, number | string | null> | null;
-    league: { p_pa: number | null; go_fo: number | null; two_strike_k_pct: number | null };
-  } | null>(null);
-  useEffect(() => {
-    detail.traits(id, role).then(setT).catch(() => setT(null));
-  }, [id, role]);
-  return <TraitsContent data={t} role={role} />;
-}
-
 // 生涯成績 + 最佳單季 + 里程碑 + 史上排名（依 role 分支；無生涯資料回 null）
 export function CareerSummary({ careerStats, role }: { careerStats: CareerStats | null; role: Role }) {
   const hasManager = careerStats?.manager_stats && careerStats.manager_stats.length > 0;
@@ -170,10 +158,10 @@ export function CareerSummary({ careerStats, role }: { careerStats: CareerStats 
                 </Link>
               ) : "—", nowrap: true },
               { header: "年度", cell: (m) => m.from_year === m.to_year ? String(m.from_year) : `${m.from_year}–${m.to_year}`, nowrap: true, className: "text-muted" },
-              { header: "出賽", cell: (m) => String(m.g ?? "—"), className: "font-mono" },
-              { header: "勝-和-敗", cell: (m) => `${m.w ?? 0}-${m.ties ?? 0}-${m.l ?? 0}`, className: "font-mono" },
+              { header: "出賽", cell: (m) => managerGamesText(m.g), className: "font-mono" },
+              { header: "勝-和-敗", cell: (m) => managerRecordText({ w: m.w, t: m.ties, l: m.l, notYetPlayed: m.not_yet_played, unverified: m.record_unverified }), className: "font-mono" },
               { header: "勝率", cell: (m) => m.win_pct == null ? "—" : m.win_pct.toFixed(3).replace(/^0\./, "."), className: "font-mono text-accent font-semibold" },
-              { header: "季後賽", cell: (m) => m.postseason || "—", className: "text-muted" },
+              { header: "季後賽", cell: (m) => managerPostseasonText(m.postseason), className: "text-muted" },
               { header: "總冠軍", cell: (m) => m.championships ? <span className="font-bold text-ink">×{m.championships}</span> : "—" },
             ] satisfies Column<NonNullable<CareerStats["manager_stats"]>[number]>[]}
             rows={careerStats.manager_stats || []}

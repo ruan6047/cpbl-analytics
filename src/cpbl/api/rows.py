@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from cpbl.api.helpers import DEFAULT_SEASON, _ip_real
+from cpbl.api.helpers import _ip_real
 from cpbl.db import conn
+
+# ``*_current`` 保留資料的起始年。來源只看年份，⛔ 不看「本季是哪一年」（#490）：跨年後指定 2026 仍要讀
+# ``*_current``——逐場彙整沒有救援／中繼（pitching）與指定打擊（守位），改走那條路 2026 的數字會變。
+_CURRENT_TABLES_FROM = 2026
 
 # 單一代碼內的改名（games 隊名已正規化、無法區分，故權威定義年代）。
 # players 生涯效力區段與 teams 隊史沿革共用。
@@ -17,9 +21,9 @@ _BAT_COLS = ("player_id", "name", "team", "g", "pa", "ab", "r", "h", "b2", "b3",
 
 
 def _batting_rows(year: int, kind: str) -> list[dict]:
-    """打者季成績原始計數，依年份/層級選來源：當季一軍→batting_current、2018+→gamelog、<2018 一軍→opendata。"""
+    """打者季成績原始計數，依年份/層級選來源：2026 起一軍→batting_current、其餘 2018+→gamelog、<2018 一軍→opendata。"""
     with conn() as c:
-        if kind == "A" and year == DEFAULT_SEASON:
+        if kind == "A" and year >= _CURRENT_TABLES_FROM:
             rows = c.execute(
                 "SELECT b.player_id, b.name, t.name, b.g,b.pa,b.ab,b.r,b.h,b.b2,b.b3,b.hr,b.rbi,"
                 "b.bb,b.so,b.sb,b.cs,b.tb,b.ibb,b.hbp,b.sf,b.sh,b.gidp "
@@ -61,10 +65,10 @@ _POS_CANON = {
 
 
 def _primary_positions(year: int, kind: str) -> dict[str, str]:
-    """每位球員該季主守位/指定打擊（出賽最多者）。當季一軍→fielding_current，其餘→fielding_seasons。
-    DH 不上守備 → 以「打擊出賽 − 守備總出賽」推算指定打擊場數納入比較（僅當季一軍有打擊資料）。"""
+    """每位球員該季主守位/指定打擊（出賽最多者）。2026 起一軍→fielding_current，其餘→fielding_seasons。
+    DH 不上守備 → 以「打擊出賽 − 守備總出賽」推算指定打擊場數納入比較（僅 2026 起一軍取打擊資料）。"""
     with conn() as c:
-        if kind == "A" and year == DEFAULT_SEASON:
+        if kind == "A" and year >= _CURRENT_TABLES_FROM:
             rows = c.execute("SELECT player_id, pos, g FROM cpbl.fielding_current WHERE year=%s", (year,)).fetchall()
             batg = dict(c.execute("SELECT player_id, coalesce(g,0) FROM cpbl.batting_current WHERE year=%s",
                                   (year,)).fetchall())
@@ -91,7 +95,7 @@ _PIT_COLS = ("player_id", "name", "team", "g", "gs", "cg", "sho", "w", "l", "sv"
 def _pitching_rows(year: int, kind: str) -> list[dict]:
     """投手季成績（ip 已轉真實局數），來源同打者三選一。"""
     with conn() as c:
-        if kind == "A" and year == DEFAULT_SEASON:
+        if kind == "A" and year >= _CURRENT_TABLES_FROM:
             raw = c.execute(
                 "SELECT p.player_id,p.name,t.name,p.g,p.gs,p.cg,p.sho,p.w,p.l,p.sv,p.hld,p.ip,"
                 "p.h,p.hr,p.bb,p.ibb,p.hbp,p.so,p.r,p.er FROM cpbl.pitching_current p "
@@ -140,18 +144,3 @@ def _team_advanced(season: int) -> dict[str, dict]:
                    "whip": float(whip) if whip is not None else None}
             for code, ops, hr, era, whip in cur.fetchall()
         }
-
-
-# 總教練 era 卡（教練頁／球員頁共用）。冠軍數**不取 managers.championships**（維基來源，36 個
-# 冠軍年中 17 筆為 0），改由 canonical championship_managers 即時計數；季中換帥年由該表定案。
-_MANAGER_ERAS_SQL = """
-SELECT m.team_code, t.short AS team_name, m.era_name, m.from_year, m.to_year,
-       m.g, m.w, m.l, m.t AS ties, m.win_pct, m.postseason,
-       (SELECT count(*) FROM cpbl.championship_managers cm
-         WHERE cm.verification_status = 'verified'
-           AND cm.manager_name = m.name
-           AND cm.franchise_code = m.team_code
-           AND cm.year BETWEEN m.from_year AND COALESCE(m.to_year, 9999)) AS championships
-FROM cpbl.managers m LEFT JOIN cpbl.team_dim t ON t.team_code = m.team_code
-WHERE m.name = %s ORDER BY m.from_year
-"""
