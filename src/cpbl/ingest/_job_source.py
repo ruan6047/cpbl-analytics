@@ -20,6 +20,7 @@ from typing import cast
 from cpbl.ingest import www_fetch
 from cpbl.ingest._replay import ReplayError, ReplaySession
 
+MIN_GAP_S = 1.0     # 清單裡兩次操作的最短間隔
 WWW_JOBS = {"scrape-daily", "postseason-evening", "weekly-box-revisions"}
 _ACTIVE: contextvars.ContextVar[JobSource | None] = contextvars.ContextVar("cpbl_job_source", default=None)
 _TOKEN_FOR_API = {
@@ -113,13 +114,18 @@ class SourceSession:
         self.window_end = datetime.now(UTC) + timedelta(seconds=budget)
         self.operations, self.batch, self.pages = 0, 0, {}
         self.exported = None
+        self.short = False       # 上一批是因為額度或時間不夠而沒有匯出
 
-    def _fetch(self, requests):
+    def _fetch(self, requests, on_export=None):
+        """``on_export`` 在清單放到 Pi 看得到的位置前一刻呼叫；沒呼叫過就是沒有送出。"""
         if self.source.failed:
             raise ReplayError("source_stopped")
         try:
             remaining = self.deadline - time.monotonic()
-            if remaining <= 10 or self.operations + len(requests) > self.max_ops:
+            # 扣掉收尾的 10 秒，連清單規定的間隔都放不下的，送出去也做不完。
+            self.short = (remaining - 10 <= (len(requests) - 1) * MIN_GAP_S
+                          or self.operations + len(requests) > self.max_ops)
+            if self.short:
                 raise ReplayError("source_budget_exhausted")
             self.batch += 1
             run_id = f"{self.source.prefix}-{self.batch:04d}"
@@ -127,7 +133,7 @@ class SourceSession:
                 "schema": www_fetch.MANIFEST_SCHEMA, "manifest_id": run_id,
                 "window": {"start": datetime.now(UTC).isoformat(),
                            "end": self.window_end.isoformat()},
-                "min_gap_s": 1.0, "max_requests": len(requests),
+                "min_gap_s": MIN_GAP_S, "max_requests": len(requests),
                 "max_duration_s": min(300, remaining - 10), "requests": requests,
             }
             raw = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
@@ -144,6 +150,8 @@ class SourceSession:
                 with os.fdopen(fd, "wb") as stream:
                     stream.write(raw); stream.flush(); os.fsync(stream.fileno())
                     os.fchmod(stream.fileno(), 0o640)
+                if on_export is not None:
+                    on_export()
                 os.replace(temp, self.requests / f"{self.source.job}.json")
                 info = (self.requests / f"{self.source.job}.json").stat()
                 self.exported = (info.st_dev, info.st_ino, www_fetch.digest(raw))

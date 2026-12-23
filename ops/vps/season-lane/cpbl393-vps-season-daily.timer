@@ -1,0 +1,11 @@
+[Unit]
+Description=CPBL VPS daily derived and scalar lane
+
+[Timer]
+OnCalendar=*-*-* 11:10:00 Asia/Taipei
+Persistent=false
+AccuracySec=1s
+Unit=cpbl393-vps-season-daily.service
+
+[Install]
+WantedBy=timers.target
