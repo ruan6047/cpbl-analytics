@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import subprocess
 from pathlib import Path
@@ -54,10 +53,10 @@ def test_only_added_migrations_can_be_applied():
     assert got["edited_migrations"] == ["001_init.sql", "002_x.sql"]
 
 
-def test_unknown_commit_counts_as_everything(capsys):
-    assert change_scale.main(["0" * 40, "HEAD", "--json"]) == 0
-    got = json.loads(capsys.readouterr().out)
-    assert (got["scale"], got["api"], got["web"]) == ("大", True, True)
+def test_failed_comparison_is_an_error_not_an_answer(capsys):
+    """比不出來時不能回「沒有 migration」。"""
+    assert change_scale.main(["0" * 40, "HEAD", "--json"]) == 1
+    assert capsys.readouterr().out == ""
 
 
 def test_every_file_copied_into_the_api_image_triggers_a_deploy():

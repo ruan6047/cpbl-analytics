@@ -43,8 +43,10 @@ to_host true
 stage=安裝主機程式
 ssh-keygen -q -t ed25519 -N '' -C cpbl-deploy -f "$work/key"
 to_host 'umask 022; cat > /usr/local/sbin/cpbl-deploy.new' < "$here/cpbl-deploy"
+# 帶著這段限制的才是這支程式加的金鑰，不看註解。
+values=$(printf 'key=%q limit=%q\n' "$(cut -d' ' -f1,2 "$work/key.pub")" 'restrict,command="/usr/local/sbin/cpbl-deploy"')
 {
-  printf 'key=%q\n' "$(cut -d' ' -f1,2 "$work/key.pub")"
+  echo "$values"
   cat << 'REMOTE'
 set -euo pipefail
 die() { echo "$*" >&2; exit 1; }
@@ -55,12 +57,9 @@ docker compose version > /dev/null || die '主機缺少 docker compose'
 chmod 755 /usr/local/sbin/cpbl-deploy.new
 /usr/local/sbin/cpbl-deploy.new status > /dev/null || die '新的主機程式跑不起來'
 mv /usr/local/sbin/cpbl-deploy.new /usr/local/sbin/cpbl-deploy
-# 只換結尾是 cpbl-deploy 的那一行，其他人的金鑰一行都不能少。
+# 先多加一把，舊的照常能用；新的測過、GitHub 也換好之後才撤舊的。
 auth=/root/.ssh/authorized_keys
-others() { grep -v ' cpbl-deploy$' "$1" || true; }
-others "$auth" > "$auth.new"
-printf 'restrict,command="/usr/local/sbin/cpbl-deploy" %s cpbl-deploy\n' "$key" >> "$auth.new"
-[[ $(others "$auth") == "$(others "$auth.new")" ]] || die '授權金鑰檔內容不符，沒有更換'
+{ cat "$auth"; printf '\n%s %s cpbl-deploy\n' "$limit" "$key"; } | grep . > "$auth.new"
 chmod 600 "$auth.new"
 mv "$auth.new" "$auth"
 REMOTE
@@ -95,7 +94,19 @@ if answer=$(try id); then die '新金鑰能執行別的指令，不能用'; fi
 
 stage='寫入 GitHub secrets'
 gh secret set CPBL_DEPLOY_SSH_CONFIG --repo "$repo" < "$work/config" > /dev/null
-gh secret set CPBL_DEPLOY_KEY --repo "$repo" < "$work/key" > /dev/null
 gh secret set CPBL_DEPLOY_KNOWN_HOSTS --repo "$repo" < "$work/known_hosts" > /dev/null
+gh secret set CPBL_DEPLOY_KEY --repo "$repo" < "$work/key" > /dev/null
+
+stage=撤掉舊的部署金鑰
+{
+  echo "$values"
+  cat << 'REMOTE'
+set -euo pipefail
+auth=/root/.ssh/authorized_keys
+awk -v key="$key" -v limit="$limit " 'index($0, limit) != 1 || index($0, key)' "$auth" > "$auth.new"
+chmod 600 "$auth.new"
+mv "$auth.new" "$auth"
+REMOTE
+} | to_host 'bash -s'
 finished=1
 echo '安裝完成，CPBL 網站沒有變動。請告訴 PM「裝好了」。'

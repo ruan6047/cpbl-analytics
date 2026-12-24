@@ -73,7 +73,7 @@ image() { docker build -q -t "$1" - > /dev/null; }
 image fixture << DOCKER
 FROM $API
 USER root
-RUN printf '#!/bin/sh\nexec sleep infinity\n' > /app/.venv/bin/cpbl-live-worker
+RUN printf '#!/bin/sh\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' > /app/.venv/bin/cpbl-live-worker
 RUN python -c 'import cpbl.readiness as r, pathlib; p = pathlib.Path(r.__file__); s = p.read_text(); mark = "def check_worker("; assert mark in s; p.write_text(s.replace("def _child(", "def _stub(config):\n    bad = os.path.exists(\"/tmp/bad\")\n    return report(\"worker\", \"not_ready\" if bad else \"ready\", [])\n\n\ndef _child(").replace("value = check_worker(settings)", "value = _stub(settings)"))'
 USER app
 DOCKER
@@ -98,10 +98,21 @@ USER app"
 }
 release a
 release b
-release c "RUN printf 'ALTER TABLE cpbl.team_dim ADD COLUMN IF NOT EXISTS note512 text;\nUPDATE cpbl.team_dim SET note512 = 1;' > migrations/900_note.sql"
+# 之後的版本都含 900：同一支檔案用兩種寫法改兩張表。
+image fixture << 'DOCKER'
+FROM fixture
+USER root
+RUN printf 'ALTER TABLE cpbl.team_dim ADD COLUMN IF NOT EXISTS note512 text;\nUPDATE "cpbl".venue_dim SET full_name = 512;' > migrations/900_note.sql
+USER app
+DOCKER
+release c
 release d "RUN printf 'ALTER TABLE cpbl.team_dim ADD COLUMN IF NOT EXISTS bad512 text;\nSELECT 1/0;' > migrations/901_bad.sql"
 release e "RUN echo 'raise SystemExit(1)' > /app/.venv/lib/python3.12/site-packages/cpbl/api/main.py"
 release f "RUN touch /tmp/bad"
+release 1 "RUN echo '-- 改過' >> migrations/001_init.sql"
+release 2 "RUN printf 'SELECT pg_sleep(12);\nCREATE TABLE cpbl.slow512 (id int);' > migrations/902_slow.sql"
+release 3
+release 4
 
 site_compose up -d --wait db
 site_compose up -d
@@ -113,7 +124,9 @@ sql() { docker exec prod_pg psql -U u -d "${2:-site}" -Atc "$1"; }
 say '安裝'
 ssh-keygen -A > /dev/null
 ssh-keygen -q -t ed25519 -N '' -C owner -f /root/.ssh/id_ed25519
-cp /root/.ssh/id_ed25519.pub /root/.ssh/authorized_keys
+# 別人的管理金鑰，註解剛好也叫 cpbl-deploy。
+ssh-keygen -q -t ed25519 -N '' -C cpbl-deploy -f /root/.ssh/other
+cat /root/.ssh/id_ed25519.pub /root/.ssh/other.pub > /root/.ssh/authorized_keys
 sed -i 's/^#*PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
 /usr/sbin/sshd -E /var/log/sshd.log
 ssh -o StrictHostKeyChecking=accept-new root@localhost true
@@ -121,14 +134,18 @@ mkdir -p /site/infra/scripts /secrets
 echo 'VPS_HOST="${VPS_HOST:-root@localhost}"' > /site/infra/scripts/sync-to-prod.sh
 cat > /usr/local/bin/gh << 'GH'
 #!/bin/sh
-[ "$1" = auth ] || cat > "/secrets/$3"
+[ "$1" = auth ] && exit
+[ ! -e /tmp/gh-down ] || [ "$3" != CPBL_DEPLOY_KEY ] || exit 1
+cat > "/secrets/$3"
 GH
 chmod +x /usr/local/bin/gh
 before=$(docker ps -q | sort)
 bash /repo/ops/deploy/install.sh /site
 bash /repo/ops/deploy/install.sh /site > /dev/null  # 重跑
 [[ $(docker ps -q | sort) == "$before" ]] || fail 安裝動到容器
-[[ $(grep -c 'cpbl-deploy$' /root/.ssh/authorized_keys) == 1 && $(grep -c owner /root/.ssh/authorized_keys) == 1 ]] || fail 金鑰檔不對
+ours() { grep -c '^restrict,command=' /root/.ssh/authorized_keys; }
+[[ $(ours) == 1 && $(grep -c owner /root/.ssh/authorized_keys) == 1 ]] || fail 金鑰檔不對
+[[ $(ssh -i /root/.ssh/other -o IdentitiesOnly=yes root@localhost echo ok) == ok ]] || fail 別人的金鑰被刪了
 if bash /repo/ops/deploy/install.sh /nowhere > /tmp/out 2>&1; then fail 應該失敗; fi
 grep -q '停在「檢查這台電腦」' /tmp/out || fail "$(cat /tmp/out)"
 
@@ -136,10 +153,21 @@ grep -q '停在「檢查這台電腦」' /tmp/out || fail "$(cat /tmp/out)"
 cp /secrets/CPBL_DEPLOY_KEY /root/.ssh/cpbl_deploy_key
 cp /secrets/CPBL_DEPLOY_KNOWN_HOSTS /root/.ssh/cpbl_deploy_known_hosts
 chmod 600 /root/.ssh/cpbl_deploy_key
+host() { ssh -F /secrets/CPBL_DEPLOY_SSH_CONFIG cpbl-host "$@"; }
+say '重新安裝到一半失敗：原本的金鑰照常能用'
+touch /tmp/gh-down
+if bash /repo/ops/deploy/install.sh /site > /tmp/out 2>&1; then fail 應該失敗; fi
+grep -q '停在「寫入 GitHub secrets」' /tmp/out || fail "$(cat /tmp/out)"
+host status | jq -e .program > /dev/null || fail 原本的金鑰失效
+rm /tmp/gh-down
+bash /repo/ops/deploy/install.sh /site > /dev/null
+[[ $(ours) == 1 ]] || fail 舊金鑰沒撤掉
+if host status > /dev/null 2>&1; then fail 舊金鑰還能用; fi
+cp /secrets/CPBL_DEPLOY_KEY /root/.ssh/cpbl_deploy_key
+
 program=/usr/local/sbin/cpbl-deploy
 # 縮短等待，並讓演練不受現在幾點影響。
-sed -i 's/^WINDOW = .*/WINDOW = (0, 0, 0)/; s/^LOCK_WAIT = .*/LOCK_WAIT = 3/; s/"cpbl-live-worker": 150/"cpbl-live-worker": 25/' "$program"
-host() { ssh -F /secrets/CPBL_DEPLOY_SSH_CONFIG cpbl-host "$@"; }
+sed -i 's/^WINDOW = .*/WINDOW = (0, 0, 0)/; s/^LOCK_WAIT = .*/LOCK_WAIT = 10/; s/"cpbl-live-worker": 150/"cpbl-live-worker": 25/' "$program"
 now() { host status | jq -r "$1"; }
 through_nginx() { docker exec prod_nginx curl -sS -m 10 "http://127.0.0.1$1"; }
 started() { docker inspect -f '{{.State.StartedAt}}' "prod_cpbl_$1"; }
@@ -152,13 +180,33 @@ expect() {  # expect <狀態> <訊息要有的字> <指令>
   jq -r '"   \(.status)｜\(.step)｜\(.message)（\(.seconds) 秒）"' <<< "$last"
   [[ $(jq -r .status <<< "$last") == "$1" ]] || fail "應為 $1"
   grep -q "$2" <<< "$last" || fail "訊息應有「$2」"
-  [[ ! -e $LOCK || $2 == vps-season-daily ]] || fail 寫入鎖沒放
+  [[ ! -L $LOCK ]] || fail 寫入鎖沒放
+  [[ $(docker inspect -f '{{.State.Paused}}' prod_cpbl_api) == false ]] || fail API 還停著
   lock_free || fail 部署鎖沒放
 }
 serving() {  # serving <後端版本> <網頁版本>：從 nginx 讀
   [[ $(through_nginx /api/info | jq -r .version) == "$1" ]] || fail "後端不是 $1"
   if [[ $2 != - ]]; then [[ $(through_nginx /version.txt) == "$2" ]] || fail "前端不是 $2"; fi
   [[ $(docker exec prod_nginx curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/) == 200 ]] || fail 首頁不正常
+}
+
+kill_deploy() { pkill -9 -f '^/usr/bin/python3 .*cpbl-deploy' || fail 部署程式不在; }
+kill_after_removal() {  # 送出指令，等舊的 API 容器一被刪掉就把部署程式砍掉
+  local old
+  old=$(docker inspect -f '{{.Id}}' prod_cpbl_api)
+  host "$1" <<< tok-example > /dev/null 2>&1 &
+  while [[ $(docker inspect -f '{{.Id}}' prod_cpbl_api 2> /dev/null) == "$old" ]]; do sleep 0.1; done
+  kill_deploy
+  wait $! || true
+  until [[ $(now .busy) == false ]]; do sleep 1; done
+  [[ $(now '"\(.busy) \(.last.status)"') == 'false failed' ]] || fail '沒有留下「換到一半」'
+  now .last.message | grep -q '改成 rollback' || fail 沒說下一步
+}
+all_data() {  # 整個 cpbl 每張表的內容
+  local table
+  for table in $(sql "SELECT tablename FROM pg_tables WHERE schemaname = 'cpbl' ORDER BY 1" "$1"); do
+    echo "$table $(sql "SELECT count(*), md5(string_agg(t::text, chr(10) ORDER BY t::text)) FROM cpbl.\"$table\" t" "$1")"
+  done | sort
 }
 
 say '主站部署中就不動'
@@ -168,6 +216,14 @@ sleep 1
 busy=$(host "deploy $(v a) $(v a)" <<< tok-example || true)
 grep -q '主站或 CPBL 正在部署' <<< "$busy" || fail "$busy"
 wait $!
+
+say '第一次切換到一半被砍掉：一鍵換回主站舊版'
+kill_after_removal "deploy $(v a) $(v a)"
+expect updated 已換回 'rollback - -'
+serving 0.1.0 -
+[[ $(now .legacy) == true ]] || fail 應為舊版
+say '第一次切換不收 migration'
+expect not_changed 第一次切換不能帶 "deploy $(v c) $(v a) 900_note.sql"
 
 say '第一次切換'
 expect updated 已更新 "deploy $(v a) $(v a)"
@@ -203,16 +259,31 @@ until [[ $(now .busy) == false ]]; do sleep 2; done
 [[ $(now .last.status) == updated ]] || fail 斷線後沒做完
 serving "$(v a)" "$(v a)"
 
+say '換到一半被砍掉：直接再部署也行'
+kill_after_removal "deploy $(v b) -"
+[[ $(now .api) == "$(v a)" ]] || fail 忘了原本的版本
+expect updated 已更新 "deploy $(v b) -"
+serving "$(v b)" "$(v a)"
+expect updated 已換回 "rollback $(v b) $(v a)"
+
+say '只收這次新增的 migration'
+api_at=$(started api)
+expect not_changed 和要求的 "deploy $(v b) - 081_pregame_snapshots.sql"
+expect not_changed 和要求的 "deploy $(v c) -"
+expect not_changed 和要求的 "deploy $(v c) - 080_season_reopen.sql 900_note.sql"
+expect not_changed 改到或刪掉 "deploy $(v 1) -"
+[[ $(started api) == "$api_at" ]] || fail 後端被重建
+
 say '改資料庫：先備份再套用'
+all_data site > /tmp/before
 expect updated 已更新 "deploy $(v c) - 900_note.sql"
 [[ $(sql "SELECT count(*) FROM information_schema.columns WHERE column_name = 'note512'") == 1 ]] || fail 沒套用
 sql 'CREATE DATABASE restored' > /dev/null
-for part in structure data; do
-  only=(); if [[ $part == data ]]; then only=(--data-only); fi
-  docker exec -i prod_pg pg_restore -U u -d restored --exit-on-error "${only[@]}" < /opt/cpbl/backups/*/"$part.dump"
-done
-[[ $(sql 'SELECT md5(string_agg(t::text, chr(10) ORDER BY t::text)) FROM (SELECT team_code FROM cpbl.team_dim) t' restored) \
-  == "$(sql 'SELECT md5(string_agg(t::text, chr(10) ORDER BY t::text)) FROM (SELECT team_code FROM cpbl.team_dim) t')" ]] || fail 還原內容不同
+docker exec -i prod_pg pg_restore -U u -d restored --exit-on-error < "$(ls /opt/cpbl/backups/*.dump)"
+all_data site > /tmp/after
+[[ $(comm -13 /tmp/before /tmp/after | cut -d' ' -f1 | xargs) == 'team_dim venue_dim' ]] || fail 應該改到兩張表
+all_data restored | diff /tmp/before - || fail 還原後和改之前不同
+echo "   $(wc -l < /tmp/before) 張表逐張比對內容，還原後都和改之前相同"
 [[ $(sql "SELECT count(*) FROM information_schema.columns WHERE column_name = 'note512'" restored) == 0 ]] || fail 備份不是改之前的
 
 say '改資料庫失敗：資料庫與網站都不變'
@@ -221,6 +292,48 @@ expect not_changed 'migration 失敗' "deploy $(v d) - 901_bad.sql"
 [[ $(started api) == "$api_at" ]] || fail 後端被重建
 [[ $(sql "SELECT count(*) FROM information_schema.columns WHERE column_name = 'bad512'") == 0 ]] || fail 資料庫被改到
 
+say '改資料庫時被砍掉：下次先停掉舊的工作才動'
+host "deploy $(v 2) - 902_slow.sql" <<< tok-example > /dev/null 2>&1 &
+until docker inspect cpbl-deploy-job > /dev/null 2>&1; do sleep 0.2; done
+sleep 2
+kill_deploy
+[[ $(now .busy) == true ]] || fail 還在改資料庫，應該不讓下一次開始
+pkill -9 -f cpbl-deploy-job  # 連 docker compose 也被砍掉，只剩容器還在跑
+wait $! || true
+docker inspect cpbl-deploy-job > /dev/null || fail 演練沒有重現殘留的工作
+if mkdir "$LOCK" 2> /dev/null; then fail 每日更新拿得到鎖; fi
+expect updated 已更新 "deploy - $(v b)"
+if docker inspect cpbl-deploy-job > /dev/null 2>&1; then fail 舊的工作還在; fi
+expect updated 已更新 "deploy - $(v a)"
+sleep 12
+[[ $(sql "SELECT to_regclass('cpbl.slow512') IS NULL") == t ]] || fail 舊的工作還是寫進去了
+
+say '改資料庫時有工作進來：等它做完才換'
+host "deploy $(v 2) - 902_slow.sql" <<< tok-example > /tmp/out 2>&1 &
+until docker inspect cpbl-deploy-job > /dev/null 2>&1; do sleep 0.2; done
+docker exec prod_cpbl_api sh -c 'sleep 16; echo cpbl-pregame-publish' > /tmp/job || fail 工作被中斷
+wait $! || fail "$(cat /tmp/out)"
+grep -q cpbl-pregame-publish /tmp/job || fail 工作沒做完
+serving "$(v 2)" "$(v a)"
+say '換版時一直有短工作進來：每個都做完，或根本沒開始'
+( : > /tmp/jobs
+  until [[ -e /tmp/enough ]]; do
+    code=0; docker exec prod_cpbl_api sh -c 'sleep 0.3; echo cpbl-short' > /tmp/short 2>&1 || code=$?
+    if grep -q cpbl-short /tmp/short; then echo done; else echo "$code $(head -c 60 /tmp/short)"; fi >> /tmp/jobs
+    sleep "$((RANDOM % 2)).$((RANDOM % 6 + 4))"  # 間隔不固定，才不會剛好和部署的檢查同步
+  done ) &
+expect updated 已換回 "rollback $(v 2) $(v a)"
+touch /tmp/enough
+wait $!
+sort /tmp/jobs | uniq -c
+if grep -q '^137' /tmp/jobs; then fail 有工作被中斷; fi
+
+say '新版後端起不來，而且取不到紀錄：照樣換回'
+printf '#!/bin/sh\n[ "$1" != logs ] || exec sleep 60\nexec /usr/local/bin/docker "$@"\n' > /usr/local/sbin/docker
+chmod +x /usr/local/sbin/docker
+expect rolled_back 已自動換回 "deploy $(v e) $(v b)"
+rm /usr/local/sbin/docker
+serving "$(v c)" "$(v a)"
 say '新版後端起不來：自動換回'
 expect rolled_back 已自動換回 "deploy $(v e) $(v b)"
 serving "$(v c)" "$(v a)"
@@ -231,43 +344,56 @@ say '賽中更新程式原本就不正常：照換並提醒'
 docker exec prod_cpbl_live_worker touch /tmp/bad
 docker restart -t 0 prod_cpbl_live_worker > /dev/null
 [[ $(now '.health["cpbl-live-worker"]') != healthy ]] || fail 應該不正常
-expect updated 換版前就不正常 "deploy $(v b) -"
+expect updated 換版前就不正常 "deploy $(v 3) -"
 
 say '別人的寫入鎖：等不到就停，不刪別人的鎖'
 mkdir -m 700 "$LOCK"
 echo -n com.cpbl.vps-season-daily > "$LOCK/kind"
-expect not_changed vps-season-daily "deploy $(v a) -"
+expect not_changed vps-season-daily "deploy $(v 4) -"
 [[ -e $LOCK ]] || fail 刪了別人的鎖
 say '只換網頁時不受寫入鎖影響'
 host "deploy - $(v b)" <<< tok-example | tail -1 | jq -e '.status == "updated"' > /dev/null || fail 應該可以換
 rm /var/lib/cpbl393-runtime/locks/refresh.lock/kind
 rmdir /var/lib/cpbl393-runtime/locks/refresh.lock
-say '上次重開機留下的自己的鎖：自動清掉'
+say '沒有名字的鎖也是別人的'
 mkdir "$LOCK"
-echo -n cpbl-deploy > "$LOCK/kind"
-expect updated 已更新 "deploy $(v a) -"
+expect not_changed 不明 "deploy $(v 4) -"
+rmdir /var/lib/cpbl393-runtime/locks/refresh.lock
+say '上次中途被砍掉留下的鎖與暫停的 API：下次一開始就恢復'
+ln -s cpbl-deploy "$LOCK"
+docker pause prod_cpbl_api > /dev/null
+expect not_changed 已經是這一版 "deploy $(v 3) $(v b)"
+expect updated 已更新 "deploy $(v 4) -"
 say '容器裡有工作在跑'
-docker exec -d prod_cpbl_api sh -c 'sleep 15; true cpbl-build-championships'
-expect not_changed cpbl-build-championships "deploy $(v b) -"
+docker exec -d prod_cpbl_api sh -c 'sleep 20; true cpbl-build-championships'
+expect not_changed cpbl-build-championships "deploy $(v 3) -"
+while [[ $(docker top prod_cpbl_api -eo pid,args) == *championships* ]]; do sleep 1; done
+say '主站換資料庫密碼後，用同一版重建'
+sql "ALTER USER u PASSWORD 'p2-example'" > /dev/null
+sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=p2-example/' "$SITE/.env"
+expect not_changed 已經是這一版 "deploy $(v 4) $(v b)"
+docker exec prod_cpbl_api python -m cpbl.readiness --target api > /dev/null 2>&1 && fail 舊容器應該連不上
+expect updated 已更新 'deploy - -'
+serving "$(v 4)" "$(v b)"
 say '更新時段不換後端'
 sed -i 's/^WINDOW = .*/WINDOW = (0, 1440, 1440)/' "$program"
-expect not_changed 更新時段 "deploy $(v b) -"
+expect not_changed 更新時段 "deploy $(v 3) -"
 say '重送退回不會退兩次'
-while [[ $(docker top prod_cpbl_api -eo pid,args) == *championships* ]]; do sleep 1; done
-expect updated 已換回 "rollback $(v a) $(v b)"
-expect not_changed 和你看到的不同 "rollback $(v a) $(v b)"
+expect updated 已換回 "rollback $(v 4) $(v b)"
+expect not_changed 和你看到的不同 "rollback $(v 4) $(v b)"
 say '映像只留目前與上一版'
 (( $(docker image ls -q ghcr.io/ruan6047/cpbl-api | wc -l) <= 2 )) || fail "$(docker image ls)"
 
 say '主站移除 CPBL 後，主站部署碰不到 CPBL'
-api_at=$(started api) web_at=$(started web)
+before=$(started api; started live_worker; started web)
 cp "$SITE/without-cpbl.yml" "$SITE/docker-compose.prod.yml"
 site_compose up -d --remove-orphans
-[[ $(started api)$(started web) == "$api_at$web_at" ]] || fail CPBL 被動到
+[[ $(started api; started live_worker; started web) == "$before" ]] || fail CPBL 被動到
 docker volume inspect personal-website_cpbl_artifacts > /dev/null
 say '這時要退回主站舊版，會在動手前拒絕'
+api_at=$(started api)
 echo '{"legacy": true, "api": null, "web": null}' > /opt/cpbl/previous.json
 expect not_changed 沒有退路 "rollback $(now .api) $(now .web)"
 [[ $(started api) == "$api_at" ]] || fail 動到容器
-if grep -rqE 'p-example|r-example|tok-example' /opt/cpbl/*.log* /opt/cpbl/*.json; then fail 紀錄裡有密碼; fi
+if grep -rqE 'p-example|p2-example|r-example|tok-example' /opt/cpbl/*.log* /opt/cpbl/*.json; then fail 紀錄裡有密碼; fi
 echo 全部通過

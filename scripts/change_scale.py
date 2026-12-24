@@ -5,7 +5,7 @@
     python3 scripts/change_scale.py <改動前> <改動後>          # 給人看
     python3 scripts/change_scale.py <改動前> <改動後> --json   # 給部署流程
 
-只看檔名，不看內容。表上沒有的路徑或比對失敗一律算「大」、兩邊都換。
+只看檔名，不看內容。表上沒有的路徑一律算「大」、兩邊都換。比對失敗就以錯誤結束，不猜。
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         result = classify(changed_files(args.before, args.after))
     except subprocess.CalledProcessError as error:
         print(error.stderr.strip(), file=sys.stderr)
-        result = {**classify([("M", "")]), "large_because": ["比對失敗"]}
+        return 1
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
         return 0
