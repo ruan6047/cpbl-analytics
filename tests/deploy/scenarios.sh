@@ -181,7 +181,8 @@ expect() {  # expect <狀態> <訊息要有的字> <指令>
   [[ $(jq -r .status <<< "$last") == "$1" ]] || fail "應為 $1"
   grep -q "$2" <<< "$last" || fail "訊息應有「$2」"
   [[ ! -L $LOCK ]] || fail 寫入鎖沒放
-  [[ $(docker inspect -f '{{.State.Paused}}' prod_cpbl_api) == false ]] || fail API 還停著
+  docker inspect prod_cpbl_api > /dev/null || fail API 的名字沒改回來
+  if docker inspect prod_cpbl_api_old > /dev/null 2>&1; then fail 舊的 API 還在; fi
   lock_free || fail 部署鎖沒放
 }
 serving() {  # serving <後端版本> <網頁版本>：從 nginx 讀
@@ -308,25 +309,91 @@ expect updated 已更新 "deploy - $(v a)"
 sleep 12
 [[ $(sql "SELECT to_regclass('cpbl.slow512') IS NULL") == t ]] || fail 舊的工作還是寫進去了
 
-say '改資料庫時有工作進來：等它做完才換'
+say '備份與改資料庫期間：工作進不來，網站照常'
+: > /tmp/codes
+( until [[ -e /tmp/enough ]]; do docker exec prod_nginx curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://cpbl-api:4001/healthz >> /tmp/codes; sleep 0.2; done ) &
+probe=$!
 host "deploy $(v 2) - 902_slow.sql" <<< tok-example > /tmp/out 2>&1 &
+deploying=$!
 until docker inspect cpbl-deploy-job > /dev/null 2>&1; do sleep 0.2; done
-docker exec prod_cpbl_api sh -c 'sleep 16; echo cpbl-pregame-publish' > /tmp/job || fail 工作被中斷
-wait $! || fail "$(cat /tmp/out)"
-grep -q cpbl-pregame-publish /tmp/job || fail 工作沒做完
+touch /tmp/enough; wait $probe
+sleep 1
+if docker exec prod_cpbl_api true 2> /tmp/exec; then fail 工作進得去; fi
+grep -q 'No such container' /tmp/exec || fail "$(cat /tmp/exec)"
+[[ $(through_nginx /api/info | jq -r .version) == "$(v c)" ]] || fail 改資料庫期間網站不通
+sort /tmp/codes | uniq -c
+[[ $(sort -u /tmp/codes) == 200 ]] || fail 備份期間網站不通
+wait $deploying || fail "$(cat /tmp/out)"
 serving "$(v 2)" "$(v a)"
-say '換版時一直有短工作進來：每個都做完，或根本沒開始'
-( : > /tmp/jobs
+
+say '換版時一直有短工作進來：開始了就一定做完'
+rm /tmp/enough
+: > /tmp/jobs
+for n in 1 2 3; do  # 三路不停地進來，連空檔都不留：關門之後沒有新的，一定等得到
   until [[ -e /tmp/enough ]]; do
-    code=0; docker exec prod_cpbl_api sh -c 'sleep 0.3; echo cpbl-short' > /tmp/short 2>&1 || code=$?
-    if grep -q cpbl-short /tmp/short; then echo done; else echo "$code $(head -c 60 /tmp/short)"; fi >> /tmp/jobs
-    sleep "$((RANDOM % 2)).$((RANDOM % 6 + 4))"  # 間隔不固定，才不會剛好和部署的檢查同步
-  done ) &
+    docker exec prod_cpbl_api sh -c 'echo 開始; sleep 0.5; echo 做完' >> /tmp/jobs 2>&1 || sleep 0.1
+  done &
+done
+sleep 3
 expect updated 已換回 "rollback $(v 2) $(v a)"
+sleep 3
 touch /tmp/enough
-wait $!
-sort /tmp/jobs | uniq -c
-if grep -q '^137' /tmp/jobs; then fail 有工作被中斷; fi
+wait
+sed -E 's/[0-9a-f]{64}/（容器）/' /tmp/jobs | sort | uniq -c
+(( $(grep -c 開始 /tmp/jobs) > 3 && $(grep -c 開始 /tmp/jobs) == $(grep -c 做完 /tmp/jobs) )) || fail 有工作開始了沒做完
+grep -q 'No such container' /tmp/jobs || fail 沒碰到關門的時候，這個情境沒測到東西
+
+say '建立了還沒啟動的工作：也會等'
+exec_id=$(curl -s --unix-socket /var/run/docker.sock -H 'Content-Type: application/json' -d '{"Cmd":["sleep","1"]}' http://d/containers/prod_cpbl_api/exec | jq -r .Id)
+expect not_changed 還有工作在跑 "deploy $(v 3) -"
+curl -s --unix-socket /var/run/docker.sock -H 'Content-Type: application/json' -d '{"Detach":true}' "http://d/exec/$exec_id/start"
+sleep 2
+
+fake_docker() {  # fake_docker <符合時就失敗的指令開頭>：主機上某一個 docker 指令壞掉
+  printf '#!/bin/bash\n[[ "$*" != %q* ]] || exit 1\nexec /usr/local/bin/docker "$@"\n' "$1" > /usr/local/sbin/docker
+  chmod +x /usr/local/sbin/docker
+}
+say '改名失敗：不動手'
+api_at=$(started api)
+fake_docker 'rename prod_cpbl_api '
+expect not_changed 指令失敗 "deploy $(v 3) -"
+rm /usr/local/sbin/docker
+[[ $(started api) == "$api_at" ]] || fail 動到容器
+say '看不到裡面有沒有工作：不動手'
+fake_docker 'inspect -f {{len .ExecIDs}}'
+expect not_changed 指令失敗 "deploy $(v 3) -"
+rm /usr/local/sbin/docker
+[[ $(started api) == "$api_at" ]] || fail 動到容器
+say '名字改不回去：網站照常，留著鎖並說清楚，下次接回'
+api_at=$(started api)
+docker exec -d prod_cpbl_api sleep 12
+fake_docker 'rename prod_cpbl_api_old '
+host "deploy $(v 3) -" <<< tok-example > /tmp/out && fail 不該成功
+rm /usr/local/sbin/docker
+tail -1 /tmp/out | jq -r '"   \(.status)｜\(.step)｜\(.message)"'
+tail -1 /tmp/out | jq -e '.status == "not_changed" and (.message | contains("寫入鎖可能還沒放掉") and contains("mode=restart"))' > /dev/null || fail 訊息不對
+[[ -L $LOCK ]] || fail 名字還沒改回去就放了鎖
+[[ $(docker inspect -f '{{.State.StartedAt}}' prod_cpbl_api_old) == "$api_at" ]] || fail 動到容器
+serving "$(v c)" "$(v a)"
+sleep 3
+expect updated 已更新 'deploy - -'
+serving "$(v c)" "$(v a)"
+say '關門後被砍掉：網站照常，下次接回'
+docker exec -d prod_cpbl_api sleep 8
+host "deploy $(v 3) -" <<< tok-example > /dev/null 2>&1 &
+until docker inspect prod_cpbl_api_old > /dev/null 2>&1; do sleep 0.1; done
+kill_deploy
+wait $! || true
+[[ $(now .last.status) == failed ]] || fail 沒有收據
+serving "$(v c)" "$(v a)"
+sleep 8
+expect updated 已換回 "rollback $(v c) $(v a)"
+serving "$(v c)" "$(v a)"
+say '換好之後清映像失敗：仍算換好'
+fake_docker 'image ls --format'
+expect updated 舊映像沒清掉 "deploy $(v 3) -"
+rm /usr/local/sbin/docker
+expect updated 已換回 "rollback $(v 3) $(v a)"
 
 say '新版後端起不來，而且取不到紀錄：照樣換回'
 printf '#!/bin/sh\n[ "$1" != logs ] || exec sleep 60\nexec /usr/local/bin/docker "$@"\n' > /usr/local/sbin/docker
@@ -337,9 +404,24 @@ serving "$(v c)" "$(v a)"
 say '新版後端起不來：自動換回'
 expect rolled_back 已自動換回 "deploy $(v e) $(v b)"
 serving "$(v c)" "$(v a)"
-say '新版賽中更新程式不正常：自動換回'
+say '新版賽中更新程式不正常：自動換回；剛進新容器的工作會被中斷，沒寫完的那筆取消'
+sql 'CREATE TABLE cpbl.job512 (note text)' > /dev/null
+old=$(docker inspect -f '{{.Id}}' prod_cpbl_api)
+( until new=$(docker inspect -f '{{.State.Running}} {{.Id}}' prod_cpbl_api 2> /dev/null) && [[ $new == true* && $new != *"$old" ]]; do sleep 0.1; done
+  docker exec prod_cpbl_api python -c '
+import time
+from cpbl.db import conn
+with conn() as c:
+    c.execute("INSERT INTO cpbl.job512 VALUES (%s)", ("寫到一半",))
+    print("寫了還沒送出", flush=True)
+    time.sleep(120)
+' > /tmp/jobs 2>&1 || echo "結束碼 $?" >> /tmp/jobs ) &
 expect rolled_back 已自動換回 "deploy $(v f) -"
 serving "$(v c)" "$(v a)"
+wait $!
+sed 's/^/   /' /tmp/jobs
+[[ $(xargs < /tmp/jobs) == '寫了還沒送出 結束碼 137' ]] || fail 工作沒有照預期被中斷
+[[ $(sql 'SELECT count(*) FROM cpbl.job512') == 0 ]] || fail 寫到一半的資料留下來了
 say '賽中更新程式原本就不正常：照換並提醒'
 docker exec prod_cpbl_live_worker touch /tmp/bad
 docker restart -t 0 prod_cpbl_live_worker > /dev/null
@@ -359,14 +441,12 @@ say '沒有名字的鎖也是別人的'
 mkdir "$LOCK"
 expect not_changed 不明 "deploy $(v 4) -"
 rmdir /var/lib/cpbl393-runtime/locks/refresh.lock
-say '上次中途被砍掉留下的鎖與暫停的 API：下次一開始就恢復'
+say '上次中途被砍掉留下的鎖：下次一開始就清掉'
 ln -s cpbl-deploy "$LOCK"
-docker pause prod_cpbl_api > /dev/null
-expect not_changed 已經是這一版 "deploy $(v 3) $(v b)"
 expect updated 已更新 "deploy $(v 4) -"
 say '容器裡有工作在跑'
 docker exec -d prod_cpbl_api sh -c 'sleep 20; true cpbl-build-championships'
-expect not_changed cpbl-build-championships "deploy $(v 3) -"
+expect not_changed 還有工作在跑 "deploy $(v 3) -"
 while [[ $(docker top prod_cpbl_api -eo pid,args) == *championships* ]]; do sleep 1; done
 say '主站換資料庫密碼後，用同一版重建'
 sql "ALTER USER u PASSWORD 'p2-example'" > /dev/null

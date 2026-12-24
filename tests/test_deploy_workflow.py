@@ -129,7 +129,8 @@ esac
 SITE = r"""
 broken() { [[ -n $BROKEN ]] && { [[ $BROKEN == always ]] || ! grep -q rollback "$T/sent"; }; }
 case "$*" in
-  */api/info*) if broken; then exit 22; fi; echo "{\"version\":\"$A\"}" ;;
+  */api/info*) if [[ $BROKEN == http-500 ]]; then [[ $* == *-fsS* ]] && exit 22; echo '{"version":"0.1.0"}'; exit; fi
+    if broken; then exit 22; fi; echo "{\"version\":\"$A\"}" ;;
   */version.txt*) echo "$B" ;;
   *) printf 200 ;;
 esac
@@ -171,6 +172,12 @@ def test_site_broken_from_outside_rolls_back(host):
     assert code == 1 and "已自動換回上一版" in out
     code, out, _ = host(BROKEN="always")
     assert code == 1 and "請立刻處理" in out
+
+
+def test_rollback_to_the_old_site_needs_a_successful_response(host):
+    """主站舊版沒有版本可比，但 /api/info 回 HTTP 500 不能當成正常。"""
+    code, out, _ = host("rollback", BROKEN="http-500")
+    assert code == 1 and "從外面看不對" in out
 
 
 def test_restart_never_rolls_back_to_another_version(host):

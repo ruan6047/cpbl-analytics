@@ -15,7 +15,7 @@ trap 'docker rm -f -v cpbl512-rehearse > /dev/null 2>&1' EXIT
 docker create --name cpbl512-compose docker/compose-bin:v5.1.3 /none > /dev/null
 docker cp -q cpbl512-compose:/docker-compose - | docker cp -q - "$host":/usr/local/libexec/docker/cli-plugins/
 docker rm cpbl512-compose > /dev/null
-docker exec "$host" apk add -q --upgrade bash python3 openssh openssh-client-default jq flock coreutils
+docker exec "$host" apk add -q --upgrade bash python3 openssh openssh-client-default jq flock coreutils curl
 for dir in ops/deploy tests/deploy; do
   docker exec "$host" mkdir -p "/repo/$dir"
   docker cp -q "$root/$dir/." "$host:/repo/$dir"

@@ -202,7 +202,7 @@ jobs:
             local api web got_api got_web home try
             api=$(jq -r '.api // empty' "$result") web=$(jq -r '.web // empty' "$result")
             for try in 1 2 3 4 5 6; do
-              got_api=$(curl -sS -m 15 "$SITE/api/info?v=$GITHUB_RUN_ID-$try" | jq -r .version) || got_api=讀不到
+              got_api=$(curl -fsS -m 15 "$SITE/api/info?v=$GITHUB_RUN_ID-$try" | jq -r .version) || got_api=讀不到
               got_web=$(curl -fsS -m 15 "$SITE/version.txt?v=$GITHUB_RUN_ID-$try") || got_web=讀不到
               home=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' "$SITE/") || home=讀不到
               if [[ ( -z $api || $got_api == "$api" ) && ( -z $web || $got_web == "$web" ) && $home == 200 && $got_api != 讀不到 ]]; then
