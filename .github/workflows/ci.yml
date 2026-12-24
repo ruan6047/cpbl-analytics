@@ -31,9 +31,8 @@ permissions:
 
 jobs:
   image-build:
-    # 根目錄 Dockerfile 乾 build：主站部署在 runner 上 build 這個映像，本 repo CI 原本不 build，
-    # 所以 COPY 路徑與 .dockerignore 白名單對不上時（#393 I0-EARLY 首次 Deploy 失敗）要到部署才炸。
-    # 只 build、不 push、不起容器、不碰 DB；不是部署。
+    # 建兩個正式映像，再在拋棄式的主機容器裡演練部署（#512）：COPY 路徑、.dockerignore 白名單、
+    # 容器設定或部署程式有錯時，在這裡就失敗，不必等到真的部署。不 push、不連主機或正式資料庫。
     name: image-build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -41,8 +40,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --pull --file Dockerfile --tag cpbl-api-ci:${{ github.sha }} .
-      - run: docker image inspect cpbl-api-ci:${{ github.sha }} --format '{{.Id}}'
+      - name: 建兩個映像
+        run: |
+          docker build --pull -q --tag cpbl-web-ci --build-arg APP_VERSION=${{ github.sha }} web & web=$!
+          docker build --pull --tag cpbl-api-ci --build-arg APP_VERSION=${{ github.sha }} .
+          wait "$web"
+      # #478 的每日、每週更新用同一個後端映像跑（唯讀、uid 999、掛工作目錄）；確認要用的模組都載入得到。
+      - name: 後端映像能跑每日與每週更新的程式
+        run: |
+          mkdir -p /tmp/lane/{requests,inbox,mlb,logs}
+          chmod 777 /tmp/lane/logs
+          docker run --rm --network none --read-only --user 999:999 --tmpfs /tmp \
+            -v /tmp/lane/requests:/requests:ro -v /tmp/lane/inbox:/inbox/incoming:ro \
+            -v /tmp/lane/mlb:/app/data/mlb:ro -v /tmp/lane/logs:/app/logs \
+            -i cpbl-api-ci python - < tests/deploy/check_job_imports.py
+      - name: 演練部署
+        run: bash tests/deploy/rehearse.sh cpbl-api-ci cpbl-web-ci
 
   secret-scan:
     # 機密不進 git：gitleaks 掃 PR 範圍（pull_request）或 push 範圍的 commit。與姊妹 repo ai-workflow 的

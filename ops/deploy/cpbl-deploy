@@ -1,0 +1,417 @@
+#!/usr/bin/python3 -IXutf8
+"""CPBL 在主機上唯一的部署入口（#512）。以 root 執行，由 install.sh 裝到 /usr/local/sbin/cpbl-deploy。
+
+部署用的金鑰只能執行本檔，而且只收這三種指令：
+  status
+  deploy <API 版本|-> <網頁版本|-> [新增的 migration 檔名 ...]   （GHCR 權杖從標準輸入讀一行）
+  rollback <目前 API 版本> <目前網頁版本>
+
+最後一行是 JSON 結果。紀錄會公開，所以只印固定文字、檔名與版本，詳細錯誤留在 /opt/cpbl/deploy.log。
+"""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from datetime import datetime, timedelta, timezone
+
+BASE = "/opt/cpbl"
+MAIN = "/opt/personal-website"  # 主站目錄：讀它的 .env；也拿它當兩邊共用的部署鎖
+WRITER_LOCK = "/var/lib/cpbl393-runtime/locks/refresh.lock"  # 每日、每週更新用的寫入鎖
+REGISTRY = "ghcr.io/ruan6047"
+CONTAINERS = {"cpbl-api": "prod_cpbl_api", "cpbl-live-worker": "prod_cpbl_live_worker", "cpbl-web": "prod_cpbl_web"}
+WAIT = {"cpbl-api": 90, "cpbl-web": 90, "cpbl-live-worker": 150}  # 等健康的上限（秒）；worker 要跑完第一輪
+LOCK_WAIT = 60
+TOTAL_LIMIT = 900
+WINDOW = (600, 750, 810)  # 台北 10:00 到 12:30 不換後端，週一到 13:30；這時換版會讓當天的更新直接跳過
+JOB = "cpbl-deploy-job"
+COMMANDS = re.compile(
+    r"status|deploy( ([0-9a-f]{40}|-)){2}( [0-9]{3}_[a-z0-9_]+\.sql)*|rollback( [0-9a-f]{40}){2}")
+START = time.monotonic()
+STEP = "部署前檢查"
+
+
+class Stop(Exception):
+    """停下並說明原因。狀態預設是「網站沒變」；另有 rolled_back（已換回上一版）與 failed（可能停擺）。"""
+
+    def __init__(self, message, status="not_changed", at=None):
+        super().__init__(message)
+        self.message, self.status, self.step = message, status, at or STEP
+
+
+def emit(text):
+    try:
+        print(text, flush=True)
+    except OSError:
+        pass  # 連線斷了也做完，結果留在 last.json
+
+
+def step(name):
+    global STEP
+    STEP = name
+    emit(f"[{time.monotonic() - START:3.0f} 秒] {name}")
+
+
+def run(*argv, timeout=120, check=True, env=None, **kw):
+    with open(f"{BASE}/deploy.log", "a") as log:
+        log.write(f"{datetime.now():%F %T} {' '.join(argv)}\n")
+        log.flush()
+        kw.setdefault("stdout", subprocess.PIPE)
+        if "stdin" not in kw and "input" not in kw:
+            kw["stdin"] = subprocess.DEVNULL
+        done = subprocess.run(argv, stderr=log, text=True, timeout=timeout, env={**os.environ, **(env or {})}, **kw)
+        log.write(f"  -> {done.returncode}\n")
+    if check and done.returncode:
+        raise Stop("指令失敗，原因在主機的 /opt/cpbl/deploy.log。")
+    return done.stdout or ""
+
+
+# ---- 現況：以容器本身為準，不另外記錄 ----
+
+def inspect(service, template):
+    return subprocess.run(["docker", "inspect", "--type", "container", "-f", template, CONTAINERS[service]],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30).stdout.strip()
+
+
+def live():
+    if inspect("cpbl-api", '{{index .Config.Labels "com.docker.compose.project"}}') == "personal-website":
+        return {"legacy": True, "api": None, "web": None}
+
+    def version(service, image):
+        found = re.fullmatch(f"{REGISTRY}/{image}:([0-9a-f]{{40}})", inspect(service, "{{.Config.Image}}"))
+        return found and found[1]
+    return {"legacy": False, "api": version("cpbl-api", "cpbl-api"), "web": version("cpbl-web", "cpbl-web")}
+
+
+def health(service):
+    return inspect(service, "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}")
+
+
+def read(name):
+    try:
+        with open(f"{BASE}/{name}") as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+
+
+def write(name, value):
+    with open(f"{BASE}/{name}.new", "w") as file:
+        json.dump(value, file, ensure_ascii=False)
+    os.replace(f"{BASE}/{name}.new", f"{BASE}/{name}")
+
+
+def deploy_lock():
+    """主站與 CPBL 共用：鎖主站目錄本身。程序一結束就自動放開，不留檔案，也沒有權限問題。"""
+    fd = os.open(MAIN, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
+
+
+# ---- 不和正式資料的寫入撞在一起 ----
+
+def closed_window():
+    now = datetime.now(timezone(timedelta(hours=8)))
+    return WINDOW[0] <= now.hour * 60 + now.minute < WINDOW[2 if now.weekday() == 0 else 1]
+
+
+def lock_owner():
+    try:
+        since = datetime.fromtimestamp(os.stat(WRITER_LOCK).st_mtime, timezone(timedelta(hours=8)))
+    except FileNotFoundError:
+        return None, None
+    try:
+        with open(f"{WRITER_LOCK}/kind") as file:
+            name = re.sub(r"[^\w.-]", "", file.read(80)) or "不明"
+    except OSError:
+        name = "不明"
+    return name, f"{since:%m-%d %H:%M}"
+
+
+def release_writer_lock():
+    shutil.rmtree(WRITER_LOCK)
+
+
+def take_writer_lock():
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            os.mkdir(WRITER_LOCK, 0o700)
+            break
+        except FileExistsError:
+            owner, since = lock_owner()
+            if owner == "cpbl-deploy":  # 同時只會有一個 cpbl-deploy，所以這是上次主機中途重開機留下的
+                release_writer_lock()
+            elif owner and time.monotonic() > deadline:
+                raise Stop(f"有工作正在寫資料庫（{owner}，{since} 開始）。等它跑完再按一次。") from None
+            else:
+                time.sleep(1)
+    with open(f"{WRITER_LOCK}/kind", "w") as file:
+        file.write("cpbl-deploy")
+
+
+def refuse_running_jobs():
+    """每日補冠軍等工作用 docker exec 在 API 容器裡跑，不拿寫入鎖；重建容器會中斷它們。"""
+    if inspect("cpbl-api", "{{.State.Running}}") != "true":
+        return
+    for line in run("docker", "top", CONTAINERS["cpbl-api"], "-eo", "pid,args").splitlines()[1:]:
+        if not re.search(r"uvicorn cpbl\.api\.main:app|cpbl\.readiness|runc|<defunct>", line):
+            name = re.search(r"cpbl[\w.-]*", line)
+            raise Stop(f"API 容器裡有工作在跑（{name[0] if name else '不明程序'}）。等它跑完再按一次。")
+
+
+# ---- 換容器 ----
+
+def compose(state, *args, **kw):
+    return run("docker", "compose", "-p", "cpbl", "--env-file", f"{MAIN}/.env", "-f", f"{BASE}/compose.yml", *args,
+               env={"COMPOSE_PROFILES": "", "CPBL_API_SHA": state["api"], "CPBL_WEB_SHA": state["web"]}, **kw)
+
+
+def main_site(*args, **kw):
+    return run("docker", "compose", "-p", "personal-website", "-f", f"{MAIN}/docker-compose.prod.yml", *args,
+               env={"COMPOSE_PROFILES": ""}, **kw)
+
+
+def use_compose_of(state):
+    text = run("docker", "run", "--rm", "--network", "none", "--entrypoint", "cat",
+               f"{REGISTRY}/cpbl-api:{state['api']}", "/app/deploy/compose.yml")
+    with open(f"{BASE}/compose.yml", "w") as file:
+        file.write(text)
+
+
+def switch(source, target, services):
+    if source["legacy"] or target["legacy"]:
+        # 兩個專案用同樣的容器名稱，要先刪再建。舊容器裡只有紀錄檔是獨有的，先存下來。
+        os.makedirs(f"{BASE}/legacy-logs", exist_ok=True)
+        for name in CONTAINERS.values() if source["legacy"] else ():
+            with open(f"{BASE}/legacy-logs/{name}.log", "w") as file:
+                run("docker", "logs", name, stdout=file, check=False)
+        run("docker", "stop", "-t", "10", *CONTAINERS.values(), check=False)
+        run("docker", "rm", "-f", *CONTAINERS.values(), check=False)
+    if target["legacy"]:
+        main_site("up", "-d", "--no-build", "--pull", "never", "--no-deps", *CONTAINERS)
+    else:
+        use_compose_of(target)
+        compose(target, "up", "-d", "--no-build", "--pull", "never", "--no-deps", *services)
+    # 主站的 nginx 還是舊設定時會記住舊 IP，要重新載入；主站改用請求時解析之後，這行自動不做事。
+    run("docker", "exec", "prod_nginx", "sh", "-c", "! grep -rq 'upstream cpbl_' /etc/nginx/conf.d || nginx -s reload")
+
+
+def wait_healthy(services):
+    since, pending = time.monotonic(), list(services)
+    while pending:
+        for service in list(pending):
+            restarts = inspect(service, "{{.RestartCount}}") or "0"
+            if health(service) == "healthy":
+                pending.remove(service)
+                step(f"{service} 正常")
+            elif int(restarts) >= 3 or time.monotonic() - since > WAIT[service]:
+                raise Stop(f"{service} 起不來。", at=f"等 {service} 正常")
+        time.sleep(1)
+    step("從網頁容器連 API")
+    run("docker", "exec", CONTAINERS["cpbl-web"], "wget", "-qO-", "-T", "10", "http://cpbl-api:4001/healthz")
+
+
+def replace(before, target, services, files):
+    """換到 target；不正常就換回 before。回傳要提醒的事。"""
+    note, must_work = "", list(services)
+    if "cpbl-live-worker" in services and health("cpbl-live-worker") != "healthy":
+        must_work.remove("cpbl-live-worker")  # 原本就不正常（例如官方來源停擺），不能怪新版
+        note = "賽中更新程式在換版前就不正常，這次沒有等它；過幾分鐘請用 status 再看一次。"
+    try:
+        step("換容器")
+        switch(before, target, services)
+        wait_healthy(must_work)
+        return note
+    except Exception as error:
+        signal.alarm(0)  # 換回舊版時不再受總時限打斷
+        failed = getattr(error, "step", STEP)
+        with open(f"{BASE}/deploy.log", "a") as log:
+            for service in services:
+                run("docker", "logs", "--tail", "50", CONTAINERS[service], check=False, stdout=log)
+        try:
+            step("新版不正常，換回上一版")
+            switch(target, before, services)
+            wait_healthy([s for s in must_work if s != "cpbl-live-worker"])
+        except Exception as second:
+            raise Stop("新版不正常，換回上一版也失敗。網站可能停擺，請立刻處理。", "failed", failed) from second
+        kept = "資料庫的 migration 已套用、不倒退，舊程式照常能用。" if files else ""
+        raise Stop(f"新版不正常，已自動換回上一版，網站照常。{kept}修好再部署。", "rolled_back", failed) from error
+
+
+# ---- migration：先備份，再套用這次新增的檔 ----
+
+def migrate(target, files):
+    def job(action):
+        return compose(target, "run", "--rm", "--no-deps", "-T", "--name", JOB, "cpbl-api",
+                       "python", "-m", "cpbl.deploy_migrations", action, *files, timeout=600)
+
+    step("備份 migration 會動到的表")
+    tables = job("tables").split()
+    folder = f"{BASE}/backups/{datetime.now():%Y%m%d-%H%M%S}-{target['api'][:7]}"
+    os.makedirs(folder)
+    parts = {"structure": ["-s", "-n", "cpbl"]}
+    if tables:
+        parts["data"] = [arg for table in tables for arg in ("-t", f"cpbl.{table}")]
+    for name, args in parts.items():
+        with open(f"{folder}/{name}.dump", "w") as file:
+            run("docker", "exec", "prod_pg", "sh", "-c",
+                'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc "$@"', "sh", *args, stdout=file, timeout=600)
+        with open(f"{folder}/{name}.dump") as file:
+            listing = run("docker", "exec", "-i", "prod_pg", "pg_restore", "-l", stdin=file)
+        lost = [t for t in tables if name == "data" and not re.search(rf"(TABLE DATA|SEQUENCE SET) cpbl {t} ", listing)]
+        if lost or "cpbl" not in listing:
+            raise Stop("備份檔不完整，沒有改資料庫。原因在主機的 /opt/cpbl/deploy.log。")
+    for old in sorted(os.listdir(f"{BASE}/backups"))[:-3]:
+        shutil.rmtree(f"{BASE}/backups/{old}")
+    step("套用 migration")
+    try:
+        job("apply")
+    except Stop:
+        raise Stop(f"migration 失敗，已整批取消，資料庫與網站都沒變。檔案：{'、'.join(files)}。") from None
+
+
+# ---- 三種指令 ----
+
+def pull(images, token):
+    with tempfile.TemporaryDirectory() as config:  # 權杖只給這次用，不留在主機
+        run("docker", "--config", config, "login", "ghcr.io", "-u", "x", "--password-stdin", input=token)
+        for image in images:
+            run("docker", "--config", config, "pull", "-q", image, timeout=400)
+
+
+def missing(images):
+    return [i for i in images if not run("docker", "image", "ls", "-q", i).strip()]
+
+
+def change(before, target, files=()):
+    services = [s for s in CONTAINERS if before["legacy"] or target["legacy"]
+                or before["web" if s == "cpbl-web" else "api"] != target["web" if s == "cpbl-web" else "api"]]
+    if not services:
+        raise Stop("線上已經是這一版。")
+    if before["legacy"] or target["legacy"]:
+        step("確認主站的舊設定與舊映像還在")
+        images = main_site("config", "--images", *CONTAINERS, check=False).split()
+        if not images or missing(images):
+            raise Stop("主站的舊 CPBL 設定或映像不在了，沒有退路，所以不動。")
+    locked = False
+    try:
+        if "cpbl-api" in services:  # 網頁不連資料庫，只換網頁時不必等寫入
+            step("等寫入鎖")
+            take_writer_lock()
+            locked = True
+            refuse_running_jobs()
+            if files:
+                use_compose_of(target)
+                migrate(target, files)
+        note = replace(before, target, services, files)
+    finally:
+        signal.alarm(0)
+        run("docker", "rm", "-f", JOB, check=False)
+        if locked:
+            release_writer_lock()
+    write("previous.json", before)
+    for name in ("cpbl-api", "cpbl-web"):  # 只留目前與上一版；其他名稱的映像不碰
+        for tag in run("docker", "image", "ls", "--format", "{{.Tag}}", f"{REGISTRY}/{name}").split():
+            if tag not in (target[name[5:]], before[name[5:]]):
+                run("docker", "image", "rm", f"{REGISTRY}/{name}:{tag}", check=False)
+    return note
+
+
+def deploy(api, web, *files):
+    token = sys.stdin.readline().strip()
+    before = live()
+    target = {"legacy": False, "api": before["api"] if api == "-" else api, "web": before["web"] if web == "-" else web}
+    if not (target["api"] and target["web"]):
+        raise Stop("線上版本不明，前端與後端要一起部署。")
+    if before["legacy"] and files:
+        raise Stop("第一次切換不能帶 migration。請改選不含新 migration 的版本。")
+    if target["api"] != before["api"] and closed_window():
+        raise Stop("台北 10:00 到 12:30（週一到 13:30）是每日更新時段，不換後端。過了再按一次。")
+    images = missing([f"{REGISTRY}/cpbl-api:{target['api']}", f"{REGISTRY}/cpbl-web:{target['web']}"])
+    if images:
+        step("拉映像")
+        pull(images, token)
+    return "已更新，主機上檢查都正常。" + change(before, target, files)
+
+
+def rollback(api, web):
+    before, target = live(), read("previous.json")
+    if (before["api"], before["web"]) != (api, web):
+        raise Stop("線上版本和你看到的不同，可能已經退過了。請先看 status。")
+    if not target or target == before:
+        raise Stop("沒有上一版的紀錄。")
+    if not target["legacy"] and missing([f"{REGISTRY}/cpbl-api:{target['api']}", f"{REGISTRY}/cpbl-web:{target['web']}"]):
+        raise Stop("上一版的映像不在主機上了。請改用部署功能上一個修好的版本。")
+    return "已換回上一版。資料庫沒有倒退。" + change(before, target)
+
+
+def status():
+    fd = deploy_lock()
+    if fd is not None:
+        os.close(fd)
+    owner, since = lock_owner()
+    with open(__file__, "rb") as file:
+        program = hashlib.sha256(file.read()).hexdigest()
+    return {**live(), "previous": read("previous.json"), "busy": fd is None, "closed_window": closed_window(),
+            "health": {s: health(s) or "不存在" for s in CONTAINERS}, "writer_lock": owner and f"{owner}，{since} 開始",
+            "api_image_id": inspect("cpbl-api", "{{.Image}}"), "last": read("last.json"), "program": program}
+
+
+def main():
+    command = os.environ.pop("SSH_ORIGINAL_COMMAND", None) or " ".join(sys.argv[1:])
+    if not COMMANDS.fullmatch(command):
+        emit(json.dumps({"status": "refused", "step": "指令", "message": "只能用 status、deploy、rollback。"}, ensure_ascii=False))
+        return 64
+    os.environ.update(PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root", LC_ALL="C.UTF-8")
+    os.umask(0o077)
+    os.makedirs(f"{BASE}/backups", exist_ok=True)
+    action, *args = command.split()
+    if action == "status":
+        emit(json.dumps(status(), ensure_ascii=False))
+        return 0
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    lock = deploy_lock()
+    if lock is None:
+        emit(json.dumps({"status": "not_changed", "step": "等部署鎖",
+                         "message": "主站或 CPBL 正在部署。約 5 分鐘後再按一次。"}, ensure_ascii=False))
+        return 1
+
+    def too_long(*_):
+        raise TimeoutError
+    if os.path.exists(f"{BASE}/deploy.log"):
+        os.replace(f"{BASE}/deploy.log", f"{BASE}/deploy.log.old")
+    signal.signal(signal.SIGALRM, too_long)
+    signal.alarm(TOTAL_LIMIT)
+    try:
+        result = {"status": "updated", "step": "完成", "message": {"deploy": deploy, "rollback": rollback}[action](*args)}
+    except Stop as error:
+        result = {"status": error.status, "step": error.step, "message": error.message}
+    except Exception as error:
+        with open(f"{BASE}/deploy.log", "a") as log:
+            traceback.print_exc(file=log)
+        slow = isinstance(error, (TimeoutError, subprocess.TimeoutExpired))
+        result = {"status": "not_changed", "step": STEP,
+                  "message": f"{'這一步太久' if slow else '主機程式出錯'}，已停下，網站沒變。原因在主機的 /opt/cpbl/deploy.log。"}
+    finally:
+        signal.alarm(0)
+        now = live()
+        result.update(api=now["api"], web=now["web"], seconds=round(time.monotonic() - START), at=time.time())
+        write("last.json", result)
+        emit(json.dumps(result, ensure_ascii=False))
+    return 0 if result["status"] == "updated" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,238 @@
+name: Deploy
+
+# CPBL 正式站的部署入口（#512）。只能手動觸發，合併不會自動部署。
+# 拿「線上版本」和「目標版本」比，自己決定換前端、換後端、都換或不必部署。
+# 主機上的動作都在 ops/deploy/cpbl-deploy；這裡只負責判斷、建映像、通知主機與從外部核對。
+# 全部放在同一個 job：GitHub 會丟掉含密值字元的 job output。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: deploy 更新；rollback 換回上一版；status 只看現況
+        type: choice
+        options: [deploy, rollback, status]
+        default: deploy
+      sha:
+        description: 要部署的版本。空白＝main 最新
+        type: string
+        default: ""
+      allow_migration:
+        description: 允許這次改資料庫結構（會先備份）
+        type: boolean
+        default: false
+      base:
+        description: 只有第一次切換要填：主站目前用的 CPBL 版本
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cpbl-deploy
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ inputs.mode }}
+  SITE: https://cpbl.ruan-ruan.com
+  IMAGES: ghcr.io/ruan6047
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 只能從 main 觸發
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::沒有更新：只能從 main 觸發。"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 連線主機
+        env:
+          SSH_CONFIG: ${{ secrets.CPBL_DEPLOY_SSH_CONFIG }}
+          SSH_KEY: ${{ secrets.CPBL_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.CPBL_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [[ -z $SSH_CONFIG || -z $SSH_KEY || -z $KNOWN_HOSTS ]]; then
+            echo "::error::沒有更新：還沒安裝。請先在 Mac 執行 ops/deploy/install.sh。"
+            exit 1
+          fi
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_CONFIG" > ~/.ssh/config
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/cpbl_deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/cpbl_deploy_known_hosts
+          # SSH 的錯誤訊息可能含主機位址，紀錄是公開的，所以一律丟掉。
+          if ! ssh cpbl-host status > "$RUNNER_TEMP/status.json" 2> /dev/null || ! jq -e . "$RUNNER_TEMP/status.json" > /dev/null; then
+            echo "::error::沒有更新：連不上主機，或主機上的部署程式壞了。先再按一次；還是不行就重跑 ops/deploy/install.sh。"
+            exit 1
+          fi
+          jq . "$RUNNER_TEMP/status.json"
+          if [[ $(jq -r .program "$RUNNER_TEMP/status.json") != "$(sha256sum < ops/deploy/cpbl-deploy | cut -d' ' -f1)" ]]; then
+            echo "::warning::主機上的部署程式和 main 不同。改過 ops/deploy/cpbl-deploy 之後，要在 Mac 重跑 ops/deploy/install.sh 才會生效。"
+          fi
+
+      - name: 決定要更新什麼
+        id: plan
+        if: ${{ inputs.mode == 'deploy' }}
+        env:
+          WANT: ${{ inputs.sha }}
+          BASE: ${{ inputs.base }}
+          ALLOW_MIGRATION: ${{ inputs.allow_migration }}
+        run: |
+          stop() { echo "::error::沒有更新：$*"; exit 1; }
+          status=$RUNNER_TEMP/status.json
+          sha=${WANT:-$(git rev-parse origin/main)}
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || stop "版本要填完整的 40 碼。"
+          git merge-base --is-ancestor "$sha" origin/main 2> /dev/null || stop "這個版本不在 main 上。"
+          api=$(jq -r '.api // empty' "$status") web=$(jq -r '.web // empty' "$status")
+          first=false
+          if [[ -z $api || -z $web ]]; then
+            [[ $BASE =~ ^[0-9a-f]{40}$ ]] || stop "主機上看不出線上版本（第一次切換就是這樣）。請在 base 填線上目前的 CPBL 版本，40 碼。"
+            first=true api=$BASE web=$BASE
+          fi
+          for live in "$api" "$web"; do
+            git merge-base --is-ancestor "$live" "$sha" 2> /dev/null || stop "目標版本比線上舊。要退版請把 mode 改成 rollback。"
+          done
+          python3 scripts/change_scale.py "$api" "$sha" --json > "$RUNNER_TEMP/api.json"
+          python3 scripts/change_scale.py "$web" "$sha" --json > "$RUNNER_TEMP/web.json"
+          echo "後端：線上 ${api:0:7} → 目標 ${sha:0:7}"; python3 scripts/change_scale.py "$api" "$sha"
+          echo "前端：線上 ${web:0:7} → 目標 ${sha:0:7}"; python3 scripts/change_scale.py "$web" "$sha"
+          edited=$(jq -r '.edited_migrations | join(" ")' "$RUNNER_TEMP/api.json")
+          [[ -z $edited ]] || stop "改到或刪掉既有的 migration（$edited）。migration 只能新增檔案。"
+          migrations=$(jq -r '.migrations | join(" ")' "$RUNNER_TEMP/api.json")
+          if [[ -n $migrations && $ALLOW_MIGRATION != true ]]; then
+            stop "這次會改資料庫結構（$migrations）。確認要改，就勾選 allow_migration 再按一次。"
+          fi
+          do_api=$(jq -r .api "$RUNNER_TEMP/api.json") do_web=$(jq -r .web "$RUNNER_TEMP/web.json")
+          if $first; then do_api=true do_web=true; fi
+          if [[ $do_api$do_web == falsefalse ]]; then
+            echo "::notice::不必部署：線上程式和目標版本沒有差別。"
+            echo "不必部署：線上程式和目標版本沒有差別。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # 主機端還會再擋一次；先在這裡停，不必白等建置。
+          [[ $(jq -r .busy "$status") == false ]] || stop "主站或 CPBL 正在部署。約 5 分鐘後再按一次。"
+          if $do_api && [[ $(jq -r .closed_window "$status") == true ]]; then
+            stop "台北 10:00 到 12:30（週一到 13:30）是每日更新時段，不換後端。過了再按一次。"
+          fi
+          {
+            echo "go=true"
+            echo "sha=$sha"
+            echo "api=$($do_api && echo "$sha" || echo -)"
+            echo "web=$($do_web && echo "$sha" || echo -)"
+            echo "live_api=$api"
+            echo "live_web=$web"
+            echo "migrations=$migrations"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 建映像
+        if: ${{ steps.plan.outputs.go == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          API: ${{ steps.plan.outputs.api }}
+          WEB: ${{ steps.plan.outputs.web }}
+          LIVE_API: ${{ steps.plan.outputs.live_api }}
+          LIVE_WEB: ${{ steps.plan.outputs.live_web }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN" > /dev/null
+          docker buildx create --use > /dev/null
+          src=$RUNNER_TEMP/src
+          git worktree add --quiet --detach "$src" "$SHA"
+          # 沿用線上那一版的映像層：沒變的套件層主機不必重拉。上一版不在倉庫時會自動改成全部重建。
+          build() {
+            docker buildx build --push --provenance=false --build-arg "APP_VERSION=$SHA" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --cache-from "type=registry,ref=$IMAGES/$1:$2" --cache-to type=inline \
+              --tag "$IMAGES/$1:$SHA" "$3" > "$RUNNER_TEMP/$1.log" 2>&1
+          }
+          failed=''
+          if [[ $API != - ]]; then build cpbl-api "$LIVE_API" "$src" & api=$!; fi
+          if [[ $WEB != - ]]; then build cpbl-web "$LIVE_WEB" "$src/web" & web=$!; fi
+          if [[ -n ${api:-} ]]; then wait "$api" || failed+=' 後端'; cat "$RUNNER_TEMP/cpbl-api.log"; fi
+          if [[ -n ${web:-} ]]; then wait "$web" || failed+=' 前端'; cat "$RUNNER_TEMP/cpbl-web.log"; fi
+          [[ -z $failed ]] || { echo "::error::沒有更新：建映像失敗（$failed ）。原因在這一步的紀錄。"; exit 1; }
+
+      - name: 主機換版
+        id: host
+        if: ${{ steps.plan.outputs.go == 'true' || inputs.mode == 'rollback' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ steps.plan.outputs.api }}
+          WEB: ${{ steps.plan.outputs.web }}
+          MIGRATIONS: ${{ steps.plan.outputs.migrations }}
+        run: |
+          status=$RUNNER_TEMP/status.json result=$RUNNER_TEMP/result.json
+          if [[ $MODE == rollback ]]; then
+            if [[ $(jq -r .api "$status") == null || $(jq -r .web "$status") == null ]]; then
+              echo "::error::沒有更新：線上不是這套流程部署的版本，沒有上一版可以換回。"
+              exit 1
+            fi
+            command="rollback $(jq -r .api "$status") $(jq -r .web "$status")"
+          else
+            command="deploy $API $WEB${MIGRATIONS:+ $MIGRATIONS}"
+          fi
+          ssh cpbl-host "$command" 2> /dev/null <<< "$GH_TOKEN" | tee "$RUNNER_TEMP/host.log" || true
+          if ! tail -1 "$RUNNER_TEMP/host.log" | jq -e 'select(.status)' > "$result" 2> /dev/null; then
+            : > "$result"
+            echo "連線中斷。主機會自己做完，等它的結果。"
+            for _ in $(seq 90); do
+              sleep 10
+              ssh cpbl-host status > "$RUNNER_TEMP/now.json" 2> /dev/null || continue
+              [[ $(jq -r .busy "$RUNNER_TEMP/now.json") == false ]] || continue
+              if [[ $(jq .last.at "$RUNNER_TEMP/now.json") == "$(jq .last.at "$status")" ]]; then
+                echo "::error::沒有更新：主機沒有收到指令。再按一次。"
+                exit 1
+              fi
+              jq -e .last "$RUNNER_TEMP/now.json" > "$result" && break
+            done
+          fi
+          if [[ ! -s $result ]]; then
+            echo "::error::連不上主機，不知道結果。過幾分鐘用 mode=status 看，再決定要不要重按。"
+            exit 1
+          fi
+          text="$(jq -r .message "$result")"
+          if [[ $(jq -r .status "$result") == updated ]]; then
+            echo "$text" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          text="停在「$(jq -r .step "$result")」：$text"
+          echo "$text" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$text"
+          exit 1
+
+      - name: 從外部核對版本
+        if: ${{ steps.host.outcome == 'success' }}
+        run: |
+          api=$(jq -r '.api // empty' "$RUNNER_TEMP/result.json") web=$(jq -r '.web // empty' "$RUNNER_TEMP/result.json")
+          for try in 1 2 3 4 5 6; do
+            got_api=$(curl -sS -m 15 "$SITE/api/info?v=$GITHUB_RUN_ID-$try" | jq -r .version) || got_api=讀不到
+            got_web=$(curl -fsS -m 15 "$SITE/version.txt?v=$GITHUB_RUN_ID-$try") || got_web=讀不到
+            home=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' "$SITE/") || home=讀不到
+            # 退回主站舊版時沒有版本可比，只看網站有沒有回應。
+            if [[ ( -z $api || $got_api == "$api" ) && ( -z $web || $got_web == "$web" ) && $home == 200 && $got_api != 讀不到 ]]; then
+              text="線上版本：後端 ${got_api:0:7}、前端 ${web:0:7}，首頁正常。"
+              echo "::notice::$text"
+              echo "$text" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "後端 應為 $api，讀到 $got_api"
+          echo "前端 應為 $web，讀到 $got_web"
+          echo "首頁 HTTP $home"
+          echo "::error::主機已換版，但從外面看不對。先開網站看；不正常就把 mode 改成 rollback 換回上一版。"
+          exit 1

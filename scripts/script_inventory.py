@@ -892,6 +892,8 @@ HELP_SAFETY_ALLOWLIST: dict[str, str] = {
 # ⚠️ 偵測器會擋掉**過期的改判**（推導結果已等於改判值＝這條可以刪），避免重演
 # `roadmap_lines.py` 的 GATE_OVERRIDES「硬編說明文字沒有到期與真實性來源」那個病。
 CLASS_OVERRIDES: dict[str, tuple[str, str]] = {
+    "scripts/change_scale.py": (
+        "standing", "#512：.github/workflows/deploy.yml 每次部署都呼叫；推導只看得到測試載入它"),
     "scripts/season_reminders.py": (
         "standing", "#478：.github/workflows/season-reminders.yml 每天呼叫的提醒工具；推導只看得到測試載入它"),
     "scripts/pi_job_handoff.py": (
