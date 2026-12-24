@@ -61,7 +61,7 @@
   不夠就到此為止，那一場順位不變、下一輪先送，`held_lanes` 記 `www_source_budget_exhausted`。這是最低限度，不含 Pi 取件與官網回應的時間：剩十幾秒時送得出去，但可能逾時，那一場會排到隊尾。
   判斷之後到清單真的匯出之前還要寫檔，這段時間不再重新判斷，所以剩餘時間剛過門檻時也可能送出一份來不及抓的清單（見下面的已知限制）。
   來源報錯會停掉同一輪剩下的，但下一輪由別的場次開頭；程式在匯出前後被中斷也一樣。單場製票、收據或寫入失敗只留住那一場，原因在 `held_games`；整組停下的原因在 `held_lanes`。
-- **投打對戰不在這條 lane**：2027 的投打對戰（本季與生涯）不由這條 lane 更新，已移出 #478、另卡決定做不做與何時做（[裁定留言](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-8030419832)）。在那之前，對戰表停在既有內容，用到它的頁面與賽前看點讀的是舊資料；
+- **投打對戰不在這條 lane**：2027 的投打對戰（本季與生涯）不由這條 lane 更新，已移出 #478，做不做與何時做由 [#510](https://github.com/ruan6047/cpbl-analytics/issues/510) 決定（[裁定留言](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-8030419832)）。在那之前，對戰表停在既有內容，用到它的頁面與賽前看點讀的是舊資料；
   授權檔的每日清單列了 `matchups` 會被拒絕（`season_pipeline_daily_scope`）。
 - **已知限制**（需求方 2026-12-23 接受：[第一次](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-7983351019)、[擴大範圍](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-7988497271)）：
   - **官網單場補件可能白排一次**。發生條件：判斷時間夠用之後、清單匯出之前，寫檔花掉的時間讓剩餘時間掉到最低需求以下。影響：那一場照樣送出、來不及抓完，又排到隊尾，可能延後補到；
