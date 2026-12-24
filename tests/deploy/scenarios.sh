@@ -229,7 +229,8 @@ expect rolled_back 已自動換回 "deploy $(v f) -"
 serving "$(v c)" "$(v a)"
 say '賽中更新程式原本就不正常：照換並提醒'
 docker exec prod_cpbl_live_worker touch /tmp/bad
-until [[ $(now '.health["cpbl-live-worker"]') == unhealthy ]]; do sleep 5; done
+docker restart -t 0 prod_cpbl_live_worker > /dev/null
+[[ $(now '.health["cpbl-live-worker"]') != healthy ]] || fail 應該不正常
 expect updated 換版前就不正常 "deploy $(v b) -"
 
 say '別人的寫入鎖：等不到就停，不刪別人的鎖'

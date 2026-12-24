@@ -13,7 +13,7 @@ finished=''
 work=$(mktemp -d)
 # macOS 內建的 Bash 3.2 有時在出錯後仍以 0 結束，所以另外記是否真的跑完。
 on_exit() {
-  rm -rf -- "$work"
+  (cd "$work" && rm -f key key.pub config known_hosts) && rmdir "$work"
   if [[ -z $finished ]]; then
     echo "沒有裝完，停在「${stage}」。CPBL 網站沒有變動。把上面的訊息貼給 PM；排除後重跑同一行即可。" >&2
     exit 1
