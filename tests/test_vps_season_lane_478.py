@@ -102,7 +102,7 @@ def test_rendered_daily_policy_is_accepted_by_the_container_side_reader(tmp_path
     taipei = ZoneInfo("Asia/Taipei")
     policy = pipeline.read_policy(path, digest, datetime(2027, 3, 28, 11, 10, tzinfo=taipei))
     assert policy["year"] == 2027
-    # 投打對戰不由這條 lane 更新（#478 另一個 PR 處理）：產生器不寫、容器端也不收
+    # 投打對戰不由這條 lane 更新（已移出 #478，由 #510 決定）：產生器不寫、容器端也不收
     assert policy["daily"] == ["canonical", "pa", "labels", "advanced", "splits", "www", "sabr", "f_box"]
     assert set(policy["daily"]) == pipeline.DAILY
     for wrong in (datetime(2026, 12, 31, 11, 10, tzinfo=taipei), datetime(2028, 1, 1, 0, 0, tzinfo=taipei)):
