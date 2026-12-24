@@ -253,7 +253,7 @@ say '更新時段不換後端'
 sed -i 's/^WINDOW = .*/WINDOW = (0, 1440, 1440)/' "$program"
 expect not_changed 更新時段 "deploy $(v b) -"
 say '重送退回不會退兩次'
-while docker top prod_cpbl_api -eo pid,args | grep -q championships; do sleep 1; done
+while [[ $(docker top prod_cpbl_api -eo pid,args) == *championships* ]]; do sleep 1; done
 expect updated 已換回 "rollback $(v a) $(v b)"
 expect not_changed 和你看到的不同 "rollback $(v a) $(v b)"
 say '映像只留目前與上一版'
