@@ -31,6 +31,9 @@ COPY --from=builder /app/public ./public
 # 「Failed to update prerender cache」（OPS-CPBL-WEB-HEALTH1-FIX1）。
 # .next 其餘檔案維持 root:root 唯讀，只開放 cache 與 server/app（最小 ownership）。
 RUN mkdir -p .next/cache && chown -R app:app .next/cache .next/server/app
+# 線上版本＝建置時的 commit SHA，從 /version.txt 讀得到。放最後，換版不必重建前端。
+ARG APP_VERSION=dev
+RUN printf '%s\n' "$APP_VERSION" > public/version.txt
 USER app
 EXPOSE 3000
 # 以 127.0.0.1 明確探測 loopback，避免 busybox wget 對 localhost 先試 ::1（server 只聽 IPv4）。
