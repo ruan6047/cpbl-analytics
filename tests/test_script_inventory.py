@@ -934,8 +934,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "scripts/pi_night_results.py", "scripts/pi_night_source.py",
     }
     assert {entry.ident for entry in scripts if entry.ident in pi_handoff} == pi_handoff
-    assert len(scripts) == 54 + len(pi_handoff), (
-        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；舊腳本預算為 54。"
+    assert len(scripts) == 55 + len(pi_handoff), (
+        "#393 P1A：四個具名的日／夜／週跑 Pi 常設模組；其餘腳本預算為 55。"
 
         "49（基準 33c7c3f）＋ 1（DEV-SCRIPT-INVENTORY1 的 script_inventory.py）"
         "＋ 3（OPS-SCHEDULE-FAILURE-BLIND1／#132：schedule_watch.py、"
@@ -958,7 +958,9 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 1（#478：season_reminders.py，GitHub 排程工作流程每天呼叫的球季日期提醒；"
         "runner 以 python3 直接執行，故只用標準庫、放 scripts/）"
         "＋ 1（#494：compare_head_managers.py，總教練校正檔與三個端點的唯讀比對，部署前後與每次改校正檔時跑）"
-        "＋ 1（#396：pregame_rehearsal.py，看點歷史演練的常設工具，只接受本機隔離庫）")
+        "＋ 1（#396：pregame_rehearsal.py，看點歷史演練的常設工具，只接受本機隔離庫）"
+            "＋ 1（#512：change_scale.py，Deploy 工作流程每次部署都呼叫的分級程式；"
+            "runner 以 python3 直接執行，故只用標準庫、放 scripts/）")
     assert len(research) == 24, (
         "19（基準）＋ 1（OPS-SCHEDULE-FAILURE-BLIND1／#132："
         "docs/research/OPS-SCHEDULE-FAILURE-BLIND1/measure_notification_delivery.py，"
