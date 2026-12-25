@@ -188,7 +188,7 @@ jobs:
               ssh cpbl-host status > "$RUNNER_TEMP/now.json" 2> /dev/null || continue
               [[ $(jq -r .busy "$RUNNER_TEMP/now.json") == false ]] || continue
               if [[ $(jq .last.at "$RUNNER_TEMP/now.json") == "$(jq .last.at "$status")" ]]; then
-                stop "主機沒有收到指令。摘要裡已經有「已更新」的話，線上是新版、還沒退回，請按 mode=rollback；沒有的話就是沒有更新，再按一次。"
+                stop "主機沒有收到指令。摘要裡沒有「已更新」就是沒有更新，再按一次；有的話先按 mode=status，照 Runbook §7.3 處理。"
               fi
               jq -e .last "$RUNNER_TEMP/now.json" > "$result" && return
             done
