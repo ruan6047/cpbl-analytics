@@ -170,6 +170,7 @@ def test_site_broken_from_outside_rolls_back(host):
     code, out, sent = host(BROKEN="until-rollback")
     assert sent == [f"deploy {A} -", f"rollback {A} {B}"]
     assert code == 1 and "已自動換回上一版" in out
+    assert host(BROKEN="until-rollback", LOST="connection")[::2] == (1, sent)  # 斷線後才取到結果也一樣
     code, out, _ = host(BROKEN="always")
     assert code == 1 and "請立刻處理" in out
 

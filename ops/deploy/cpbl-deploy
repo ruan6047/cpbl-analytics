@@ -35,6 +35,8 @@ TOTAL_LIMIT = 900
 WINDOW = (585, 750, 810)
 JOB = "cpbl-deploy-job"
 OLD_API = "prod_cpbl_api_old"
+LOCK_LEFT = "另外，寫入鎖可能還沒放掉，會擋住每日更新和賽前看點。"
+ASK_RESTART = "請再按一次 mode=restart。"
 COMMANDS = re.compile(
     r"status|deploy( ([0-9a-f]{40}|-)){2}( [0-9]{3}_[a-z0-9_]+\.sql)*|rollback( ([0-9a-f]{40}|-)){2}")
 START = time.monotonic()
@@ -168,14 +170,17 @@ def exists(name):
 
 
 def tidy():
-    """收乾淨才放寫入鎖。每次結束都做；開始時也先做一次，接手上次中途被砍掉留下的。"""
+    """收乾淨才放寫入鎖。每次結束都做；開始時也先做一次，接手上次中途被砍掉留下的。
+
+    順序不能換：改資料庫的容器停掉了，才讓別的工作進得來。任何一步失敗就停在那裡，後面的都不做。
+    """
+    if exists(JOB):
+        run("docker", "rm", "-f", JOB)
     if exists(OLD_API):
         if exists(CONTAINERS["cpbl-api"]):
             run("docker", "rm", "-f", OLD_API)
         else:  # 還沒換版：把名字改回來，docker exec 又進得去
             run("docker", "rename", OLD_API, CONTAINERS["cpbl-api"])
-    if exists(JOB):
-        run("docker", "rm", "-f", JOB)
     if lock_owner()[0] == "cpbl-deploy":
         os.unlink(WRITER_LOCK)
 
@@ -297,7 +302,6 @@ def replace(before, target, services, files):
                        "failed", failed) from second
         BEFORE = None
         raise Stop(f"新版不正常，已自動換回原本的版本，網站照常。{kept}修好再部署。", "rolled_back", failed) from error
-    BEFORE = None
     return note
 
 
@@ -374,9 +378,9 @@ def change(before, target, files=(), everything=False):
     return replace(before, target, services, files)
 
 
-def prune_images():
+def prune_images(now):
     """只留目前與上一版；其他名稱的映像不碰。"""
-    now, previous = live(), read("previous.json") or {}
+    previous = read("previous.json") or {}
     for side in ("api", "web"):
         name = f"{REGISTRY}/cpbl-{side}"
         for tag in run("docker", "image", "ls", "--format", "{{.Tag}}", name).split():
@@ -404,7 +408,7 @@ def deploy(api, web, *files):
             raise Stop("第一次切換不能帶 migration。請改選不含新 migration 的版本。")
         if found != sorted(files):
             raise Stop(f"這一版新增的 migration 是「{'、'.join(found) or '沒有'}」，和要求的「{'、'.join(files) or '沒有'}」不同。")
-    return "已更新，主機上檢查都正常。" + change(before, target, files, everything)
+    return "已更新，主機上檢查都正常。" + change(before, target, files, everything), target
 
 
 def rollback(api, web):
@@ -415,7 +419,7 @@ def rollback(api, web):
         raise Stop("沒有上一版的紀錄。")
     if not target["legacy"] and missing([f"{REGISTRY}/cpbl-api:{target['api']}", f"{REGISTRY}/cpbl-web:{target['web']}"]):
         raise Stop("上一版的映像不在主機上了。請改用部署功能上一個修好的版本。")
-    return "已換回上一版。資料庫沒有倒退。" + change(before, target)
+    return "已換回上一版。資料庫沒有倒退。" + change(before, target), target
 
 
 def status():
@@ -461,7 +465,12 @@ def main():
     signal.alarm(TOTAL_LIMIT)
     try:
         tidy()  # 同時只會有一個 cpbl-deploy，所以留著的都是上次中途被砍掉的
-        result = {"status": "updated", "step": "完成", "message": {"deploy": deploy, "rollback": rollback}[action](*args)}
+        message, now = {"deploy": deploy, "rollback": rollback}[action](*args)
+        signal.alarm(0)
+        result = {"status": "updated", "step": "完成", "message": message, "api": now["api"], "web": now["web"]}
+        # 換好就先留下結果。收尾時才被砍掉的話，這份就是結果，所以先寫著鎖可能還在。
+        write("last.json", {**result, "message": message + LOCK_LEFT + ASK_RESTART, "at": time.time()})
+        BEFORE = None
     except Stop as error:
         result = {"status": error.status, "step": error.step, "message": error.message}
     except Exception as error:
@@ -473,16 +482,15 @@ def main():
     finally:
         signal.alarm(0)
         try:  # 收尾失敗只提醒，不改結果：換好了就是換好了
-            trouble = f"另外，寫入鎖可能還沒放掉，會擋住每日更新和賽前看點{'' if BEFORE else '，請再按一次 mode=restart'}。"
+            trouble = LOCK_LEFT + ("" if result["status"] == "failed" else ASK_RESTART)  # failed 已經請他按 rollback
             tidy()
             trouble = "另外，舊映像沒清掉，只是占空間，下次部署會再清。"
             if result["status"] == "updated":
-                prune_images()
+                prune_images(result)
         except Exception:
             log_error()
             result["message"] += trouble
-        now = live()
-        result.update(api=now["api"], web=now["web"], seconds=round(time.monotonic() - START), at=time.time())
+        result.update(seconds=round(time.monotonic() - START), at=time.time())
         if BEFORE:
             result["before"] = BEFORE
         write("last.json", result)

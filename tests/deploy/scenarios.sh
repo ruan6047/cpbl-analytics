@@ -110,7 +110,7 @@ release d "RUN printf 'ALTER TABLE cpbl.team_dim ADD COLUMN IF NOT EXISTS bad512
 release e "RUN echo 'raise SystemExit(1)' > /app/.venv/lib/python3.12/site-packages/cpbl/api/main.py"
 release f "RUN touch /tmp/bad"
 release 1 "RUN echo '-- 改過' >> migrations/001_init.sql"
-release 2 "RUN printf 'SELECT pg_sleep(12);\nCREATE TABLE cpbl.slow512 (id int);' > migrations/902_slow.sql"
+release 2 "RUN printf 'SELECT pg_sleep(20);\nCREATE TABLE cpbl.slow512 (id int);' > migrations/902_slow.sql"
 release 3
 release 4
 
@@ -192,13 +192,30 @@ serving() {  # serving <後端版本> <網頁版本>：從 nginx 讀
 }
 
 kill_deploy() { pkill -9 -f '^/usr/bin/python3 .*cpbl-deploy' || fail 部署程式不在; }
-kill_after_removal() {  # 送出指令，等舊的 API 容器一被刪掉就把部署程式砍掉
+fake_docker() {  # fake_docker <符合時就失敗的指令開頭>：主機上某一個 docker 指令壞掉
+  printf '#!/bin/bash\n[[ "$*" != %q* ]] || exit 1\nexec /usr/local/bin/docker "$@"\n' "$1" > /usr/local/sbin/docker
+  chmod +x /usr/local/sbin/docker
+}
+watch_door() {  # watch_door <指令開頭>：這個 docker 指令執行前與執行後，各試一次能不能進 API 容器
+  : > /tmp/door
+  printf '#!/bin/bash\ntry() { /usr/local/bin/docker exec prod_cpbl_api echo 進得去 >> /tmp/door 2>&1; }\n' > /usr/local/sbin/docker
+  printf '[[ "$*" == %q* ]] || exec /usr/local/bin/docker "$@"\ntry\n/usr/local/bin/docker "$@"; code=$?\ntry\nexit $code\n' "$1" \
+    >> /usr/local/sbin/docker
+  chmod +x /usr/local/sbin/docker
+}
+door_stayed_closed() {
+  rm /usr/local/sbin/docker
+  sort /tmp/door | uniq -c
+  [[ $(wc -l < /tmp/door) == 2 && $(sort -u /tmp/door) == *'No such container: prod_cpbl_api' ]] || fail 工作進得去
+}
+kill_after_removal() {  # 送出指令，等舊的 API 容器真的被刪掉（用 ID 看，不是看名字）就把部署程式砍掉
   local old
   old=$(docker inspect -f '{{.Id}}' prod_cpbl_api)
   host "$1" <<< tok-example > /dev/null 2>&1 &
-  while [[ $(docker inspect -f '{{.Id}}' prod_cpbl_api 2> /dev/null) == "$old" ]]; do sleep 0.1; done
+  while docker inspect "$old" > /dev/null 2>&1; do sleep 0.1; done
   kill_deploy
   wait $! || true
+  if docker inspect "$old" > /dev/null 2>&1; then fail 舊容器還在; fi
   until [[ $(now .busy) == false ]]; do sleep 1; done
   [[ $(now '"\(.busy) \(.last.status)"') == 'false failed' ]] || fail '沒有留下「換到一半」'
   now .last.message | grep -q '改成 rollback' || fail 沒說下一步
@@ -277,7 +294,9 @@ expect not_changed 改到或刪掉 "deploy $(v 1) -"
 
 say '改資料庫：先備份再套用'
 all_data site > /tmp/before
+watch_door 'exec prod_pg sh -c exec pg_dump'
 expect updated 已更新 "deploy $(v c) - 900_note.sql"
+door_stayed_closed  # 備份前後都進不來
 [[ $(sql "SELECT count(*) FROM information_schema.columns WHERE column_name = 'note512'") == 1 ]] || fail 沒套用
 sql 'CREATE DATABASE restored' > /dev/null
 docker exec -i prod_pg pg_restore -U u -d restored --exit-on-error < "$(ls /opt/cpbl/backups/*.dump)"
@@ -303,10 +322,20 @@ pkill -9 -f cpbl-deploy-job  # 連 docker compose 也被砍掉，只剩容器還
 wait $! || true
 docker inspect cpbl-deploy-job > /dev/null || fail 演練沒有重現殘留的工作
 if mkdir "$LOCK" 2> /dev/null; then fail 每日更新拿得到鎖; fi
+fake_docker 'rm -f cpbl-deploy-job'  # 停不掉：門不開、鎖不放
+host "deploy - $(v b)" <<< tok-example > /tmp/out && fail 不該成功
+tail -1 /tmp/out | jq -r '"   \(.status)｜\(.step)｜\(.message)"'
+grep -q '寫入鎖可能還沒放掉.*mode=restart' /tmp/out || fail 訊息不對
+docker inspect cpbl-deploy-job > /dev/null || fail 演練沒有重現停不掉的工作
+if docker exec prod_cpbl_api true 2> /dev/null; then fail 改資料庫的工作還在，卻進得去; fi
+[[ -L $LOCK ]] || fail 改資料庫的工作還在，卻放了鎖
+serving "$(v c)" "$(v a)"
+watch_door 'rm -f cpbl-deploy-job'
 expect updated 已更新 "deploy - $(v b)"
+door_stayed_closed  # 停掉它的前後都還進不來
 if docker inspect cpbl-deploy-job > /dev/null 2>&1; then fail 舊的工作還在; fi
 expect updated 已更新 "deploy - $(v a)"
-sleep 12
+sleep 20
 [[ $(sql "SELECT to_regclass('cpbl.slow512') IS NULL") == t ]] || fail 舊的工作還是寫進去了
 
 say '備份與改資料庫期間：工作進不來，網站照常'
@@ -349,10 +378,6 @@ expect not_changed 還有工作在跑 "deploy $(v 3) -"
 curl -s --unix-socket /var/run/docker.sock -H 'Content-Type: application/json' -d '{"Detach":true}' "http://d/exec/$exec_id/start"
 sleep 2
 
-fake_docker() {  # fake_docker <符合時就失敗的指令開頭>：主機上某一個 docker 指令壞掉
-  printf '#!/bin/bash\n[[ "$*" != %q* ]] || exit 1\nexec /usr/local/bin/docker "$@"\n' "$1" > /usr/local/sbin/docker
-  chmod +x /usr/local/sbin/docker
-}
 say '改名失敗：不動手'
 api_at=$(started api)
 fake_docker 'rename prod_cpbl_api '
@@ -393,6 +418,28 @@ say '換好之後清映像失敗：仍算換好'
 fake_docker 'image ls --format'
 expect updated 舊映像沒清掉 "deploy $(v 3) -"
 rm /usr/local/sbin/docker
+expect updated 已換回 "rollback $(v 3) $(v a)"
+
+say '換好之後、收尾時被砍掉：結果與版本都在，再按一次就恢復'
+cat > /usr/local/sbin/docker << SH
+#!/bin/bash
+if [[ "\$*" == 'ps -aq'*cpbl-deploy-job* && \$(/usr/local/bin/docker inspect -f '{{.State.Health.Status}} {{.Config.Image}}' prod_cpbl_api) == "healthy "*$(v 3) ]]; then
+  touch /tmp/tidying; sleep 3
+fi
+exec /usr/local/bin/docker "\$@"
+SH
+chmod +x /usr/local/sbin/docker
+host "deploy $(v 3) -" <<< tok-example > /dev/null 2>&1 &
+until [[ -e /tmp/tidying ]]; do sleep 0.1; done
+kill_deploy
+wait $! || true
+rm /usr/local/sbin/docker
+until [[ $(now .busy) == false ]]; do sleep 1; done
+now '"   \(.last.status)｜\(.last.step)｜\(.last.message)"'
+[[ $(now '"\(.last.status) \(.last.api) \(.last.web) \(.api)"') == "updated $(v 3) $(v a) $(v 3)" ]] || fail 沒留下結果
+[[ -L $LOCK ]] || fail 演練沒有重現留下的鎖
+now .last.message | grep -q '寫入鎖可能還沒放掉.*mode=restart' || fail 沒提醒鎖
+serving "$(v 3)" "$(v a)"
 expect updated 已換回 "rollback $(v 3) $(v a)"
 
 say '新版後端起不來，而且取不到紀錄：照樣換回'
