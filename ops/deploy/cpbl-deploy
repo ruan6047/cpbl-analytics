@@ -42,7 +42,8 @@ COMMANDS = re.compile(
 START = time.monotonic()
 STEP = "部署前檢查"
 INHERIT = []  # 部署鎖
-BEFORE = None  # 換到一半時的原版本；有值就代表還沒換好。跟著 last.json 留在主機上，程式被砍掉也還知道要換回哪一版
+BEFORE = None  # 換到一半時的原版本；有值就代表還沒換好。跟著 last.json 留在主機上，程式被砍掉也還知道做到哪
+RESTORE = None  # 和 BEFORE 一起留下：這時按 rollback 該回到哪一版。部署是原版本，退版是原定要退到的那一版
 
 
 class TooLong(Exception):
@@ -353,7 +354,8 @@ def missing(images):
     return [i for i in images if not run("docker", "image", "ls", "-q", i).strip()]
 
 
-def change(before, target, files=(), everything=False):
+def change(before, target, restore, files=(), everything=False):
+    global RESTORE
     services = [s for s in CONTAINERS if everything or BEFORE
                 or before["web" if s == "cpbl-web" else "api"] != target["web" if s == "cpbl-web" else "api"]]
     if not services:
@@ -366,8 +368,9 @@ def change(before, target, files=(), everything=False):
         if before["legacy"]:
             save_logs(services, f"{BASE}/legacy-logs", timeout=120)
     # 動手前先留收據：從這裡起被砍掉，都用 rollback 接回。
-    write("last.json", {"status": "failed", "step": "部署途中", "at": time.time(), "before": before,
-                        "message": "主機在部署途中被中斷。請立刻把 mode 改成 rollback，換回原本的版本。"})
+    RESTORE = restore
+    write("last.json", {"status": "failed", "step": "部署途中", "at": time.time(), "before": before, "restore": restore,
+                        "message": "主機在部署途中被中斷。請立刻把 mode 改成 rollback，回到正常的版本。"})
     if "cpbl-api" in services:  # 網頁不連資料庫，只換網頁時不必等寫入
         step("等寫入鎖")
         take_writer_lock()
@@ -408,18 +411,18 @@ def deploy(api, web, *files):
             raise Stop("第一次切換不能帶 migration。請改選不含新 migration 的版本。")
         if found != sorted(files):
             raise Stop(f"這一版新增的 migration 是「{'、'.join(found) or '沒有'}」，和要求的「{'、'.join(files) or '沒有'}」不同。")
-    return "已更新，主機上檢查都正常。" + change(before, target, files, everything), target
+    return "已更新，主機上檢查都正常。" + change(before, target, RESTORE or before, files, everything), target
 
 
 def rollback(api, web):
-    before, target = live(), BEFORE or read("previous.json")  # 上次換到一半，就換回那次的原版本
+    before, target = live(), RESTORE or read("previous.json")  # 上次做到一半，就回到那次該回的版本
     if (before["api"] or "-", before["web"] or "-") != (api, web):
         raise Stop("線上版本和你看到的不同，可能已經退過了。請先看 status。")
     if not target:
         raise Stop("沒有上一版的紀錄。")
     if not target["legacy"] and missing([f"{REGISTRY}/cpbl-api:{target['api']}", f"{REGISTRY}/cpbl-web:{target['web']}"]):
         raise Stop("上一版的映像不在主機上了。請改用部署功能上一個修好的版本。")
-    return "已換回上一版。資料庫沒有倒退。" + change(before, target), target
+    return "已換回上一版。資料庫沒有倒退。" + change(before, target, target), target
 
 
 def status():
@@ -435,7 +438,7 @@ def status():
 
 
 def main():
-    global BEFORE
+    global BEFORE, RESTORE
     command = os.environ.pop("SSH_ORIGINAL_COMMAND", None) or " ".join(sys.argv[1:])
     if not COMMANDS.fullmatch(command):
         emit(json.dumps({"status": "refused", "step": "指令", "message": "只能用 status、deploy、rollback。"}, ensure_ascii=False))
@@ -455,7 +458,8 @@ def main():
                          "message": "主站或 CPBL 正在部署。約 5 分鐘後再按一次。"}, ensure_ascii=False))
         return 1
     INHERIT.append(lock)
-    BEFORE = (read("last.json") or {}).get("before")
+    last = read("last.json") or {}
+    BEFORE, RESTORE = last.get("before"), last.get("restore")
 
     def too_long(*_):
         raise TooLong
@@ -482,7 +486,7 @@ def main():
     finally:
         signal.alarm(0)
         try:  # 收尾失敗只提醒，不改結果：換好了就是換好了
-            trouble = LOCK_LEFT + ("" if result["status"] == "failed" else ASK_RESTART)  # failed 已經請他按 rollback
+            trouble = LOCK_LEFT + ("請按 mode=rollback。" if BEFORE else ASK_RESTART)
             tidy()
             trouble = "另外，舊映像沒清掉，只是占空間，下次部署會再清。"
             if result["status"] == "updated":
@@ -492,7 +496,7 @@ def main():
             result["message"] += trouble
         result.update(seconds=round(time.monotonic() - START), at=time.time())
         if BEFORE:
-            result["before"] = BEFORE
+            result.update(before=BEFORE, restore=RESTORE)
         write("last.json", result)
         emit(json.dumps(result, ensure_ascii=False))
     return 0 if result["status"] == "updated" else 1

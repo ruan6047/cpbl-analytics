@@ -220,6 +220,7 @@ kill_after_removal() {  # 送出指令，等舊的 API 容器真的被刪掉（�
   [[ $(now '"\(.busy) \(.last.status)"') == 'false failed' ]] || fail '沒有留下「換到一半」'
   now .last.message | grep -q '改成 rollback' || fail 沒說下一步
 }
+as_workflow() { now '"rollback \(.api // "-") \(.web // "-")"'; }  # deploy.yml 送出的退版指令：帶主機說的現在版本
 all_data() {  # 整個 cpbl 每張表的內容
   local table
   for table in $(sql "SELECT tablename FROM pg_tables WHERE schemaname = 'cpbl' ORDER BY 1" "$1"); do
@@ -252,8 +253,9 @@ for name in api live-worker web; do
     | jq -e ".[].Aliases | index(\"cpbl-$name\") != null" > /dev/null || fail "別名 cpbl-$name"
 done
 
-say '換回主站舊版，再切換一次'
-expect updated 已換回 "rollback $(v a) $(v a)"
+say '換回主站舊版，做到一半被砍掉：再按 rollback 仍回到主站舊版'
+kill_after_removal "$(as_workflow)"
+expect updated 已換回 "$(as_workflow)"
 serving 0.1.0 -
 [[ $(now .legacy) == true ]] || fail 應為舊版
 expect updated 已更新 "deploy $(v a) $(v a)"
@@ -283,6 +285,23 @@ kill_after_removal "deploy $(v b) -"
 expect updated 已更新 "deploy $(v b) -"
 serving "$(v b)" "$(v a)"
 expect updated 已換回 "rollback $(v b) $(v a)"
+
+say '部署做到一半被砍掉：按 rollback 回到部署前的版本'
+kill_after_removal "deploy $(v b) $(v b)"
+expect updated 已換回 "$(as_workflow)"
+serving "$(v a)" "$(v a)"
+say '外部核對不對而退版，連續兩次做到一半被砍掉：再按 rollback 仍回到原定的舊版'
+expect updated 已更新 "deploy $(v b) $(v b)"
+kill_after_removal "$(as_workflow)"
+[[ $(as_workflow) == "rollback $(v b) $(v b)" ]] || fail 看到的版本不對
+at=$(jq .at /opt/cpbl/last.json)
+host "$(as_workflow)" <<< tok-example > /dev/null 2>&1 &
+while [[ $(jq .at /opt/cpbl/last.json) == "$at" ]]; do sleep 0.1; done  # 第二次一留下收據就砍
+kill_deploy
+wait $! || true
+until [[ $(now .busy) == false ]]; do sleep 1; done
+expect updated 已換回 "$(as_workflow)"
+serving "$(v a)" "$(v a)"
 
 say '只收這次新增的 migration'
 api_at=$(started api)
@@ -325,7 +344,7 @@ if mkdir "$LOCK" 2> /dev/null; then fail 每日更新拿得到鎖; fi
 fake_docker 'rm -f cpbl-deploy-job'  # 停不掉：門不開、鎖不放
 host "deploy - $(v b)" <<< tok-example > /tmp/out && fail 不該成功
 tail -1 /tmp/out | jq -r '"   \(.status)｜\(.step)｜\(.message)"'
-grep -q '寫入鎖可能還沒放掉.*mode=restart' /tmp/out || fail 訊息不對
+grep -q '寫入鎖可能還沒放掉.*mode=rollback' /tmp/out || fail 訊息不對
 docker inspect cpbl-deploy-job > /dev/null || fail 演練沒有重現停不掉的工作
 if docker exec prod_cpbl_api true 2> /dev/null; then fail 改資料庫的工作還在，卻進得去; fi
 [[ -L $LOCK ]] || fail 改資料庫的工作還在，卻放了鎖
