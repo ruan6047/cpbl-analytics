@@ -254,7 +254,7 @@ v2在同一交易鎖兩隊後追加；任一隊失敗全rollback，同內容重�
 不執行 migrate、取源、Mac→VPS 同步、備份、重訓／走查回測、狀態檔或 ping。
 無參數／`fast` 的 Mac 每日鏈、無 `--jobs` 的特徵 CLI 與手動訓練語義不變。
 
-jobs 接線介面（由 PersonalWebsite 承接部署，不以程式入口代表已部署）：
+jobs 接線介面（#393 當時的約定；現在的部署見 §7.3，排程見 `ops/jobs/README.md`）：
 
 - 命令：映像內 `python -m cpbl.features.run_build_features --jobs`；有原每日腳本的來源環境可用
   `bash scripts/scrape-daily.sh --jobs-features`，兩者是同一路徑。現有 API Dockerfile 不封裝
@@ -1075,7 +1075,7 @@ production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一
 正式站還沒部署時，先停止同步並完成部署，不得跳過 migration 或臨時改 DB。
 
 > **#357 `game_livelog_extra`（migration 079）**：本機寫入端每場先刪後寫；它是本機衍生、
-> 正式站無獨立 writer。上線順序：本機先套 079 → 合併 → **下一次每日鏈前完成主站部署**
+> 正式站無獨立 writer。2026-10 當時的上線順序（紀錄，不是現行步驟；現行見 §7.3）：本機先套 079 → 合併 → **下一次每日鏈前完成主站部署**
 > → 部署成功後主 checkout 才跟上 main（主 checkout 一跟上，寫入端就寫附加表；正式站的表要等
 > 已部署映像在同步時建立）。同步：完整鏈（WITH_DETAIL）在 `game_livelog` 之後以 `mirror_table`
 > 整表鏡像（`sync_livelog_extra`）；本機 0 列時略過、**不清空 prod**（本機刻意清空要人工處理）；
@@ -1352,6 +1352,8 @@ main 的 ruleset `main must be green`（id `21194141`）要求 `api`、`web` 兩
 
 `api`、`web` 兩個名稱不可改，也不可改成用路徑條件觸發整個 workflow：檢查沒有出現時，PR 會一直等。
 
+合併一律用 PR，每次都要需求方授權（[2026-12-25 裁定](https://github.com/ruan6047/cpbl-analytics/issues/512#issuecomment-8062774087)）。更新分支後 head 會變，要先核對新的 head 只多了 main 的內容，再用新 SHA 合併。
+
 ```bash
 gh pr update-branch <PR>          # 落後 main 時才需要；會多一個 commit，檢查重跑
 gh pr checks <PR> --watch
@@ -1448,7 +1450,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
    python3 scripts/change_scale.py <線上版本> origin/main            # 規模、要換哪一邊、有沒有 migration
    ```
 2. GitHub 網頁 → Actions → Deploy → Run workflow，欄位都不用改，按下去就是把 main 最新版上線。指令版：`gh workflow run deploy.yml`。
-3. 看那次 run 的摘要。成功時會寫「已更新」與線上的前後端版本；紅字就照〈失敗怎麼看〉。
+3. 看那次 run 的摘要，**綠色也要看**。成功時會寫「已更新」與線上的前後端版本；「不必部署」代表什麼都沒動。後面還有別的話就照做，尤其是「寫入鎖可能還沒放掉」。紅字就照〈失敗怎麼看〉。
 
 流程自己比對線上與目標：只換有改的那一邊，沒差別就不部署。第一次切換從開始到完成約 3 分鐘；有 migration 時要先備份，估計再多 2 到 3 分鐘。
 
@@ -1466,16 +1468,25 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 - 有人正從 Mac 直接寫正式庫：程式擋不住，要先確認沒有。
 - 主站部署也請避開同一個時段：它會先備份整個資料庫（約 150 秒），更新裡「清空重建」的步驟要等備份做完，備份也可能拍到更新做到一半的資料。
 
-**失敗怎麼看**：紅字就是停在哪一步、網站有沒有事、下一步做什麼。
+**失敗怎麼看**：找訊息裡的這幾種字。訊息說「再按一次」，就是用同一個 mode 再按。
 
-| 紅字開頭 | 網站 | 下一步 |
+| 訊息裡有 | 網站 | 下一步 |
 |---|---|---|
-| 沒有更新，或「停在…」且沒提到換回、停擺 | 沒變 | 照訊息做（等鎖、勾 migration、修程式），再按 `deploy` |
-| 已自動換回 | 照常，是原本那版 | 修好再部署 |
-| 可能停擺，或「部署途中被中斷」 | 可能停了 | 立刻按 `rollback` |
-| 不知道結果 | 不確定 | 過幾分鐘按 `status` 看 |
-| 主機已換好，但從外面看不對 | 不確定 | 先開網站看；不正常就找人處理 |
-| 寫入鎖可能還沒放掉 | 照常 | 照訊息按 `restart` 或 `rollback`；不處理會擋住每日更新 |
+| 「網站可能停擺」或「部署途中被中斷」 | 可能停了 | 立刻按 `rollback`。如果是按 `restart` 之後才這樣，先確認主站 `.env` 的帳密是對的 |
+| 「自動退回後仍沒恢復正常」 | 可能不正常 | 主機回報叫你按 `rollback` 才按；否則先按 `status`，照表下的說明 |
+| 「已自動換回上一版」 | 照常，是上一版 | 修好再部署。不要按 `rollback`，那會把剛退掉的新版裝回去 |
+| 「已自動換回原本的版本」 | 和按之前同一版 | 修好再部署。按 `rollback` 時看到，代表上一版起不來：在 main 撤銷改動再 `deploy` |
+| 「主機已換好，但從外面看不對」 | 不確定 | 只有按 `rollback` 或 `restart` 時會出現。先開網站看，不正常就找人處理；不要按 `rollback`，那會換到另一版 |
+| 「不知道結果」，或 run 被取消、逾時 | 不確定 | 過幾分鐘按 `status`，等 `busy` 是 `false`，再拿 `last.message` 對這張表。寫「已更新」但網站不正常，才按 `rollback` |
+| 「主機沒有收到指令」 | 看訊息 | 照訊息做 |
+| 以上都沒有，只有「沒有更新」或「停在…」 | 和按之前一樣 | 照訊息做（等工作跑完、勾 migration、修程式），再按一次 |
+
+「自動退回後仍沒恢復正常」時，用 `status` 看線上是哪一版（〈連線主機〉那一步的 `api`、`web`；上一版是 `previous`）：
+
+- 已經是舊版：不要按 `rollback`。問題不在新版，換回去也沒用，找人處理。
+- 還是新版：照主機回報做。有工作在跑，就等它跑完再按 `rollback`；上一版起不來或沒有版本可退，就在 main 撤銷改動再 `deploy`。
+
+**「寫入鎖可能還沒放掉」綠色的 run 也會出現**。不處理會擋住每日更新和賽前看點。照訊息按 `restart` 或 `rollback`。更新時段內按 `restart` 會被擋下，但仍會先試著放鎖。之後按 `status`，`writer_lock` 不再是 `cpbl-deploy` 就是放掉了。
 
 公開的 run 不含細節。原因在主機的 `/opt/cpbl/deploy.log`（前一次是 `deploy.log.old`），起不來的容器紀錄在 `/opt/cpbl/failed-logs/`。
 
@@ -1505,7 +1516,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 | 陷阱 | 事實 / 對策 |
 |---|---|
-| **部署失敗** | 紅字會寫停在哪、網站有沒有事、下一步按什麼；對照 §7.3〈失敗怎麼看〉。看到「可能停擺」立刻按 `rollback`。 |
+| **部署失敗** | 對照 §7.3〈失敗怎麼看〉。看到「可能停擺」或「部署途中被中斷」立刻按 `rollback`；看到「自動退回後仍沒恢復正常」先按 `status`，直接按 `rollback` 可能把壞的新版裝回去。綠色的 run 也要看摘要有沒有「寫入鎖可能還沒放掉」。 |
 | **VPS 來源邊界** | `www.cpbl.com.tw` 機房 IP 被擋，仍維持本機爬＋同步；stats 只有經 T4 核可且 exact allowlist 的隔離 observer／worker 可在 VPS 執行（§3），不可泛化為任意官網爬蟲。 |
 | **爬蟲失敗連續重跑** | HiNet 節流會升級，症狀惡化。冷卻 15–20 分再單次重試；排查照 `CPBL_SITE_MAP.md` §5 |
 | **「找不到 token」偶發** | 多半是挑戰未過（機率性），非官網改版；`page_html(require=)` 會自癒。冷卻後仍 100% 失敗才是改版 |

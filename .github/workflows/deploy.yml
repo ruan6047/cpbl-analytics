@@ -188,7 +188,7 @@ jobs:
               ssh cpbl-host status > "$RUNNER_TEMP/now.json" 2> /dev/null || continue
               [[ $(jq -r .busy "$RUNNER_TEMP/now.json") == false ]] || continue
               if [[ $(jq .last.at "$RUNNER_TEMP/now.json") == "$(jq .last.at "$status")" ]]; then
-                stop "沒有更新：主機沒有收到指令。再按一次。"
+                stop "主機沒有收到指令。摘要裡已經有「已更新」的話，線上是新版、還沒退回，請按 mode=rollback；沒有的話就是沒有更新，再按一次。"
               fi
               jq -e .last "$RUNNER_TEMP/now.json" > "$result" && return
             done
@@ -231,6 +231,6 @@ jobs:
           jq '{api, web, last: .}' "$result" > "$status"
           roll_back
           if [[ $(jq -r .status "$result") == updated ]] && site_ok; then
-            stop "新版從外面看不對，已自動換回上一版，網站照常。修好再部署。"
+            stop "新版從外面看不對，已自動換回上一版，網站照常。修好再部署，不要按 rollback。主機回報：$(jq -r .message "$result")"
           fi
-          stop "新版從外面看不對，換回上一版也沒成功（$(jq -r .message "$result")）。網站可能停擺，請立刻處理。"
+          stop "新版從外面看不對，自動退回後仍沒恢復正常。主機回報叫你按 rollback 才按，否則先按 mode=status，照 Runbook §7.3 處理。主機回報：$(jq -r .message "$result")"
