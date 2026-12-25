@@ -4,10 +4,10 @@
 
 ## 專案速覽
 
-- **產品**：中華職棒 [CPBL] 資料管線＋本季／進階數據呈現＋單場賽果預測，公開站 https://cpbl.ruan-ruan.com ；是主站 PersonalWebsite 的子專案（git submodule），主站經 `/api/info` 輪詢它。
+- **產品**：中華職棒 [CPBL] 資料管線＋本季／進階數據呈現＋單場賽果預測，公開站 https://cpbl.ruan-ruan.com ；是主站 PersonalWebsite 的子專案，自己部署，主站經 `/api/info` 輪詢它。
 - **資料來源**：歷史逐年彙總來自 `ldkrsi/cpbl-opendata`；逐場／逐打席由官網 `https://www.cpbl.com.tw` 爬蟲補足（有反爬，須 Playwright、只能本機跑）；官方進階數據與逐球 TrackMan 來自官方進階站 `https://stats.cpbl.com.tw`（httpx 直連）。站台結構事實見 `docs/CPBL_SITE_MAP.md`。
 - **儲存與服務**：PostgreSQL 17 schema `cpbl`（生產與主站共用同一顆 DB）；後端 FastAPI（Python 3.12／uv／psycopg3 raw SQL，無 ORM）；前端 `web/` 為獨立 Next.js 15 App Router。
-- **部署入口**：本 repo CI 只跑 lint／測試、不部署；部署＝在主站 bump submodule 指標後由主站 CI push-to-deploy（Runbook §7.3）。
+- **部署入口**：本 repo 的〈Deploy〉工作流程，手動觸發（Runbook §7.3）；合併與 CI 都不會部署。
 
 ## 任務框架
 
@@ -32,12 +32,18 @@
 - DB 技術邊界以 `docs/DATABASE_CONTRACT.md` 為準。
 - 同一環境的 `cpbl` schema 同時只有一個 migration writer；schema migration 與 data migration ⛔ 不並行，互相依賴的 migration 依序合併。
 - migration 只新增、不改既有檔，且須冪等；破壞性 DDL 或大量資料轉換須獨立卡，並於既有階段確認（`rules/core/flow.md`）取得需求方授權，不另設關卡。
-- production migration 只由 main 部署鏈在 `prod_cpbl_api` 內執行；結構或資料操作前須先有已驗證備份，⛔ 不臨時手改 production DB。
+- production migration 只由本 repo 的部署流程執行：在新版映像的一次性容器內，只跑這次新增的檔，先備份整個 `cpbl` schema 並確認可讀。正式庫不得執行整套 `migrate()`，也不臨時手改。各卡已核定的單檔程序（#396 的 081、#478 的 080）照原程序，結構或資料操作前同樣須先有已驗證備份。
 
 ## 部署與資料刷新
 
 - 產品變更、部署、資料刷新是三件事，分開交付、分別授權與驗證；產品成果通過不等於授權部署或刷新資料。
-- 部署不在本 repo 發生：本 repo CI 不部署，須在主站 bump submodule（Runbook §7.3），且需需求方授權。
+- **部署入口**：在本 repo 觸發〈Deploy〉（Runbook §7.3），需需求方授權。合併不等於部署。主站不再帶 CPBL 版本。
+- **部署規模**：由 `scripts/change_scale.py` 依改動檔案判斷，沒列到的路徑算「大」。git 比對失敗時不猜：CI 全跑，部署停下。
+  - 不部署／小：線上程式沒變（文件、測試、工具）。
+  - 中：只有前端、只有後端，或兩邊都有，但不碰下列項目。只更新有改的那邊，不備份。
+  - 大：migration、正式資料、套件、Dockerfile、部署設定、寫入鎖、賽中更新程式。有 migration 時先備份整個 `cpbl` schema。
+- **填寫**：新卡在需求階段寫一行「部署規模：不部署／小／中／大，理由」。這是預估，不是授權。
+- **核對**：驗收時執行 `python3 scripts/change_scale.py <合併前> <合併後>`，以程式結果為準；和預估不同寫一句原因。實際較大，部署前告訴需求方；較小就直接降級。改正式資料不在檔案裡，要人工寫「大」。2026-12-24 之前已開的卡不回頭補。
 - 卡面未明列的 production 資料寫入不做。官網爬蟲只能在本機跑；同步、冷卻與止損程序見 Runbook §3。
 
 ## Dependabot 月更 PR

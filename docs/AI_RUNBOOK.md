@@ -10,7 +10,7 @@
 
 - **雙軌 ML**：(1) **成績預測** [projection]：打擊 rate stat，離線 `cpbl-train`（Marcel vs LightGBM 時間切分回測）；**2026-07-14 已下架公開 `/projections` 瀏覽頁（移除前端路由與導覽），API（`/api/v1/projections/*`）、訓練／回測、資料表與 `/api/info` 指標保留為研究資產**；(2) **賽果預測** [outcome]：單場主隊勝率，API request 時即時 fit 使用者選的特徵子集（**不離線訓練**）。
 - **資料雙來源**：歷史**逐年**彙總來自 `ldkrsi/cpbl-opendata`(MIT)；**逐場/逐打席/逐球**由官網爬蟲補足。計數型季彙總仍受逐年粒度限制。
-- **部署形態**：獨立 repo，作為主站 `PersonalWebsite` 的 git submodule，已上線 https://cpbl.ruan-ruan.com 。與主站**共用同一 PostgreSQL**（schema `cpbl`）。
+- **部署形態**：獨立 repo、自己部署（§7.3），已上線 https://cpbl.ruan-ruan.com 。與主站 `PersonalWebsite` 同一台主機，**共用同一 PostgreSQL**（schema `cpbl`）與 Redis；主站的 nginx 轉送網域流量。
 
 ---
 
@@ -29,7 +29,7 @@
 | **生產**（VPS Vultr `root@45.76.100.29`） | 容器 `prod_pg`（與主站共用，schema `cpbl`） | 容器 `prod_cpbl_api`（內網 `http://cpbl-api:4001`） | 容器 `prod_cpbl_web` |
 
 - 本機設定：`cp .env.example .env`；關鍵鍵 `DATABASE_URL`（本機預設 `postgresql://cpbl:cpbl@localhost:5433/cpbl`）。
-- 生產部署：主站 `docker-compose.prod.yml`；改 code → 在主站 bump submodule → push → 自動部署（見 §7）。
+- 生產部署：在本 repo 手動觸發〈Deploy〉（§7.3）。容器設定在 `ops/deploy/compose.yml`，帳密讀主站的 `.env`。
 
 ---
 
@@ -71,9 +71,9 @@ flowchart LR
 |---|---|---|
 | Mac 觸發、取源、本機 DB | `scripts/com.cpbl.scrape-daily.plist` → `scripts/scrape-daily.sh`；`ops/launchd/com.cpbl.postseason-evening.plist` → `scripts/postseason-evening.sh`，另有 weekly plist；www 經 `src/cpbl/ingest/_browser.py`。 | plist 存在不證今天已安裝／運行；本機取得與計算是已盤點的 Mac 依賴。 |
 | Mac 有限公告 owner | `config/launchd/com.cpbl.lineup-announcements.plist`、`src/cpbl/ingest/run_live_game_worker.py` 額外保存／同步模式；stats HTTP JSON → E／C 公告 → 有限同步。 | 模式限制本機 DB／Redis，未證正式 worker 已開公告 owner；HTTP 取得不等於歷史保存已脫 Mac。 |
-| 正式供應與賽中 worker | 主站 `docker-compose.prod.yml` 的 API／web、共享 PG／Redis、模型持久卷及 `cpbl-live-worker`；`run_live_game_worker.py` → `live_game_worker.py` 的 StatsLiveSource → Redis；API／web 依 DB／快取契約讀取。 | worker 健康不證本次來源成功；Redis 快照不等於正式 PA／季累計已更新，未核所有容器／整庫。 |
+| 正式供應與賽中 worker | `ops/deploy/compose.yml`（#512 起，原在主站）的 API／web、`cpbl-live-worker`、模型持久卷，及主站的共享 PG／Redis；`run_live_game_worker.py` → `live_game_worker.py` 的 StatsLiveSource → Redis；API／web 依 DB／快取契約讀取。 | worker 健康不證本次來源成功；Redis 快照不等於正式 PA／季累計已更新，未核所有容器／整庫。 |
 | 本機計算／同步與正式讀端 | `src/cpbl/ingest/run_refresh_recent.py`、`pa_build.py` → `scripts/refresh-cpbl-prod.sh` → 正式；`src/cpbl/api/routers/games.py`、`web/src/lib/live-game.ts` 消費 DB／published／映射及快照。 | 原始列存在、正式可讀及整鏈成功分開；本機版本不能冒稱正式 `ddc29a79` 映像逐行已驗。 |
-| 模型與主站部署交界 | 同步腳本在 API 容器內訓練；主站 `.github/workflows/deploy.yml` 載入映像並套用 compose，可能重建 API／worker，另重建 nginx。部署操作仍見本檔 §7.3。 | 不是已證獨立 trainer 服務；持久卷不會自動續跑被重建終止的程序。CPBL CI／merge、主站部署、資料同步是不同事實與授權。 |
+| 模型與部署交界 | 同步腳本在 API 容器內訓練；本 repo 的〈Deploy〉換後端時會重建 API／worker（§7.3）。主站部署不動 CPBL 容器，只重建自己的 nginx。 | 不是已證獨立 trainer 服務；持久卷不會自動續跑被重建終止的程序。CPBL CI／merge、部署、資料同步是不同事實與授權。 |
 
 **有限可行性觀測**：10/24 普通 VPS stats 單場 GET 得 403 後即停；www 首頁 200 不證完整資料取得或瀏覽器路徑可行，API／worker 未裝 Playwright／Chromium。來源網路／IP／CDN 與容量是兩軸，升規格不解前者；403 不證永久封鎖，200 不證全鏈成功。既有短容量樣本只見記憶體／swap 壓力及有限磁碟餘量，未量 Chromium／訓練峰值，不能證必須擴容或現資源必足。未新量容量或查 worker 來源成功日誌；HostConfig 的局部觀測也不能推論所有層都沒有資源隔離，現有安全暫停／續跑能力尚未證實。
 
@@ -163,8 +163,8 @@ live worker 只打 VPS 可直連的 `stats.cpbl.com.tw`，不走 VPS 回 404 的
 process：寫 Redis JSON cache，API 只讀 cache 並在 Redis 失效時退回既有 PostgreSQL；不違反
 API 唯讀契約。
 
-**生產現況**：主站 compose 的 `cpbl-live-worker`（container `prod_cpbl_live_worker`、
-`restart: unless-stopped`、backend network、`depends_on: redis healthy`）以
+**生產現況**：`ops/deploy/compose.yml` 的 `cpbl-live-worker`（container `prod_cpbl_live_worker`、
+`restart: unless-stopped`、主站的 backend network）以
 `LIVE_GAME_WORKER_ENABLED=true` 常駐運行；2026-07-30 由 `LIVE-GAME-BACKEND1` 完成 cutover
 （主站 merge `30d81b4f`、Deploy run `30544781295`、真實 live canary `2026-A-231`）。
 **碼內預設仍是 `LIVE_GAME_WORKER_ENABLED=false`**——啟用只發生在生產 compose 的 env，
@@ -254,7 +254,7 @@ v2在同一交易鎖兩隊後追加；任一隊失敗全rollback，同內容重�
 不執行 migrate、取源、Mac→VPS 同步、備份、重訓／走查回測、狀態檔或 ping。
 無參數／`fast` 的 Mac 每日鏈、無 `--jobs` 的特徵 CLI 與手動訓練語義不變。
 
-jobs 接線介面（由 PersonalWebsite 承接部署，不以程式入口代表已部署）：
+jobs 接線介面（#393 當時的約定；現在的部署見 §7.3，排程見 `ops/jobs/README.md`）：
 
 - 命令：映像內 `python -m cpbl.features.run_build_features --jobs`；有原每日腳本的來源環境可用
   `bash scripts/scrape-daily.sh --jobs-features`，兩者是同一路徑。現有 API Dockerfile 不封裝
@@ -336,7 +336,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
   `cpbl469-champion-autofill.service` → `docker exec prod_cpbl_api cpbl-champion-autofill`（unit 檔版本化在 `ops/vps/`）。
   首次安裝的首次執行由 WP3 執行者經 SSH 直接 `docker exec` 同一入口（下方步驟 4），之後由 timer 執行。
   入口 ⛔ **不呼叫 `migrate()`**；有寫入（`action=inserted`，或冠軍列已在、只補上總教練的 `manager=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
-  程式隨主站一般部署重建 `prod_cpbl_api` 送到，timer 裝一次即可、不分年份；**不屬 #393 lane**（不動 `/var/lib/cpbl393-*`、`cpbl393-*` timer），
+  程式隨 CPBL 部署（§7.3）送到，timer 裝一次即可、不分年份；**不屬 #393 lane**（不動 `/var/lib/cpbl393-*`、`cpbl393-*` timer），
   也不登記在 `scripts/schedule-registry.json`（該表只描述 Mac launchd，由 `scripts/schedule_watch.py` 以 plist 對帳，表達不了 VPS systemd）。
   另：`cpbl-refresh-recent` 內呼叫的 `build_championships()` 同樣先補列，補列失敗不連坐成員重建（回傳 `autofill.action="error"`）。
 - **⛔ `cpbl-build-championships` 不得用在正式庫**：它會先呼叫 `migrate()`；正式庫沒有 `cpbl.schema_migrations`，`migrate()` 會把全部 migration 重跑
@@ -346,8 +346,8 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - **時效**：決勝場入正式庫、收官判定 decided 後，下一次 timer（≤24 小時）即補；失敗隔天重試（例如撞上部署重建容器）；API／前端快取最多約 30 分鐘後全站可見。
   沒有告警通道：失敗只留在 `journalctl -u cpbl469-champion-autofill.service`，站上只有 `/records` 會 fail-closed。
 - **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉由授權的 WP3 執行者逐步做、每步讀輸出判斷；⛔ 不跳步、⛔ 停下後不續做。
-- **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要改正式 `.env` 並重建 API 容器）。
-- **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝主站 submodule 指標部署回上一版（需求方授權）。
+- **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要在 `ops/deploy/compose.yml` 的 `cpbl-api` 加上這個變數並部署）。
+- **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝照 §7.3 退回上一版（需求方授權）。
 - **已知限制**：名單沒在封王後下一次 12:10 補列**之前**更新並部署，就會寫進前任，之後只能人工改正式庫；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
 
 #### 首次安裝與回復程序（#469 WP3；需求方授權後由 WP3 執行者經 SSH 逐步執行）
@@ -359,7 +359,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - ⛔ VPS 上不留通過標記、嘗試計數或逐次紀錄檔，也不用它們判斷進度；歸屬與能不能重試只看 DB 實況（步驟 5 的讀回）。VPS 上只留備份目錄（三個 COPY 檔）。
 - 步驟紀錄＝執行者的全程呼叫紀錄（JSONL）。步驟 1 的 `count`／`history`／`members` 行、三個 sha256 與步驟時刻要寫進**本機交付報告**（離開主機）；回復時以交付報告的值為準。
 - 執行者的 SSH 寫入被工具守門擋下 ⇒ 停在該步、回報 PM（由需求方決定親口授權或改由需求方執行，執行者照樣讀輸出判斷）。
-- 全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器；不與 #470／#471 的正式寫入同窗；避開 VPS 11:10、週一 13:10、主站部署，裝好後避開本 timer 的 12:10。
+- 全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器；不與 #470／#471 的正式寫入同窗；避開 VPS 11:10、週一 13:10、主站與 CPBL 部署，裝好後避開本 timer 的 12:10。
 - 次數上限（#480 規劃 r3 §5；需求方裁定 Q7）：SSH 18（前進 ≤11、含回復 ≤17）、DB 連線 11（前進 ≤7、含回復 ≤9）、正式站公開 GET 20。
   計法：步驟 4 含重送最多 2 次；步驟 4 的「停寫確認＋讀回」全程最多 2 次（含停寫確認不過時的再送、`migrate` 路徑取 `va`）；R1、R2 各分成兩條指令；R1a 的 `docker top` 重查計 1 次診斷。
   步驟 6 啟用 timer 時若 `Persistent=true` 另補觸發一次入口（不經 SSH），計入後 DB 前進 8、含回復 10，仍 ≤11。
@@ -434,18 +434,18 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
    ```
    **通過**：印出一個以 `/` 開頭、以 `/cpbl-champion-autofill` 結尾的路徑。**停止後**：回 WP2（新映像沒上），不往下。
 
-3. **裝 unit 檔，不啟用 timer**：兩條指令，3a 核對、3b 安裝，**3a 判定通過才送 3b**。VPS 上含 `ops/vps/` 的本 repo 推定為 `/opt/personal-website/apps/subprojects/cpbl-analytics`（U1），兩個 sha256＝步驟 0 的值。
+3. **裝 unit 檔，不啟用 timer**：兩條指令，3a 核對、3b 安裝，**3a 判定通過才送 3b**。兩個 sha256＝步驟 0 的值。主機上的舊原始碼目錄已沒有人更新，不可用；先從審過的 commit 送檔：`git archive <SHA> ops/vps | ssh <vps> 'mkdir -m 700 /root/cpbl469-units && tar -x -C /root/cpbl469-units'`。
    3a 核對（不改任何東西）：
    ```bash
    # runbook:step3a
-   cd /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps && ls -l cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && printf '%s  %s\n' <service 的 sha256> cpbl469-champion-autofill.service <timer 的 sha256> cpbl469-champion-autofill.timer | sha256sum -c - && echo STEP3A-CHECKED
+   cd /root/cpbl469-units/ops/vps && ls -l cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && printf '%s  %s\n' <service 的 sha256> cpbl469-champion-autofill.service <timer 的 sha256> cpbl469-champion-autofill.timer | sha256sum -c - && echo STEP3A-CHECKED
    ```
    **通過**：退出 0；`ls` 列出兩個檔；恰兩行 `cpbl469-champion-autofill.service: OK`、`cpbl469-champion-autofill.timer: OK`；最後一行 `STEP3A-CHECKED`。
-   **停止後**：沒裝任何檔。目錄或檔不在 ⇒ 回報 PM（⛔ 不自行從別處傳檔）；sha256 不符或 `OK` 不是恰兩行 ⇒ 回報。
+   **停止後**：沒裝任何檔。目錄或檔不在 ⇒ 回報 PM；sha256 不符或 `OK` 不是恰兩行 ⇒ 回報。
    3b 安裝（只在 3a 通過後送）：
    ```bash
    # runbook:step3b
-   cd /opt/personal-website/apps/subprojects/cpbl-analytics/ops/vps && install -m 0644 cpbl469-champion-autofill.service cpbl469-champion-autofill.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl show -p Id -p LoadState -p UnitFileState cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && echo STEP3B-INSTALLED
+   cd /root/cpbl469-units/ops/vps && install -m 0644 cpbl469-champion-autofill.service cpbl469-champion-autofill.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl show -p Id -p LoadState -p UnitFileState cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && echo STEP3B-INSTALLED
    ```
    **通過**：退出 0；service 區段 `LoadState=loaded`；timer 區段 `LoadState=loaded` 且 `UnitFileState=disabled`；最後一行 `STEP3B-INSTALLED`。
    **停止後**：照 R1（R1a→R1b）移除 unit（沒有寫入，不做 R2、R3），回報。
@@ -530,7 +530,7 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
 
 ##### 回復（可單獨執行；基準＝步驟 1 那份不含 2026 的備份與交付報告的值）
 
-誰做：WP3 執行者，同一租用；任何一步不通過 ⇒ 停、回報，⛔ 不往下。程式回復另見 WP2（主站 submodule 指標部署回上一版）。
+誰做：WP3 執行者，同一租用；任何一步不通過 ⇒ 停、回報，⛔ 不往下。程式回復照 §7.3 退回上一版。
 
 - **R1 停寫並移除 unit**（F6）：兩條指令，R1a 停寫並確認、R1b 移除 unit，**R1a 判定通過才送 R1b**。
   R1a（停用 timer、停止 service、查狀態與容器內程序）：
@@ -589,14 +589,14 @@ N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有
 
 ##### 以後年份
 
-timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自動補列。要停用：`systemctl disable --now cpbl469-champion-autofill.timer`（只擋後續觸發），或殺開關 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀不寫；需改正式 `.env` 並重建 API 容器，另需授權）。
+timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自動補列。要停用：`systemctl disable --now cpbl469-champion-autofill.timer`（只擋後續觸發），或殺開關 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀不寫；要在 `ops/deploy/compose.yml` 的 `cpbl-api` 加上這個變數並部署，另需授權）。
 以後年份補錯時沒有不 migrate 的成員重建入口（規劃修訂 r3 K12）：停用後要人工刪列並另找重建方式，⛔ 不用 `cpbl-build-championships`。
 
 ### 總教練名單更新（#476）：開季前與每次換帥，由需求方手動改一次
 
 - **為什麼手動**：2026 起誰在任只看 `src/cpbl/resources/head_managers.json`；戰績由 `cpbl.games` 逐場自動算（`src/cpbl/head_managers.py`），不用填。
   2025 以前沿用 `cpbl.managers`（維基）加人工校正檔（見下一節 #494），⛔ 不再更新。影響頁面：球隊頁「歷任總教練」與「現役教練團」的總教練、教練個人頁、球員頁、球隊頁「球風」2026 起的總教練標記（該季帶最多場例行賽的人，場數相同不標）；另供 #469 奪冠總教練自動補列。
-- **不需要** SSH 或資料庫權限；需要本 repo 與主站 repo 的寫入權。
+- **不需要** SSH 或資料庫權限；需要本 repo 的寫入權。
 
 **步驟**
 
@@ -612,27 +612,9 @@ timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自�
    - 代理也一樣加一行；原總教練回任時再加一行。
 2. 等 CI 綠後合併。填錯時 `api` 會紅在 `test_repo_list_is_valid`，訊息指出第幾筆、哪一欄。
    擋得住：JSON 格式、隊名、日期格式、早於 2026-01-01、同隊日期沒有遞增、連續兩筆同名、少了某隊、改掉第一筆、姓名空白或含空格。**擋不住：姓名錯字、日期差幾天。**
-3. 更新主站指標並部署（可請 AI 代跑；**部署授權仍由需求方給**）。
+3. 部署：照 §7.3 按一次 Deploy（可請 AI 代跑；**部署授權仍由需求方給**）。按之前先看會一起上線哪些變更，有未授權部署的內容就停。
 
-   ```bash
-   cd ~/Dev/PersonalWebsite && git pull --ff-only
-   git submodule update --init apps/subprojects/cpbl-analytics
-   git -C apps/subprojects/cpbl-analytics fetch origin main
-   # 先看這次會一起上線哪些變更；有需要先套 migration 或未授權部署的內容就停
-   git -C apps/subprojects/cpbl-analytics log --oneline HEAD..origin/main
-   git -C apps/subprojects/cpbl-analytics diff --stat HEAD origin/main -- migrations
-   ```
-
-   確認沒有上述內容後：
-
-   ```bash
-   cd ~/Dev/PersonalWebsite
-   git -C apps/subprojects/cpbl-analytics checkout --detach origin/main
-   git add apps/subprojects/cpbl-analytics
-   git commit -m "chore: bump cpbl-analytics for head manager update" && git push
-   ```
-
-4. 部署約 12 分鐘；球隊頁另有兩層各 600 秒快取，**部署完最多約 20 分鐘可見**（教練頁直接讀 API；球員頁有一層 API 快取）。開該隊球隊頁核對：姓名、任期年份、前任戰績沒有跑到新帥名下。
+4. 球隊頁有兩層各 600 秒快取，**部署完最多約 20 分鐘可見**（教練頁直接讀 API；球員頁有一層 API 快取）。開該隊球隊頁核對：姓名、任期年份、前任戰績沒有跑到新帥名下。
 
 **逐場怎麼算**：延賽算實際開打日；保留賽算**打完那天**的總教練；和局計入和局、不進勝率；季後賽不計入勝敗，只計「季後賽」次數。
 休季登記的新帥顯示隔年「尚未出賽」，上一季戰績留在前任；封王後沒打的備用場不算剩餘賽程，封王當天起就算休季。
@@ -755,7 +737,7 @@ lane 照樣啟動、印出 `held_no_policy` 並回 0；二軍發布端是 system
 **投打對戰不在這裡**：2027 投打對戰（本季與生涯）不由賽季寫入 lane 更新，已移出 #478，由 [#510](https://github.com/ruan6047/cpbl-analytics/issues/510) 決定；做完下面的步驟，對戰資料仍停在既有內容。
 lane 另有兩個需求方已接受的限制（[裁定留言](https://github.com/ruan6047/cpbl-analytics/issues/478#issuecomment-7983351019)）：比分分項可能分錯、當季 SABR 可能照舊數字算，條件與影響見 `ops/vps/README.md`〈賽季寫入 lane〉的「已知限制」。
 
-**前提**：已過 1 月 1 日；需求方核准；依 vNext 取得正式庫與 VPS 的資源租用；避開 VPS 10:05–13:30 與主站部署。以下 `<年>` 是新球季、`<上季>` 是前一年。
+**前提**：已過 1 月 1 日；需求方核准；依 vNext 取得正式庫與 VPS 的資源租用；避開 VPS 10:05–13:30 與主站、CPBL 部署。以下 `<年>` 是新球季、`<上季>` 是前一年。
 需求方只核准與告知球場已公布，操作都由該卡執行者做。
 
 **2027 年的日期**（一軍開幕 2027-03-27）：
@@ -804,7 +786,7 @@ lane 另有兩個需求方已接受的限制（[裁定留言](https://github.com
 順序是：a、b → 步驟 1（備份）→ c → 步驟 2（含〈2026 併入基底〉）→ d → e～h → 步驟 5～7。步驟 3、4 併在 g、h 裡做。
 
 a. **開工前的檢查**（WP6 步驟 0，唯讀）：
-   - 已取得正式庫與 VPS 的資源租用；主站沒有部署在跑，而且含這一版程式的主站部署已完成；`locks/` 下沒有任何鎖、沒有 `cpbl393-` 開頭的容器。有不認得的鎖就停，不刪。
+   - 已取得正式庫與 VPS 的資源租用；主站與 CPBL 都沒有部署在跑，而且線上後端已是含這一版程式的版本（`/api/info` 的 `version`）；`locks/` 下沒有任何鎖、沒有 `cpbl393-` 開頭的容器。有不認得的鎖就停，不刪。
    - 找出主機上寫死 2026 的檔：`<根>` 的各子目錄（不含 `weekly-pitches-vps/`、`lane-478/`）、各發布端環境檔指到的檔、`/var/lib/cpbl393-feature-publish/vps-code*`、
      對戰摘要的 `vps-code*`，列出含 `2026` 的檔與行，各檔雜湊對本機副本。
      主機掛載檔裡有寫死年份的判斷式：二軍啟用檔先不放，該檔修好再放，lane 與一軍照做；在共用映像裡：那個發布端的步驟停下，回規劃。
@@ -823,7 +805,12 @@ c. **重看自動編號有沒有落後**（WP6 步驟 2，備份之後）：各�
 d. **建首頁切回要用的表**（WP6 步驟 6，備份與步驟 2 都完成之後）：對正式庫**只套** `migrations/080_season_reopen.sql` 這一支，不執行整套 migrate。
    套完讀回：`cpbl.season_reopen` 存在、5 個欄位（`league`、`season`、`reopened_at`、`revoked_at`、`note`）與主鍵（`league`、`season`）相符、**沒有任何列**。
    套之前表就已存在但結構不同：停，不刪表，回報。切回紀錄這時不寫，03-26 才寫（步驟 7）。
-e. **建 lane 映像**，核對來源版本；共用 `compose.yml` 釘的發布端映像不動。磁碟可用少於 10 GB 就停。
+e. **取 lane 映像**：不另外建，直接用線上的後端映像，另取一個固定標籤，之後部署清舊映像時才不會被刪。共用 `compose.yml` 釘的發布端映像不動。磁碟可用少於 10 GB 就停。
+   ```bash
+   docker tag "$(docker inspect -f '{{.Image}}' prod_cpbl_api)" cpbl-season-lane:<年>
+   docker image inspect -f '{{.Id}}' cpbl-season-lane:<年>       # 寫進 image-id 的值
+   docker inspect -f '{{.Config.Image}}' prod_cpbl_api           # 標籤就是來源 commit，要核對
+   ```
 f. **建 `lane-478/`** 並放入 `ops/vps/season-lane/` 的 `run.py`、`compose.season*.yml`、`model-data/` 與 `image-id`（新映像的編號），逐檔核對雜湊；
    用 `docker compose … config` 確認 lane 指到新映像、發布端仍是舊映像、共用 `compose.yml` 的雜湊沒變。再量一次上限：把 b 的指令改成下面的開頭，後面不變。
    ```bash
@@ -843,7 +830,7 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
    docker ps --filter name=cpbl393-                 # 要是空的
    systemctl list-units 'cpbl393-*' --state=activating,active --type=service    # 沒有正在跑的寫入工作
    ```
-   主站正在部署也算有人在跑：部署會用同一個名稱建一個**空的**鎖目錄。
+   CPBL 正在部署也算有人在跑：這時 `refresh.lock` 是指向 `cpbl-deploy` 的連結，不是目錄。部署中斷留下的，下一次按 Deploy 的 `restart` 或 `rollback` 會自己清掉（§7.3），不要手動移。
 2. **看鎖是誰的**：鎖在共用 `compose.yml` 掛到 `/app/logs` 的主機目錄下的 `locks/refresh.lock`。
    ```bash
    ls -lan --time-style=full-iso <狀態目錄>/locks/refresh.lock; cat <狀態目錄>/locks/refresh.lock/kind
@@ -1084,11 +1071,11 @@ gunzip -c "$HOME/Library/Application Support/cpbl-analytics/backups/cpbl-prod-<t
   'cd /opt/personal-website && set -a && . ./.env && docker exec -i prod_pg psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME"'
 ```
 
-production migration 由已部署的 `prod_cpbl_api` 映像執行；若 local main 已有 migration 修正、
-production 映像尚未部署，先停止同步並完成正常 main deploy，不得跳過 migration 或臨時改 DB。
+production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一次性容器內，只跑這次新增的檔。local main 已有新 migration、
+正式站還沒部署時，先停止同步並完成部署，不得跳過 migration 或臨時改 DB。
 
 > **#357 `game_livelog_extra`（migration 079）**：本機寫入端每場先刪後寫；它是本機衍生、
-> 正式站無獨立 writer。上線順序：本機先套 079 → 合併 → **下一次每日鏈前完成主站部署**
+> 正式站無獨立 writer。2026-10 當時的上線順序（紀錄，不是現行步驟；現行見 §7.3）：本機先套 079 → 合併 → **下一次每日鏈前完成主站部署**
 > → 部署成功後主 checkout 才跟上 main（主 checkout 一跟上，寫入端就寫附加表；正式站的表要等
 > 已部署映像在同步時建立）。同步：完整鏈（WITH_DETAIL）在 `game_livelog` 之後以 `mirror_table`
 > 整表鏡像（`sync_livelog_extra`）；本機 0 列時略過、**不清空 prod**（本機刻意清空要人工處理）；
@@ -1320,10 +1307,10 @@ uv run --locked --group typecheck --group scrape basedpyright   # 型別檢查�
 - **路由快照**：新增 API 端點須同步更新 `tests/test_route_snapshot.py` 的 EXPECTED。
 - **bug 修復**：修復測試必須先對缺陷版本**跑紅**再轉綠，紅證據記入交付。統計／ML 變更「先跑紅」不適用，改依規劃寫明的紅線（違反即退回）驗證。
 - **新 worktree**：先 `cd web && npm install`，否則 tsc／npm test 全紅是缺 node_modules 假象非缺陷；後端 `uv run` 會自動建 venv。
-- **型別檢查（#414）**：basedpyright basic 對 `src/`（設定在 `pyproject.toml` `[tool.basedpyright]`），既有錯誤凍結在 `.basedpyright/baseline.json`，只有不在 baseline 的新錯誤會 rc≠0。**一律用上面那行的兩個 `--group`**：baseline 是在 uv.lock 的 dev＋scrape＋typecheck 環境產生的，少了 scrape（playwright）結果會不同（542 vs 540）。時間（2026-11-02 實測）：本機約 26–28 秒（Linux x86_64、4 vCPU 容器，比對 3 次）；CI `typecheck` job 29 秒，其中 basedpyright 20 秒、`uv sync` 2 秒（[run 41414779519](https://github.com/ruan6047/cpbl-analytics/actions/runs/41414779519)），與 api job 並行。**非 required check**：依 #414 裁定先當一般 CI job，穩定一個月後另裁；ruleset 的 required context 仍只有 `api`、`web`（§7.2.1）。
+- **型別檢查（#414）**：basedpyright basic 對 `src/`（設定在 `pyproject.toml` `[tool.basedpyright]`），既有錯誤凍結在 `.basedpyright/baseline.json`，只有不在 baseline 的新錯誤會 rc≠0。**一律用上面那行的兩個 `--group`**：baseline 是在 uv.lock 的 dev＋scrape＋typecheck 環境產生的，少了 scrape（playwright）結果會不同（542 vs 540）。時間（2026-11-02 實測）：本機約 26–28 秒（Linux x86_64、4 vCPU 容器，比對 3 次）；CI `typecheck` job 29 秒，其中 basedpyright 20 秒、`uv sync` 2 秒（[run 41414779519](https://github.com/ruan6047/cpbl-analytics/actions/runs/41414779519)），與 api job 並行。**非 required check**：依 #414 裁定先當一般 CI job，穩定一個月後另裁（§7.2.1）。
   - 本機修掉 baseline 內的錯誤時，工具會自動縮小 baseline（輸出 `went down by N`），連同修正一起 commit。新程式遇第三方存根誤報，用逐行 `# pyright: ignore[<規則>]` 並附理由，⛔ 不全域關規則。
   - **漂移重產**（basedpyright 或依賴升版，含 Dependabot 群組 PR）：在**不改 `src/` 的 commit** 單獨跑 `uv run --locked --group typecheck --group scrape basedpyright --writebaseline`，只 commit baseline，body 記工具輸出的 `went up/down by N` 與規則數變化。⛔ 不在含程式改動的 commit 重產、⛔ 不用重產吞掉新程式碼的錯誤。程序見 §7.2.2。
-- **CI**（`.github/workflows/ci.yml`）：api job 跑 ruff＋pytest，web job 跑 tsc＋npm test，typecheck job 跑上面的型別檢查（非 required）；CI 不部署（部署見 §7.3）。
+- **CI**（`.github/workflows/ci.yml`）：api job 跑 ruff＋pytest，web job 跑 tsc＋npm test，typecheck job 跑上面的型別檢查（非 required）。只在 PR 上跑，依改動決定跑哪些（§7.2.1）；CI 不部署（部署見 §7.3）。
 
 **DB 契約測試（預設 skip，改對應 ingest 前必須手動實跑一次）**：
 
@@ -1347,169 +1334,34 @@ EDITORIAL_TEST_DATABASE_URL=postgresql://cpbl:cpbl@localhost:5433/cpbl_data_edit
 
 **術語**：kind_code、island、幽靈島、GO/FO、保留賽等跨檔語意見 [`reference/GLOSSARY.md`](reference/GLOSSARY.md)，勿依單檔註解腦補。
 
-### 7.2.1 合併到 main（required check 已生效，2026-08-22）
+### 7.2.1 合併到 main
 
-main 有 ruleset `main must be green`（id `21194141`），required context 是 **`api` 與 `web` 兩個**。
-`bypass_actors` 為空、`current_user_can_bypass` 為 never——**沒有人可以繞過，包含需求方**。
+main 的 ruleset `main must be green`（id `21194141`）要求 `api`、`web` 兩個檢查通過，而且分支要先跟上 main。沒有人可以略過，包含需求方。
 
-⚠️ 該 ruleset 另帶 `strict_required_status_checks_policy: true`（要求分支與 base 同步），
-但**在下面這條 ff-only 程序上它構造上碰不到**：分支若落後，`git push` 會先被 git 自己以
-`non-fast-forward` 擋下（實測 2026-08-22，`remote:` 的規則訊息完全沒出現）；分支若不落後，
-strict 的條件本來就成立。⇒ **它只在走 PR merge 時才有作用，而本程序不走那條。**
-⛔ 不要把它讀成「本流程多了一道保護」。
+- **CI 只在 PR 上跑**，測的是「合併到 main 之後的結果」。沒開 PR 的分支不會跑；要先看結果就開草稿 PR。
+- **main 的檢查依據就是那個 PR**：分支沒跟上 main 不能合併，所以合併後的 main 等於測過的內容。合併後不再跑一次，main 的 commit 上沒有檢查紀錄是正常的。
+- **只跑和改動有關的檢查**。由 `changes` 工作執行 `scripts/change_scale.py` 判斷；判斷失敗、遇到不認得的路徑，或改到 `ci.yml`、`change_scale.py` 自己時，全部照跑。
 
-**⛔ 沒有那兩個綠 check 的 commit 推不上 main。** 三個方向皆實測（2026-08-22）：
+| 工作 | 什麼時候跑 | 合併必要 |
+|---|---|---|
+| `api` | 一律跑。只改文件或前端時，後端測試只跑會讀 `docs`、`web`、`.wf` 與根目錄文件的檔案（當場搜尋，不維護名單）；其他改動跑全部 | 是 |
+| `web` | 改到 `web/`。沒跑時顯示略過 [skipped]，GitHub 視為通過 | 是 |
+| `typecheck` | 改到後端或型別檢查的基準檔 | 否 |
+| `image-build` | 改到後端映像、套件、Dockerfile 或部署程式 | 否 |
+| `secret-scan` | 一律跑 | 否 |
 
-| 情形 | 遠端回應 |
-|---|---|
-| 該 commit 上沒有 check | `- 2 of 2 required status checks are expected.` → 拒絕 |
-| 有 check 但紅 | `- Required status check "api" is failing.` → 拒絕（SHA `451a86de5bea425a438de4214a40157bb61662e5`，[run 32569531859](https://github.com/ruan6047/cpbl-analytics/actions/runs/32569531859)；該 SHA 的 check-runs 至今仍是 `api = failure`） |
-| 兩個都綠 | 推得上去 |
+`api`、`web` 兩個名稱不可改，也不可改成用路徑條件觸發整個 workflow：檢查沒有出現時，PR 會一直等。
 
-**⚠️ 分支頭的 check 名字不是 required 的名字。** `ci.yml` 的 name 表達式讓分支 push 產出的是
-`api (branch head)` / `web (branch head)`；不帶後綴的 `api` / `web` **只由 `pull_request` 事件與
-main push 產生**。⇒ **不開 PR 就永遠拿不到 required 的名字。**
-
-#### 合併程序（需求方 2026-08-22 裁定採此案）
-
-⚠️ **本程序全程不 `checkout main`**，因為本專案是多 worktree 實況、主 checkout 已佔用
-`main`——在 feature worktree 執行 `git checkout main` 逐字得
-`fatal: 'main' is already used by worktree at '/Users/ruanruan/Dev/cpbl-analytics'`。
-⛔ **早期版本寫的 `checkout main` + `merge --ff-only` 在本 repo 從來就跑不起來**，那是憑
-記憶寫的、不是實跑序列。下面每一步都已逐一實測，證據見本節末。
+合併一律用 PR，每次都要需求方授權（[2026-12-25 裁定](https://github.com/ruan6047/cpbl-analytics/issues/512#issuecomment-8062774087)）。更新分支後 head 會變，要先核對新的 head 只多了 main 的內容，再用新 SHA 合併。
 
 ```bash
-set -euo pipefail   # ⛔ 少了它，第 1、2 步失敗後仍會往下跑，第 3 步就對「過期 SHA」判綠
-
-REPO=ruan6047/cpbl-analytics
-BRANCH="<branch>"   # ⚠️ 佔位符必須留引號，否則 < 會被當成重導向
-# ⛔ 這裡刻意沒有 PR=<N>：PR 編號由分支反查，見第 5 步
-
-# 1. 分支 push → 產生 api (branch head) / web (branch head)
-git push origin "$BRANCH"
-
-# 2. 開 PR → pull_request run 把 api / web 掛上「分支頭 SHA」
-#    （實測：merge ref 的 check-runs 是空的，所以掛的是分支頭不是 merge ref）
-#    ⚠️ --fill 不可省：非互動下逐字得
-#    `must provide --title and --body (or --fill ...) when not running interactively`
-gh pr create --base main --head "$BRANCH" --fill
-
-# 3. ⭐ 機械驗證兩個 required 都綠——⛔ 不是印出來讓人讀
-SHA=$(git rev-parse "$BRANCH")
-GREEN=$(gh api "repos/$REPO/commits/$SHA/check-runs" --jq '
-  [.check_runs[] | select(.name=="api" or .name=="web")] as $r
-  | (($r | map(.name) | unique) == ["api","web"])
-    and ($r | map(.conclusion == "success") | all)')
-if [ "$GREEN" != "true" ]; then echo "⛔ required check 未全綠，停"; exit 1; fi
-
-# 4. ⭐ refspec push——不需 checkout main，多 worktree 下照樣成立。
-#    非 fast-forward 時 git 自己會拒絕（`! [rejected] ... (non-fast-forward)`）；
-#    ⚠️ 被拒代表 main 已前進，先 `git rebase origin/main` 再從第 1 步重跑（SHA 會變）
-git push origin "$BRANCH:main"
-
-# 4b. ⭐ 把本地 main 追上——⛔ 少了這步，wfcli 的收尾守衛會擋掉 release。
-#     refspec push 本質上「不」更新本地 main ref（那正是它不需 checkout 的代價），
-#     而 merge_verified_local 比對的就是本地 main，會判 diverged 並以 rc=5 拒絕。
-#     兩條路互補、實測皆 rc=0：main 沒被 checkout 時直接更新 ref；被佔用時 git 會
-#     逐字拒絕（`refusing to fetch into branch 'refs/heads/main' checked out at …`），
-#     此時到「持有 main 的那個 worktree」快進。⛔ 不要假設它是主 checkout——那是
-#     未經驗證的前提，若該處在別的分支，merge 會把 origin/main 併進錯的分支。
-if ! git fetch -q origin main:main 2>/dev/null; then
-  # ⛔ 這裡不能用逐行解析。porcelain 對路徑是原樣輸出：含空白時 awk $2 只取第一段，
-  #    含換行時整筆紀錄會被拆成兩行、任何以行為單位的取法都拿不到完整路徑。
-  #    實測含換行的 holder 路徑：逐行版取到 '…/holder/main'、git -C 隨即 rc=128。
-  #    ⇒ 用 --porcelain -z（每筆屬性以 NUL 結尾）＋ read -r -d '' 逐筆讀。
-  MAINWT=""; w=""
-  while IFS= read -r -d '' rec; do
-    case "$rec" in
-      "worktree "*)            w=${rec#worktree } ;;
-      "branch refs/heads/main") MAINWT=$w; break ;;
-    esac
-  done < <(git worktree list --porcelain -z)
-  [ -n "$MAINWT" ] || { echo "⛔ 找不到持有 main 的 worktree，人工處理"; exit 1; }
-  git -C "$MAINWT" merge --ff-only origin/main
-fi
-
-# 5. ⭐ 兩層綁定後才關 PR。⛔ 不接受人工填入的 PR 編號——填錯的那張若剛好也是
-#    OPEN，第一層條件仍成立，就會關掉一張無關的 PR。編號一律由分支反查。
-git fetch -q origin
-if ! git merge-base --is-ancestor "$SHA" origin/main; then
-  echo "⛔ main 未包含 $SHA — 合併沒成功，⛔ 絕對不要關 PR"; exit 1
-fi
-PRJ=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
-        --json number,headRefName,headRefOid)
-case "$(echo "$PRJ" | jq 'length')" in
-  0) echo "本分支無 open PR（直推使 head 成為 base 祖先後 GitHub 會自動標 merged），不動"
-     exit 0 ;;
-  1) : ;;
-  *) echo "⛔ 本分支有多張 open PR，人工判斷，停"; exit 1 ;;
-esac
-BIND=$(echo "$PRJ" | jq -r --arg b "$BRANCH" --arg s "$SHA" \
-         '.[0] | (.headRefName == $b and .headRefOid == $s)')
-if [ "$BIND" != "true" ]; then
-  echo "⛔ 該 PR 的 head 與 $BRANCH@$SHA 不符，停"; exit 1
-fi
-gh pr close "$(echo "$PRJ" | jq -r '.[0].number')" --repo "$REPO"
+gh pr update-branch <PR>          # 落後 main 時才需要；會多一個 commit，檢查重跑
+gh pr checks <PR> --watch
+gh pr merge <PR> --merge --match-head-commit <審過的 head SHA>
+gh pr view <PR> --json state,mergeCommit    # 看到 MERGED 才算，不看上一個指令的退出碼
 ```
 
-⚠️ **第 3 步的保守方向是刻意的**：判準要求**同名的每一筆** check-run 都 success。
-若 API 同時保留舊的 failure 與 re-run 後的 success，判準會回 `false`——**即使 GitHub
-自己可能已依最新一筆放行**。⛔ 這不修：判準寧可多擋一次讓人回頭看，也不要因為選錯
-「哪一筆才算數」而放行一次不該過的合併。要通過就把失敗那筆 re-run 到綠、或推一個新
-commit。⚠️ 本 repo 的歷史裡**沒有**同名 check 一紅一綠並存的實例，⇒ 該情境是依
-API 語意推的，**未實測**。
-
-⚠️ **第 3 步為什麼不能寫 `length == 2`**：一個 commit 若同時經過分支 push 與 main push，
-`api`／`web` **各會出現兩次**——實測 `113f029a` 上 `total_count = 6`（`api` ×2、`web` ×2、
-`api (branch head)`、`web (branch head)`）。`length == 2` 會**否決一個完全綠的 commit**。
-判準必須是「兩個名字都在 **且** 全部 success」，⛔ 不是「剛好兩筆」。
-
-⚠️ **第 5 步為什麼不留 `PR=<N>` 這個輸入**：留著它、再加一道「比對 headRefName」的檢查，
-擋得住的只是「檢查有跑」；填錯的那張若剛好也是 OPEN，第一層 `--is-ancestor` 條件**照樣成立**。
-⇒ 把編號改成由 `--head "$BRANCH"` 反查，**填錯這件事在構造上就不存在了**。
-
-**逐步實測證據**（2026-08-22，皆以 `git rev-parse` 取得的真實 SHA）：
-
-| 測項 | 輸入 | 實得 |
-|---|---|---|
-| 第 3 步判準 vs 全綠 | `113f029a12928097e3d56a85e172daf9c830ed89` | `true` |
-| 第 3 步判準 vs 紅 | `451a86de5bea425a438de4214a40157bb61662e5` | `false` |
-| 第 3 步判準 vs 無 check | `1c3bc2ecf9ed2ac8837bec2226eb455a3ab06ce2`（`total_count=0`） | `false` |
-| 第 4 步 refspec push（feature worktree，main 被主 checkout 佔用） | `git push --dry-run origin HEAD:main` | `113f029a..31e97938  HEAD -> main` |
-| 第 5 步條件 vs 未合併 SHA | `31e97938…` | 判「未合併」⇒ 不關 PR |
-| 第 5 步條件 vs 已合併 SHA | `113f029a…` | 判「已合併」⇒ 才允許關 PR |
-| 第 5 步綁定 vs 分支對＋SHA 對 | `ai/opus-5/OPS-CPBL-MERGE-GATE1` @ `8bd77018…` | `BIND=true` ⇒ 才會關 PR #170 |
-| 第 5 步綁定 vs 分支對＋SHA 錯 | 同分支 @ 舊交付 `31e97938…` | `BIND=false` ⇒ ⛔ 停，不關 |
-| 第 5 步綁定 vs 分支無 open PR | `ai/opus-5/DOC-ROADMAP-OPEN-DEFAULT-STALE1` | `length=0` ⇒ `exit 0`，不關 |
-
-⚠️ **未驗到**：第 4 步的 `--dry-run` **不證明 ruleset 會放行**。ruleset 對 refspec push 的
-三個方向已於前次探針實測（無 check → 拒、紅 → 拒、綠 → 過），但那三次與本表的
-`--dry-run` 是**不同次執行**，⛔ 本表不宣稱它們是同一次取證。
-
-**⚠️ 為什麼不用 GitHub 的 merge 按鈕**：⛔ **那條路在本 repo 從未實測過**——判斷它可行的
-依據是姊妹 repo `ai-workflow` 於 2026-08-22 在同型 ruleset 下的三次 PR merge 全部成功，
-且其 merge commit 上只有 1 個 check（來自 merge 之後的 main push）⇒ 推得 ruleset 評估的是
-PR head 而非 merge 結果。**那是推論，不是本 repo 的觀測。**
-
-**不採用它是需求方 2026-08-22 的政策選擇，⛔ 不是因為它被證明比較差。** 政策至今未變更；
-是否改用 merge 按鈕須由需求方另行裁定。
-
-> **舊制歷史（#193 起已無現行檢查支撐）**：當時的理由建立在舊制 commit trailer 守衛
-> `tests/test_commit_trailers.py`——它只檢 `main..HEAD`，故 GitHub 產生的 merge commit 不受檢；
-> ff-only 直推不新增 commit，merge 按鈕則會新增一筆只能靠人檢查 trailer 的 commit（當時即註明
-> 「這是偏好，不是安全性判決」）。該守衛屬舊流程，已於 #193 自 active test suite 移除，⛔ 不再是現行檢查。
-
-**⛔ 本機 `--no-ff` merge 後直推已不可行**（本 repo 2026-08-10～08-17 做過 14 次）：那個 merge commit
-是新 SHA、沒有任何 check。實測（2026-08-22，雙親 merge commit）遠端逐字回：
-
-```
-remote: error: GH013: Repository rule violations found for refs/heads/main.
-remote: - 2 of 2 required status checks are expected.
- ! [remote rejected]   HEAD -> main (push declined due to repository rule violations)
-```
-
-**⚠️ PR 被自動標記為 merged 不代表有人按了 merge 按鈕**：直推使 head 成為 base 的祖先時，
-GitHub 會自動標記。判斷是否經 PR 合併要看 `gh api repos/.../commits/<sha>/pulls` 與 commit 的雙親數。
+合併後把停在 `main` 的主 checkout 快進：`git -C ~/Dev/cpbl-analytics pull --ff-only`。舊的直推 main 做法要求 PR 上的 `api`、`web` 都是 success；現在純文件或純後端的 PR，`web` 會是 skipped，照舊步驟會卡住，所以不再使用。原文見 `git show 350310b3:docs/AI_RUNBOOK.md`。
 
 ### 7.2.2 Dependabot 月更 PR 操作清單（#418）
 
@@ -1522,7 +1374,7 @@ GitHub 會自動標記。判斷是否經 PR 合併要看 `gh api repos/.../commi
 REPO=ruan6047/cpbl-analytics
 gh api "repos/$REPO/pulls?state=open&per_page=50" \
   --jq '.[] | select(.user.login=="dependabot[bot]") | "#\(.number)\t\(.head.sha[0:7])\t\(.head.ref)\t\(.title)"'
-SHA=<head sha>   # 每張看 pull_request 事件掛上的 check；分支頭那份叫 `api (branch head)`，不算
+SHA=<head sha>
 gh api "repos/$REPO/commits/$SHA/check-runs?per_page=50" \
   --jq '.check_runs[] | select(.name=="api" or .name=="web" or .name=="typecheck" or .name=="secret-scan") | "\(.name)\t\(.conclusion)\t\(.html_url)"'
 ```
@@ -1556,7 +1408,7 @@ git commit -m "chore: regenerate basedpyright baseline for <dep> bump"          
 - 根因在本專案型別標註／測試抓法 ⇒ 在 Dependabot 分支推一個不改行為的獨立 commit（先在 main 的 worktree 套同改法確認也綠），CI 轉綠後
   照步驟 2 驗、步驟 5 合。
 
-**5 · 合併**：沿 §7.2.1 程序，`BRANCH` 填 Dependabot 分支名（先 `git fetch origin "$BRANCH"`），⛔ 不用 merge 按鈕。分支落後 main
+**5 · 合併**：沿 §7.2.1 程序。分支落後 main
 （PR 的 `mergeable_state` 為 `behind`）先在 PR 留言 `@dependabot rebase`、等 check 重綠；兩張都改 `ci.yml` 的 actions PR 一張合完、等另一張
 rebase 綠再合。
 
@@ -1583,13 +1435,81 @@ groups／ignore 從零開 PR。ignore 條目寫法（理由與回看月份只寫
 Dependabot → 該生態系「Check for updates」（備援；未實測，第一次用過把結果寫回本小節）；仍沒有 ⇒ 等下月排程，月更卡紀錄如實寫
 「本月以關結案、新分群下月驗證」。
 
-### 7.3 部署 = push-to-deploy（在主站操作）
-1. 本 repo：commit + push（CI 只跑 lint + tsc，**不部署**）。
-2. 主站 `~/Dev/PersonalWebsite`：`apps/subprojects/cpbl-analytics` checkout 到新 commit → `git add` 該 submodule → commit（**只動 submodule 一行**，勿夾帶主站其他未提交變更，VPS 是 `git reset --hard origin/main`）→ push。
-3. 主站 CI 成功 → `deploy.yml` 自動 SSH 到 VPS：`submodule update` + `docker compose -f docker-compose.prod.yml build/up` + 健康檢查 + nginx 重啟。約 12 分鐘（build 兩個映像）。
-4. 監看：`gh run list --workflow Deploy`；驗證：`curl https://cpbl.ruan-ruan.com/api/info`。
+### 7.3 部署（#512）
 
-> 純前端版面微調期間先不部署（見記憶 `no-deploy-during-layout-tweaks`），累積到滿意再一次上線。
+部署只有一個入口：本 repo 的 GitHub Actions〈Deploy〉，手動觸發。合併不會自動部署；主站部署也不會更新或重啟 CPBL。**按之前要有需求方授權。**
+
+**怎麼按**
+
+1. 看這次會一起上線什麼。線上版本就在這兩個網址裡，前後端可以不同版：
+   ```bash
+   curl -s https://cpbl.ruan-ruan.com/api/info | jq -r .version     # 後端
+   curl -s https://cpbl.ruan-ruan.com/version.txt                   # 前端
+   git fetch -q origin
+   git log --oneline --first-parent <線上版本>..origin/main
+   python3 scripts/change_scale.py <線上版本> origin/main            # 規模、要換哪一邊、有沒有 migration
+   ```
+2. GitHub 網頁 → Actions → Deploy → Run workflow，欄位都不用改，按下去就是把 main 最新版上線。指令版：`gh workflow run deploy.yml`。
+3. 看那次 run 的摘要，**綠色也要看**。成功時會寫「已更新」與線上的前後端版本；「不必部署」代表什麼都沒動。後面還有別的話就照做，尤其是「寫入鎖可能還沒放掉」。紅字就照〈失敗怎麼看〉。
+
+流程自己比對線上與目標：只換有改的那一邊，沒差別就不部署。第一次切換從開始到完成約 3 分鐘；有 migration 時要先備份，估計再多 2 到 3 分鐘。
+
+**四種模式**（`mode`）
+
+- `deploy`：更新。`sha` 空白＝main 最新。有 migration 時要勾 `allow_migration`，沒勾會停下並列出檔名。`base` 只有第一次切換用過，留空。
+- `rollback`：換回上一版。
+- `restart`：同一版重開三個容器。主站 `.env` 的資料庫或 Redis 帳密換過之後要按一次，否則容器仍用舊的。
+- `status`：只看現況，不動任何東西。看得到線上版本、上一版、容器健康、寫入鎖是誰的，以及上一次結果。
+
+**什麼時候不能按**
+
+- 台北 09:45–12:30（週一到 13:30）是每日更新時段：要換後端的 `deploy` 與 `restart` 會被擋下。`rollback` 不擋，但可能讓當天更新少跑一次，出事才用。只換前端不受限。
+- 主站或 CPBL 正在部署：會被擋下，約 5 分鐘後再按。
+- 有人正從 Mac 直接寫正式庫：程式擋不住，要先確認沒有。
+- 主站部署也請避開同一個時段：它會先備份整個資料庫（約 150 秒），更新裡「清空重建」的步驟要等備份做完，備份也可能拍到更新做到一半的資料。
+
+**失敗怎麼看**
+
+**部署出問題時，只有兩種情況按 `rollback`，其他一律先按 `status`。** `status` 要等 `busy` 是 `false` 才算數，部署進行中看到的不是結果。
+
+- (a) 主機的訊息（run 裡的，或 `status` 的 `last.message`）明確叫你按，例如「網站可能停擺…rollback」「部署途中被中斷」。照著按卻被擋下、訊息說「再按一次」，也算。
+- (b) 這次 run 是 `deploy`，網站不正常，而且線上是這次剛裝的新版、`previous` 是裝之前的版本。
+
+(b) 要拿這次 run 核對：〈決定要更新什麼〉那一步印的「線上 → 目標」（前 7 碼），有換的那一邊，目標要等於 `status` 的 `api` 或 `web`，線上要等於 `previous` 的同一欄；`last.at`（`date -r <整數秒>` 換成時間）要在這次 run 開始之後（run 被取消或逾時時，主機仍會自己做完，時間可能比 run 結束還晚）。有一項對不上就不按。按 `restart` 或 `rollback` 之後網站不正常，不適用 (b)，找人處理。
+
+由上往下，對到第一列就照做：
+
+| 看到 | 網站 | 做什麼 |
+|---|---|---|
+| 「網站可能停擺」「部署途中被中斷」 | 可能停了 | 規則 (a) |
+| 「已自動換回原本的版本」 | 停在按之前那版 | 修好原因，或在 main 撤銷改動，再 `deploy` |
+| 「已自動換回上一版」 | 照常 | 修好再 `deploy` |
+| 「仍沒恢復正常」「從外面看不對」「不知道結果」，或 run 被取消、逾時 | 不確定 | 先開網站、按 `status`，再照規則；不符合規則而網站不正常，就找人處理 |
+| 其他「沒有更新」「停在…」「沒有收到指令」 | 和按之前一樣 | 照訊息做；「再按一次」就是用同一個 mode |
+
+**「寫入鎖可能還沒放掉」綠色的 run 也會出現**，會擋住每日更新和賽前看點，要照訊息處理。之後按 `status`：`writer_lock` 開頭的名稱還是 `cpbl-deploy`，就是還沒放掉（部署進行中除外）。
+
+公開的 run 不含細節。原因在主機的 `/opt/cpbl/deploy.log`（前一次是 `deploy.log.old`），起不來的容器紀錄在 `/opt/cpbl/failed-logs/`。
+
+**退回**
+
+- 按 `rollback` 回到上一版，不用重建映像。主機只留目前與上一版；再按一次會換回來。
+- `rollback` 從第二次換版之後才有版本可退：2026-12-25 第一次切換的上一版在主站，已經移除。沒有版本可退時，就在 main 撤銷改動再 `deploy`。新版起不來時的自動換回，與部署中斷後的 `rollback`，不受影響。
+- 一次部署多張卡，退回時會一起退。只想退其中一張，就在 main 撤銷那張再 `deploy`。
+- 資料庫不會倒退，所以 **migration 只能新增檔案，而且舊版程式在新結構上也要能跑**。刪欄位、改型別、大量改資料要獨立開卡。
+- 改資料庫前會先備份整個 `cpbl` schema，放主機 `/opt/cpbl/backups`，留最近 3 份。要不要還原由需求方決定並另外授權，程式不會自己還原。
+
+**改過 `ops/deploy/cpbl-deploy`**：合併後要由需求方在 Mac 的主 checkout 執行 `bash ops/deploy/install.sh`，主機才會換成新的。不碰網站，可以重跑。沒重跑時，Deploy 會出現「主機上的部署程式和 main 不同」的警告。
+
+**已接受的風險**（需求方裁定：[一](https://github.com/ruan6047/cpbl-analytics/issues/512#issuecomment-8049304894)、[二](https://github.com/ruan6047/cpbl-analytics/issues/512#issuecomment-8050968301)、[三](https://github.com/ruan6047/cpbl-analytics/issues/512#issuecomment-8053273423)）。都要部署程式剛好在那一刻被砍掉（主機重開、記憶體不足、強制結束）才會發生：
+
+1. 換後端前的準備階段被砍：網站照常，但賽前看點與每日更新會一直失敗。按 `rollback` 恢復。
+2. 舊容器剛刪、新容器還沒建時被砍：網站停到有人處理。按 `rollback` 恢復。
+3. 退版可能裝回壞的那版：新版在主機上看似正常、從外面看不正常而退版，又剛好在記下結果前被砍，再按 `rollback` 時舊版也起不來。網站會停在有問題的新版，`rollback` 沒有用；在 main 撤銷那次改動再 `deploy`。
+
+另外，換後端的那段時間，剛好排到的賽前看點或補冠軍會失敗一次，下一次排程會自己補上。
+
+純前端的版面微調，累積到滿意再一次上線。
 
 ---
 
@@ -1597,6 +1517,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 | 陷阱 | 事實 / 對策 |
 |---|---|
+| **部署失敗** | 要不要按 `rollback` 只看 §7.3〈失敗怎麼看〉開頭的規則；不符合就先按 `status`。按錯可能把壞的新版裝回去。綠色的 run 也要看摘要。 |
 | **VPS 來源邊界** | `www.cpbl.com.tw` 機房 IP 被擋，仍維持本機爬＋同步；stats 只有經 T4 核可且 exact allowlist 的隔離 observer／worker 可在 VPS 執行（§3），不可泛化為任意官網爬蟲。 |
 | **爬蟲失敗連續重跑** | HiNet 節流會升級，症狀惡化。冷卻 15–20 分再單次重試；排查照 `CPBL_SITE_MAP.md` §5 |
 | **「找不到 token」偶發** | 多半是挑戰未過（機率性），非官網改版；`page_html(require=)` 會自癒。冷卻後仍 100% 失敗才是改版 |
@@ -1764,6 +1685,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
   `scrape-daily.sh` 的 EXIT trap 在狀態檔寫完後以同一支 `prod_availability.py sentinel` 補跑一次（約 2 分鐘、判準相同），log 有「可用性補位」一行。
   兩者以 refresh 寫的 marker（`DAILY_SENTINEL_MARKER`）互斥：refresh 寫成功才啟動自己的哨兵、寫不進去就交給補位，同一次執行只送一個；
   補位等待上限 240 秒：逾時送 SIGTERM（哨兵以偵測器失敗告警），寬限 20 秒仍未結束就 SIGKILL（該次沒有告警，由 check 逾時涵蓋），最壞持鎖約 4.5 分鐘；不改離開碼與狀態檔。75／64／`--help` 不補位（鏈本身沒執行）。
+  **現況（#512 查證）**：Mac 每日鏈停用、主站部署後的探針也隨 CPBL 移出主站而移除後，repo 內已沒有任何會自動執行的程式回報這個 check。部署流程自己會從外面核對網站，不靠它。
 - 四類對應：失敗（exit 非 0）立即 down；中斷（有 start、沒有結束）與整天沒跑在期限（registry `.alert.deadline`，見 `docs/SCHEDULE_TIMELINE.md` §1.1）down；延後＝期限先 down，之後成功 ping 到達時服務端再寄一則恢復通知。
 - 已知盲區：取鎖失敗（75）、參數錯誤（64）、start 寫入失敗（70）都發生在 `start` 之前，不立即送，由 `.alert.deadline` 期限涵蓋（規劃 2 §4.1）。
   ping 的結果只寫一行到 launchd stderr（`alert ping:<訊號> check=daily ok|failed|skipped`），金鑰與 URL 已遮罩。

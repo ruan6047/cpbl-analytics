@@ -172,7 +172,7 @@ def test_site_broken_from_outside_rolls_back(host):
     assert code == 1 and "已自動換回上一版" in out
     assert host(BROKEN="until-rollback", LOST="connection")[::2] == (1, sent)  # 斷線後才取到結果也一樣
     code, out, _ = host(BROKEN="always")
-    assert code == 1 and "請立刻處理" in out
+    assert code == 1 and "退回後仍沒恢復正常" in out and "主機回報：m" in out and "可能停擺" not in out
 
 
 def test_rollback_to_the_old_site_needs_a_successful_response(host):

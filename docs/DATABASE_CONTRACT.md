@@ -9,7 +9,7 @@
 | DB 引擎／版本 | PostgreSQL 17；所有應用物件位於 `cpbl` schema |
 | 存取層／migration 工具 | psycopg3 raw SQL；冪等 `migrations/*.sql`，由 `cpbl.db.migrate()` 依序執行 |
 | 本機 migration runner | `uv run cpbl-backfill`；LightGBM 訓練不屬 migration，於 API 容器內執行 |
-| 正式 migration runner | `prod_cpbl_api` 容器內的 `cpbl.db.migrate()`；僅 main 已審核 source SHA 的部署鏈可執行 |
+| 正式 migration runner | CPBL 部署流程的 `python -m cpbl.deploy_migrations`（Runbook §7.3），在新版映像的一次性容器內只跑這次新增的檔；正式庫不得執行整套 `migrate()` |
 | 共享資源協調 | vNext 資源租用（`rules/core/github.md` §6）；Project #10 `Resource` 欄只記當前占用，不是鎖 |
 | Secret 來源 | 本機 `.env` 與正式環境受保護設定；文件與 git 不記錄值 |
 
@@ -44,7 +44,7 @@ migration_phase: none | expand | migrate | contract
 |---|---|---|---|
 | Fresh DB rehearsal | `docker compose up -d db` 後 `uv run cpbl-backfill` | migrations 可重跑、相關測試與資料對帳通過 | 停止 merge；保留輸出並依卡片復原方案處理 |
 | Local shared DB | 取得共享本機 DB（`db:local:schema`）的資源租用後執行 | migration ID、前後 schema／筆數對帳記入卡片 | 依 migration 的可逆性回復；不可逆操作先人工 sign-off |
-| Production | main 部署鏈在 `prod_cpbl_api` 執行 migrate | source SHA、migration ID、時間、健康檢查與 API smoke test 均記錄 | 依 Runbook §3 先前備份還原 `cpbl` schema；停止後續部署 |
+| Production | 〈Deploy〉勾選 `allow_migration`：先備份整個 `cpbl` schema 並確認可讀，再套用、換版（Runbook §7.3） | Deploy run 成功，`/api/info` 是目標版本 | 套用失敗會整批取消，資料庫與網站不變；套用後換版失敗會換回舊程式，資料庫不倒退。要還原備份由需求方決定 |
 
 ## 5. 回滾與緊急處理
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# LIFECYCLE: standing · 常設工具——Deploy 工作流程每次部署都呼叫；不要刪
+# LIFECYCLE: standing · 常設工具——Deploy 與 CI 工作流程每次都呼叫；不要刪
 """依改動的檔案判斷部署規模：要不要部署、換哪一邊、有沒有 migration（#512）。
 
     python3 scripts/change_scale.py <改動前> <改動後>          # 給人看
     python3 scripts/change_scale.py <改動前> <改動後> --json   # 給部署流程
+    python3 scripts/change_scale.py <改動前> <改動後> --ci     # 給 CI：哪些工作要跑
 
 只看檔名，不看內容。表上沒有的路徑一律算「大」、兩邊都換。比對失敗就以錯誤結束，不猜。
 """
@@ -59,6 +60,21 @@ def classify(changes: list[tuple[str, str]]) -> dict:
             "migrations": sorted(new_migrations), "edited_migrations": sorted(edited_migrations)}
 
 
+def ci_jobs(paths: list[str]) -> dict[str, bool]:
+    """CI 各工作要不要跑。CI 設定或本檔有改、沒有改動可看，就全部照跑。"""
+    scale = classify([("M", path) for path in paths])
+    everything = not paths or bool({".github/workflows/ci.yml", "scripts/change_scale.py"} & set(paths))
+    return {
+        # 完整後端測試。只改文件或前端時，api 仍會跑讀得到這些檔案的測試。
+        "tests": everything or not all(re.fullmatch(r"docs/.*|\.wf/.*|[^/]+\.md|web/.*", path) for path in paths),
+        "web": everything or scale["web"] or any(path.startswith("web/") for path in paths),
+        "typecheck": everything or scale["api"] or any(path.startswith(".basedpyright/") for path in paths),
+        # 建映像並演練部署。
+        "image": everything or scale["api"] or scale["scale"] == LARGE
+        or any(path.startswith("tests/deploy/") for path in paths),
+    }
+
+
 def changed_files(before: str, after: str) -> list[tuple[str, str]]:
     out = subprocess.run(
         ["git", "diff", "--name-status", "--no-renames", "-z", before, after, "--"],
@@ -71,12 +87,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("before")
     parser.add_argument("after")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--ci", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = classify(changed_files(args.before, args.after))
+        changes = changed_files(args.before, args.after)
     except subprocess.CalledProcessError as error:
         print(error.stderr.strip(), file=sys.stderr)
         return 1
+    if args.ci:
+        for job, needed in ci_jobs([path for _, path in changes]).items():
+            print(f"{job}={str(needed).lower()}")
+        return 0
+    result = classify(changes)
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
         return 0

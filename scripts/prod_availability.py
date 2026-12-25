@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# LIFECYCLE: standing · 常設工具——每日鏈與主站部署都會呼叫；不要刪
+# LIFECYCLE: standing · 常設工具——Mac 每日鏈會呼叫；不要刪
 """正式站可用性偵測器（#353 WP4）：每日鏈哨兵（sentinel）＋部署後首請求探針（probe）。
 
 用法：
@@ -19,7 +19,8 @@ http=000 或耗時 ≥5s 即不合格；**樣本數 0 也是不合格**；4xx＝
 告警通道設定（值由需求方建立，本工具只讀鍵、從不印出值）：
   CPBL_AVAILABILITY_PING_URL  healthchecks check 的 ping URL。先讀環境變數，沒有才讀 --env-file 的同名鍵；
                               都沒有 ⇒ 只寫 log、不送（印出「未設定告警通道」）。
-只用 Python 標準庫：主站 GitHub Actions runner 直接以 python3 執行（不裝本專案依賴）。
+2026-12-25 起 Mac 每日鏈停用、主站部署也不再呼叫本檔（#512），目前沒有自動執行的來源。
+只用 Python 標準庫，直接以 python3 執行（不裝本專案依賴）。
 """
 
 from __future__ import annotations
