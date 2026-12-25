@@ -1359,7 +1359,7 @@ gh pr merge <PR> --merge --match-head-commit <審過的 head SHA>
 gh pr view <PR> --json state,mergeCommit    # 看到 MERGED 才算，不看上一個指令的退出碼
 ```
 
-合併後把停在 `main` 的主 checkout 快進：`git -C ~/Dev/cpbl-analytics pull --ff-only`。舊的直推 main 做法靠分支 push 的檢查，已不適用，原文見 `git show 350310b3:docs/AI_RUNBOOK.md`。
+合併後把停在 `main` 的主 checkout 快進：`git -C ~/Dev/cpbl-analytics pull --ff-only`。舊的直推 main 做法要求 PR 上的 `api`、`web` 都是 success；現在純文件或純後端的 PR，`web` 會是 skipped，照舊步驟會卡住，所以不再使用。原文見 `git show 350310b3:docs/AI_RUNBOOK.md`。
 
 ### 7.2.2 Dependabot 月更 PR 操作清單（#418）
 
@@ -1482,7 +1482,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 **退回**
 
 - 按 `rollback` 回到上一版，不用重建映像。主機只留目前與上一版；再按一次會換回來。
-- **現在還沒有可退的版本**：第一次切換的「上一版」在主站，已經移除。要等第二次換版之後，`rollback` 才能用。在那之前要退，就在 main 撤銷改動再 `deploy`。新版起不來時的自動換回，與部署中斷後的 `rollback`，不受影響。
+- `rollback` 從第二次換版之後才有版本可退：2026-12-25 第一次切換的上一版在主站，已經移除。沒有版本可退時，就在 main 撤銷改動再 `deploy`。新版起不來時的自動換回，與部署中斷後的 `rollback`，不受影響。
 - 一次部署多張卡，退回時會一起退。只想退其中一張，就在 main 撤銷那張再 `deploy`。
 - 資料庫不會倒退，所以 **migration 只能新增檔案，而且舊版程式在新結構上也要能跑**。刪欄位、改型別、大量改資料要獨立開卡。
 - 改資料庫前會先備份整個 `cpbl` schema，放主機 `/opt/cpbl/backups`，留最近 3 份。要不要還原由需求方決定並另外授權，程式不會自己還原。
