@@ -333,8 +333,8 @@ test("資料截至：取最近一筆有比分的場次；文案分辨有無季�
     { game_date: "2026-10-04", away_score: 3, home_score: 1 },
     { game_date: "2026-10-09", away_score: 0, home_score: 0 },
   ]), "2026-10-04");
-  assert.equal(journeyAsOfText({ recordedGames: 0, dataAsOf: "2026-10-04" }), "本站尚無季後賽果紀錄，本站賽果紀錄至 10/04");
-  assert.equal(journeyAsOfText({ recordedGames: 2, dataAsOf: "2026-10-10" }), "本站季後賽果紀錄 2 場，本站賽果紀錄至 10/10");
+  assert.equal(journeyAsOfText({ dataAsOf: "2026-10-04" }), "賽果紀錄至 10/04");
+  assert.equal(journeyAsOfText({ dataAsOf: null }), "尚無賽果紀錄");
 });
 
 test("#237 資料截至：2026 E 賽中部分比分不算完賽紀錄；歷史 E 照舊", () => {

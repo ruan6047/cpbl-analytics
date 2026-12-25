@@ -125,7 +125,7 @@ export function Serial({ items, className = "" }: {
 }
 
 /** 區塊標題（全站唯一一套）：字＋可選日期＋右側一條註記或資料時間；不加眉標、不加編號。 */
-export function SectionTitle({ children, as = "h2", size = "md", date, cue, meta, id, className = "" }: {
+export function SectionTitle({ children, as = "h2", size = "md", date, cue, meta, dot, id, className = "" }: {
   children: ReactNode;
   as?: "h1" | "h2" | "h3" | "div";
   /** md＝頁內第一層 20px；sm＝次標 16px。h1 一律 26px。 */
@@ -136,6 +136,8 @@ export function SectionTitle({ children, as = "h2", size = "md", date, cue, meta
   cue?: ReactNode;
   /** 靠右的資料時間／連結。 */
   meta?: ReactNode;
+  /** 標題旁的說明圖標（`InfoDot`，一區一顆）。 */
+  dot?: ReactNode;
   id?: string;
   className?: string;
 }) {
@@ -146,6 +148,7 @@ export function SectionTitle({ children, as = "h2", size = "md", date, cue, meta
         {children}
         {date != null && <span className="pm-d">{date}</span>}
       </Tag>
+      {dot != null && <span className="self-center">{dot}</span>}
       {cue != null && <span className="pm-cue">{cue}</span>}
       {meta != null && <span className="pm-meta">{meta}</span>}
     </div>

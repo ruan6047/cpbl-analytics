@@ -28,9 +28,9 @@
 1. **快速理解優先**：預設只給結論層，細節漸進揭露；數字不裸列（配 PR 條／色階／趨勢／均值對照）；每區塊回答一個問題（5 秒測試）。
 2. **四層底色（#218）**：`paper`（暖灰手札紙）→ `surface`（卡面）→ `surface-2`（卡內強調／滑過）→ `band`（表頭帶、頁籤帶、分段底）。分區用色塊與留白，少畫線；`line` 只留給必要分界。禁自定色票。
 3. **顏色必有語意，禁裝飾用色**：`accent`＝石油藍，只給互動／選取／焦點／郵戳／得分標記；`up/down`＝數據好壞（`down` 也是延賽・保留狀態章的紅字）；隊色只在隊伍印記，不鋪大面積。原 `amber`／`cpbl` 已退役（延賽・保留→`down` 狀態章、二軍・獎項→身分標籤）。同一語意全站同色。
-4. **誠實 UX**：預測附基準對照；資料缺口顯式標注；不做假精確（該 `—` 就 `—`，不補 0）。
+4. **誠實 UX**：預測附基準對照；資料缺口要標：畫面留短標記或驚嘆號，原因放提示（§3.6）；不做假精確（該 `—` 就 `—`，不補 0）。
 5. **一致元件語彙**：同概念全站同長相；新頁面先找既有元件，**禁平行發明**。
-6. **行動端一等公民**：375px 無橫向溢出＝鐵則（blueprint §8.3）；寬表 sticky 首欄或卡片化；觸控 ≥44px。
+6. **行動端一等公民**：375px 無橫向溢出＝鐵則（blueprint §8.3）；寬表 sticky 首欄或卡片化；觸控 ≥44px（例外：一排多個 `InfoDot` 用 `dense`，點擊範圍 24px）。
 7. **動效只表達狀態**：更新中＝狀態點脈動、轉為終場＝郵戳落章一次、滑過＝換色塊 150ms；不做進場編排；`prefers-reduced-motion` 時全部關閉。
 8. **感知效能**：skeleton/empty/error 三態統一；圖表 lazy；切換不塌陷（CLS）。
 
@@ -175,7 +175,7 @@
 | `Card` | `.card` 唯一事實來源（#218：surface 卡面色塊 + 4px 圓角，不畫框、不加陰影）。`padding` 預設 `p-4` 可覆寫；`teamColor`/`hoverable` 啟用隊色 hover 光暈。**全站禁再手寫 `rounded-xl border border-line`** | default / hover（隊色）。例外：`DataTable`/`Leaderboard` 內建表殼、`<details>` 折疊、`game-board` ESPN 內部面板 |
 | `StatTile` | 橫向一列（label 左、value+名次右），省縱向空間。名次 tone：前段班 `up`、後段班 `down`、其餘 `faint` | accent / rank |
 | `StatGrid` | dl 網格（label 上 value 下、等寬數字），`cols` 2–5 | accent/muted tone |
-| `SectionTitle`（`components/postmark.tsx`） | **全站唯一一套區塊標題**（#218）：字＋可選日期＋一條註記／資料時間；不加眉標、不加編號。h1 26px、h2 20px、次標 16px | `size` md/sm；`as` h1/h2/h3/div |
+| `SectionTitle`（`components/postmark.tsx`） | **全站唯一一套區塊標題**（#218）：字＋可選日期＋一條註記／資料時間＋說明圖標（`dot`，放 `InfoDot`，§3.6）；不加眉標、不加編號。h1 26px、h2 20px、次標 16px | `size` md/sm；`as` h1/h2/h3/div |
 | `Eyebrow` | 舊名保留以免全站改名；#218 起視覺＝16px 粗體墨色次標（不再是大寫小字眉標）。新碼用 `SectionTitle` | — |
 
 ### 3.2 徽章與標籤
@@ -186,8 +186,8 @@
 | `LetterBadge`/`EraBadge` | 沿革各時期、歷史隊字母章（3px 圓角） | — |
 | `Pill` / `.pm-tag` | **身分標籤**（選手身分、分類、總冠軍 ×N、二軍）：細字淡底；tone `up` 只加深字色 | 不與狀態章混用 |
 | `StatusBadge` / `.pm-st` | **全站唯一比賽狀態章**，必含文字：`done`／`scheduled`＝中性章；`live`＝石油藍實底＋脈動點；`warn`＝延賽・保留・中斷紅字章（`down`）。`variant` bare（月曆窄格）只上字色 | 禁 emoji（☔⚠ 改文字章） |
-| `Notice` | 「限制」附註：淡色塊＋可選文字章 `label`（`tone="hold"`＝延賽・保留紅字章）＋原句 | 不用 emoji 圖示 |
-| `.pm-st--sample` | 樣本／推算／未定案的外框淡字章 | — |
+| `Notice` | **整區不能看或來源中斷**時用（一般限制改用 `InfoDot`，§3.6）：淡色塊＋可選文字章 `label`（`tone="hold"`＝延賽・保留紅字章）＋原句 | 不用 emoji 圖示 |
+| `.pm-st--sample` | 樣本／推算／未定案的外框淡字章；只作短標記，不自帶說明鈕（說明放同區的 `InfoDot`） | — |
 | `DependencyMark`（`.pm-dep`） | 虛線小方塊＝這個呈現需要後續資料支援（例：首頁賽中格的球數） | — |
 
 **郵戳元件（`components/postmark.tsx`，#218）**：`Postmark`（日期＋球場，大 76／中 64／小 52px；只蓋在首頁票根與賽況頁頂，選手頁不蓋；戳面 `aria-hidden`，同元件輸出 sr-only 整句：預設「日期，球場」，`announce="venue"` 只說球場——首頁票券日期已在區塊標題）、`Serial`（場次・開打時間・補賽；缺值不出現）、`Scoreline`（全站唯一比分元件：勝方只加粗不放大，`stack`＝窄欄兩層式）、`GameSituation`（壘包＋B/S/O 燈；無球數來源時只畫 O 列）。
@@ -210,6 +210,7 @@
 | `PercentileBar` / `prColor` / `PR_GRADIENT` / `divBg` | Savant 式百分位發散色階（0 藍→50 灰→100 紅）。`divBg` 給 td 淡底 |
 | `StatAbbr` / `METRIC_DESCRIPTIONS` | 進階指標名詞解釋 tooltip（首次出現白話解釋，blueprint §8.2） |
 | `Tooltip` | 共用提示（原生 title 有延遲且觸控無效） |
+| `InfoDot` | **說明圖標，全站唯一一套**（#498）：`kind="info"` 圓圈 i＝一般說明；`kind="limited"` 實心方塊驚嘆號＝數據不足或改用退一階資料（可及名稱自動補「，數據有限」）。滑過、點一下、鍵盤聚焦都能打開；看得到 16px，觸控點擊範圍 44px，`dense` 24px。平常說明與數據不足的原因用 `dotNotes()` 合成同一顆。用法見 §3.6 |
 
 ### 3.5 實體連結 pattern（UX-ENTITY-LINKS1）
 
@@ -224,6 +225,24 @@
 - **SSoT**：`PlayerLink` 預設即 `ENTITY_LINK`；手寫實體連結一律引用 `ENTITY_LINK` 常數，**禁**再對實體名寫 `text-accent hover:underline`。
 - **只有文字帶底線**：徽章＋名稱組合（`NameTag`/`TeamBadge`）僅名稱文字套連結底線，logo 不套（底線橫跨徽章觀感差）。
 - **零硬編色**：`ENTITY_LINK` 全走語意 token（`ink`/`line`/`accent`），深色由 §2.2 token 自動適配。
+
+### 3.6 說明文字放哪裡（#498，需求方 2026-12-22 裁定）
+
+> 讀者先看到數據與結論；說明預設收起，全站用同一套 `InfoDot`。
+
+1. 先問：不說會不會看錯？不會就不寫；算法與來源寫進方法頁「數據說明」。
+2. 會看錯，用 `InfoDot`；數據不足用 `kind="limited"`。一區一個，放標題旁，平常最多三行，不放連結。
+3. 場數、球數、門檻、「推定」這類短標記留在畫面，16 字以內。
+4. 完全沒資料、載入失敗、頁尾用文字，一句話。
+5. 不寫操作提示，不用原生 `title` 放說明。
+
+`web/src/components/screen-notes.test.ts` 會擋下直接寫在 `.tsx` 元素裡、超過 14 個中文字的說明；既有的合理長句登記允許處數，只能減少。
+它抓不到下面這些，審核時要看：
+
+- 寫在 `lib/*.ts` 常數或後端給的句子。
+- 整棵跳過的元素：`InfoDot`、`EmptyState`、`ErrorState`、`Notice`、`Tooltip`、`StatAbbr`、`details`、`button`、`a`、`Link`、`table`、`th`、`label`、`title`、`option`，以及 `sr-only`。
+- 整檔跳過：方法頁、單場與球隊的報告、`dev`／`demo` 頁、測試檔。
+- 例外按檔案計處數，不比對內容：同一檔拿掉一句舊的、換上一句新的，也會通過。
 
 ---
 
@@ -390,7 +409,7 @@
 
 | 斷點 | 語意 | 規則 |
 |---|---|---|
-| base（<640） | 手機 | **375px 無橫向溢出＝鐵則**（blueprint §8.3）。寬表 sticky 首欄或卡片化；`Leaderboard` 套 `mobileHide`（移出 DOM）；觸控 ≥44px（`min-h-11`） |
+| base（<640） | 手機 | **375px 無橫向溢出＝鐵則**（blueprint §8.3）。寬表 sticky 首欄或卡片化；`Leaderboard` 套 `mobileHide`（移出 DOM）；觸控 ≥44px（`min-h-11`；例外：一排多個 `InfoDot` 用 `dense`，點擊範圍 24px） |
 | `sm:`(640) | 大手機/小平板 | `Leaderboard` 恢復完整欄；`matchMedia('(max-width:639px)')` 為 mobileHide 界線 |
 | `md:`(768) | 平板 | `.pm-navrow` 由兩列轉單列：頁籤區（可橫捲）＋右側 controls（細線分隔）；<768 頁籤帶橫捲、controls 另列於帶下方（卡面色，選中頁籤經它接面板；視覺順序＝焦點順序，⛔ 不用 `order` 挪到帶上方） |
 | `lg:`(1024)+ | 桌機 | 完整密度 |
@@ -404,7 +423,7 @@
 - 對比：見 §2.1 表；**`faint` 不承載必要文字**；關鍵前景/背景組合的完整抽驗清單見 `UI_UX_CONFORMANCE.md`。
 - 焦點：全域 `:focus-visible`（2px accent outline，滑鼠點擊不顯示、Tab 才顯示）。
 - 跳過導覽：`.skip-link`。
-- 觸控 ≥44px；減少動態 `prefers-reduced-motion`。
+- 觸控 ≥44px（例外：一排多個 `InfoDot` 用 `dense`，點擊範圍 24px）；減少動態 `prefers-reduced-motion`。
 - 圖表非色彩單獨（§6.2.6）；圖表配文字替代（§6.3）。
 - 徽章 `decorative` 免螢幕閱讀器重複念（§3.2）。
 - **sub-legible 字級**（`text-[8px]/[9px]`）為可及性缺口，建議上調（§2.3）。
@@ -556,6 +575,7 @@
 | 圖表色 | `lib/chart-theme.ts`（`useChartTheme`） | tsx 硬編圖表 hex |
 | 格式化 | `lib/format.ts`（`fmtIP` 等） | 各頁重寫格式化 |
 | 名詞解釋 | `StatAbbr`/`METRIC_DESCRIPTIONS` | 散寫 tooltip 定義 |
+| 說明圖標 | `InfoDot`（`ui.tsx`；規則 §3.6） | 手寫「?」「i」鈕、整段說明文字、原生 `title` 說明 |
 
 ---
 
@@ -604,7 +624,7 @@
 - **Roving tabindex + 方向鍵**：`HierarchicalTabs`/`ContextSwitcher`/`MainTabs` 以 `ArrowLeft/Right` 切換，`focus({ preventScroll: true })` 移焦不捲頁；`tabIndex` 僅 active 為 0。
 - **ARIA 對應**：內容 tab→`role=tab`+`aria-selected`；情境/toggle→`role=group`+`aria-pressed`；跨路由→`aria-current="page"`；折疊→`aria-expanded`。
 - **全域焦點環**：`:focus-visible`（§8）；`.skip-link` 跳主內容。
-- **觸控**：互動元件 `min-h-11`（44px，§7）。
+- **觸控**：互動元件 `min-h-11`（44px，§7；例外：一排多個 `InfoDot` 用 `dense`，點擊範圍 24px）。
 
 ### 11.5 主題切換反應性（無閃爍 + 即時重繪）
 

@@ -15,6 +15,7 @@ import pytest
 from cpbl import db, season_close, season_reopen
 from cpbl.ingest import (
     splits_calc,
+    vps_derived,
     vps_farm_final,
     vps_pitch_weekly,
     vps_season_splits,
@@ -72,7 +73,8 @@ class Host:
 def host(isolated_db, monkeypatch, tmp_path):  # noqa: F811
     """2026 兩軍都已收官、基底已結轉的庫；2027 還沒有任何列。"""
     clock = Clock(_at(1, 15))
-    pool = install(monkeypatch, isolated_db, clock)
+    # 授權到期（vps_derived）是拿當下時刻比；不一起換的話，真實日期過了這裡的 2027 年日期就全部變成過期
+    pool = install(monkeypatch, isolated_db, clock, vps_derived)
     host = Host(clock, tmp_path)
     major = season_close.read_major
 

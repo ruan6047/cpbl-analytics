@@ -6,7 +6,6 @@
 // - 各卡在自己的 PR 加一筆登記（契約 §4、§8 M1）；陣列順序不影響畫面，一律依 `PLAYOFFS_AREA_ORDER` 排。
 
 import type { ComponentType } from "react";
-import type { PlayoffsNote } from "./playoffs-notes.ts";
 
 export const PLAYOFFS_AREA_ORDER = ["series", "watch", "roster", "teams"] as const;
 export type PlayoffsAreaId = (typeof PLAYOFFS_AREA_ORDER)[number];
@@ -25,8 +24,6 @@ export type AreaRegistration<T extends { context_version: string | null }> = {
   Section: ComponentType<{ data: T | null }>;
   refresh: "every_round" | "on_context_change";
   minHeightPx?: number;
-  /** 選填：頁尾說明（契約 §2.4、§2.5）。純函式、同步；`notes(null)` 只回不依資料的固定說明。 */
-  notes?: (data: T | null) => PlayoffsNote[];
 };
 
 export function areaOrder(id: PlayoffsAreaId): number {

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { StandingsSeries } from "@/components/playoffs/standings-series";
-import { ENTITY_LINK_TEXT, SourceUnavailable, StatAbbr, TeamBadge, TeamLogo, divBg, prColor } from "@/components/ui";
+import { ENTITY_LINK_TEXT, InfoDot, SourceUnavailable, StatAbbr, TeamBadge, TeamLogo, divBg, prColor } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { StandingsTrend } from "@/components/standings-trend";
 import { StandingsNav } from "./nav";
@@ -89,7 +89,6 @@ function SpecialCompareTable({ rows, sp }: { rows: TeamRow[]; sp: Map<string, Sp
     <section className="mb-6">
       <h3 className="mb-2 text-sm font-bold text-ink">
         特殊戰績對照
-        <span className="ml-2 text-[11px] font-normal text-faint">高訊號隊級戰績跨隊比較；更多細項見各隊球隊頁</span>
       </h3>
       <DataTable columns={columns} rows={rows} rowKey={(t) => t.team_code} dense />
     </section>
@@ -301,20 +300,17 @@ function PostseasonBracket({ isCurrent, h0, h1, h2, series, journey, activeSerie
     return <PostseasonOverview journey={journey} nameOf={nameOf} seedOf={wild} active={activeSeries} />;
   }
   if ((!h1c || !h2c || full.length < 3) && !(seedsUnavailable && series.length > 0)) {
-    return <p className="text-sm text-faint">此年度尚無季後賽資料（半季冠軍未產生）。</p>;
+    return <p className="text-sm text-faint">此年度尚無季後賽資料。</p>;
   }
   const totalGames = series.reduce((n, s) => n + (s.games?.length ?? 0), 0);
   if (!isCurrent && totalGames === 0) {
-    return <p className="text-sm text-faint">此年度無季後賽對戰資料（可能由半季冠軍直接封王，或當年無此賽制）。</p>;
+    return <p className="text-sm text-faint">此年度沒有季後賽對戰資料。</p>;
   }
-  const heading = (
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+  const heading = (dot: React.ReactNode) => (
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
       <h2 className="text-xl font-bold tracking-[0.04em] text-ink">季後賽</h2>
-      {projected ? (
-        <span className="pm-st pm-st--sample">形勢預測・未定案</span>
-      ) : (
-        <span className="text-[12.5px] text-muted">依實際對戰結果</span>
-      )}
+      {dot}
+      {projected && <span className="pm-st pm-st--sample">形勢預測・未定案</span>}
     </div>
   );
 
@@ -354,7 +350,8 @@ function PostseasonBracket({ isCurrent, h0, h1, h2, series, journey, activeSerie
     const twSides = tw ? build(tw, 4) : null;
     return (
       <section>
-        {heading}
+        {heading([chalSides, twSides].some((x) => x?.a.handicap || x?.b.handicap)
+          && <InfoDot label="季後對戰說明" content="「讓」是依規則先得的 1 勝，已算進大比分。" />)}
         {chal && tw && chalSides && twSides ? (
           <div className="grid items-center gap-4 lg:grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)]">
             <SeriesCard title="季後挑戰賽" format="5 戰 3 勝" sideA={chalSides.a} sideB={chalSides.b} games={chal.games ?? []} needed={3} nameOf={nameOf} />
@@ -367,12 +364,6 @@ function PostseasonBracket({ isCurrent, h0, h1, h2, series, journey, activeSerie
             {chal && !tw && chalSides && <SeriesCard title="季後挑戰賽" format="5 戰 3 勝" sideA={chalSides.a} sideB={chalSides.b} games={chal.games ?? []} needed={3} nameOf={nameOf} />}
           </div>
         )}
-        <p className="mt-3 text-xs leading-relaxed text-muted">
-          {chal
-            ? "季後挑戰賽勝隊晉級台灣大賽。"
-            : "此年度由上、下半季冠軍直接進行台灣大賽（該賽季無季後挑戰賽）。"}
-          {" "}表內數字為各場得分、勝方加粗；「讓」欄為依規則先勝 1 場（已計入大比分）。
-        </p>
       </section>
     );
   }
@@ -401,21 +392,22 @@ function PostseasonBracket({ isCurrent, h0, h1, h2, series, journey, activeSerie
   const sideTwOpp: SeriesSide = { code: null, seed: "挑戰賽勝隊", handicap: false };
   return (
     <section>
-      {heading}
+      {heading(<PlayoffFormatDot />)}
       <div className="grid items-center gap-4 lg:grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)]">
         <SeriesCard title="季後挑戰賽" format="5 戰 3 勝" sideA={sideChallHome} sideB={sideChallAway} games={[]} needed={3} nameOf={nameOf} />
         <div className="hidden items-center justify-center text-2xl text-faint lg:flex" aria-hidden>→</div>
         <SeriesCard title="台灣大賽" format="7 戰 4 勝" sideA={sideBye} sideB={sideTwOpp} games={[]} needed={4} crownWinner nameOf={nameOf} />
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-muted">
-        現行制（2022 起）：
-        {sameChamp
-          ? "同隊包辦上下半季 → 全年 #2、#3 打挑戰賽，勝隊與雙冠隊爭冠（雙冠隊先勝 1 場）。"
-          : "全年勝率較高的半季冠軍直接晉級台灣大賽；較低者與外卡打挑戰賽並先勝 1 場。"}
-        （聯盟規章第 60–63 條）
-      </p>
     </section>
   );
+}
+
+/** 現行季後賽制（2022 起，聯盟規章第 60–63 條）：季後預測標題旁與半季冠軍短標旁共用。 */
+function PlayoffFormatDot() {
+  return <InfoDot label="季後賽制說明" content={[
+    "兩個半季冠軍中，全年勝率較高的直接進台灣大賽；另一隊和外卡打挑戰賽，先得 1 勝。",
+    "同一隊拿下兩個半季：直接進台灣大賽並先得 1 勝，全年第 2、3 名打挑戰賽。",
+  ]} />;
 }
 
 // 二軍季後賽＝單一「二軍總冠軍賽」系列（無半季/挑戰賽）；用同一 SeriesCard 計分表呈現。
@@ -434,10 +426,7 @@ function FarmChampion({ isCurrent, series, standings }: {
   const needed = Math.max(champ.team1_wins, champ.team2_wins);
   return (
     <section>
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-xl font-bold tracking-[0.04em] text-ink">二軍總冠軍賽</h2>
-        <span className="text-[12.5px] text-muted">依實際對戰結果</span>
-      </div>
+      <h2 className="mb-3 text-xl font-bold tracking-[0.04em] text-ink">二軍總冠軍賽</h2>
       <div className="lg:max-w-xl">
         <SeriesCard
           title="二軍總冠軍賽"
@@ -622,13 +611,6 @@ export default async function Standings({ searchParams }: { searchParams: Promis
               {!specialR.ok && <SourceUnavailable label="特殊戰績對照・月份趨勢" className="pb-4" />}
             </div>
           </details>
-
-          {!isMinor && (
-            <p className="mt-6 text-xs leading-relaxed text-muted">
-              進階展開的「特殊戰績對照」列出高訊號隊級戰績跨隊比較；場地／賽況軌跡／對手先發／
-              系列賽等更多細項，見各隊球隊頁（點上方球隊名進入）。
-            </p>
-          )}
     </>
   );
 
@@ -749,11 +731,10 @@ export default async function Standings({ searchParams }: { searchParams: Promis
       )}
 
       {(segCode === 1 || segCode === 2) && items.length > 0 && half && (
-        <p className="mt-2 text-xs text-muted">
-          {half.champion_code
-            ? `${SEGS.find((s) => s.v === segCode)?.label}冠軍${half.finalized ? "已定案" : "勝場數已無人能追平，提前封王"}。半季冠軍取得季後賽資格；兩半季冠軍中全年勝率較高者直接晉級台灣大賽，另一隊與外卡打季後挑戰賽（同隊包辦上下半季則該隊直接晉級、由全年第 2、3 名爭挑戰賽）。`
-            : "半季冠軍取得季後賽資格；本半季冠軍尚未產生（賽程進行中）。"}
-        </p>
+        <div className="mt-2 flex items-center gap-2 text-xs text-muted">
+          <span>{SEGS.find((s) => s.v === segCode)?.label}冠軍{!half.champion_code ? "尚未產生" : half.finalized ? "已定案" : "提前封王"}</span>
+          <PlayoffFormatDot />
+        </div>
       )}
       </StandingsNav>
     </div>

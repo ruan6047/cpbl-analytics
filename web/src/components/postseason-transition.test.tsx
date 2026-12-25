@@ -143,7 +143,7 @@ test("季後頁標頭：E4 已過開賽時間仍無賽果 → 即使預設在台
   assert.equal(j.next?.kind, "C", "前提：預設分頁是台灣大賽");
   const page = html(<PostseasonOverview journey={j} nameOf={(c) => c ?? ""} seedOf={() => ""} />);
   const t = page.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  assert.match(t, /本站賽果紀錄至 10\/11 ・季後挑戰賽 G4 賽果待更新/);
+  assert.match(t, /賽果紀錄至 10\/11 ・季後挑戰賽 G4 賽果待更新/);
   const done = html(<PostseasonOverview journey={journeyAt("2026-10-13T10:30:00+08:00", E_GAMES)}
     nameOf={(c) => c ?? ""} seedOf={() => ""} />);
   assert.doesNotMatch(done, /data-testid="ps-pending"/, "全部有賽果時不出現");
@@ -308,7 +308,7 @@ test("季後頁：已有 C1 正式列時該列另標賽程待更新；拿掉兩�
   const after = html(<PostseasonOverview journey={withScheduleChanges(j, scheduleChanges(
     changeSummary([{ ...C1_CHANGE, game_date: "2026-10-18" }]), 2026))} {...props} />);
   assert.equal((after.match(ROW_NOTE) ?? []).length, 1);
-  assert.match(after, /賽程待更新・官方賽程已異動，本站正式資料尚未反映/);
+  assert.match(after, /賽程待更新/);
   assert.equal(after.replace(HEADER_NOTE, "").replace(ROW_NOTE, ""), before);
   assert.match(before, /下一場詳情/, "前提：#238 下一場入口有渲染且未被改動");
 });

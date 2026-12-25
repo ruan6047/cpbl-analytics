@@ -7,7 +7,7 @@
 // 紅線：不得包裝為整場勝負預測提升、區間不得稱信賴區間、任何退化態不得產生替代
 // 機率。所有統計由 API 完成，本檔只做取用、狀態分流與呈現（判定見 pa-sim-state.ts）。
 import { useEffect, useId, useMemo, useState } from "react";
-import { Card, EmptyState, ErrorState, Eyebrow, Skeleton, StatGrid } from "@/components/ui";
+import { Card, dotNotes, EmptyState, ErrorState, Eyebrow, InfoDot, Skeleton, StatGrid } from "@/components/ui";
 import { matchupApi, type Kind, type PaOutcomeKey, type PaSimOk, type PaSimResponse, type PaState } from "./api";
 import {
   BASES_OPTIONS,
@@ -16,7 +16,7 @@ import {
   PA_OUTCOME_HINT,
   PA_OUTCOME_LABEL,
   PA_SIM_COPY,
-  PA_SIM_DISCLOSURE,
+  PA_SIM_DELTA_NOTES,
   REACH_KEYS,
   batterSide,
   batterSideDelta,
@@ -24,6 +24,7 @@ import {
   derivePaSimState,
   fmtDeltaPoints,
   fmtProbability,
+  paSimNotes,
   stateSummary,
   type PaSimState,
 } from "./pa-sim-state";
@@ -120,7 +121,7 @@ function OutcomeGroup({
   return (
     <section className="rounded-lg bg-surface-2/40 p-3">
       <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-xs font-semibold text-muted">{title}</h4>
+        <h5 className="text-xs font-semibold text-muted">{title}</h5>
         <span className="font-mono text-xs tabular-nums text-muted">{fmtProbability(total)}</span>
       </div>
       <div className="mt-1">
@@ -229,18 +230,21 @@ export default function PaSimPanel({
   const patch = (next: Partial<PaState>) => setState((prev) => ({ ...prev, ...next }));
   const hitter = hitterName ?? hitterId;
   const pitcher = pitcherName ?? pitcherId;
+  const notes = paSimNotes(derived.kind === "ok" ? derived.data : null);
 
   return (
     <Card padding="p-4">
       <section aria-labelledby={headingId}>
         <Eyebrow>打席結果分布・模型機率</Eyebrow>
-        <h3 id={headingId} className="mt-0.5 text-base font-bold text-ink">
-          {hitter} 對 {pitcher}：這一個打席會怎麼結束
-        </h3>
-        <p className="mt-1 text-xs leading-relaxed text-muted">
-          {PA_SIM_DISCLOSURE.scopeNote}
-          {PA_SIM_DISCLOSURE.shrinkageNote}
-        </p>
+        <div className="mt-0.5 flex items-center gap-1">
+          <h3 id={headingId} className="text-base font-bold text-ink">
+            {hitter} 對 {pitcher}：這一個打席會怎麼結束
+          </h3>
+          {/* 退化態沒有任何數字，也就沒有要說明的東西 */}
+          {(pending || derived.kind === "ok") && (
+            <InfoDot label="打席模擬說明" {...dotNotes(notes.info, notes.limits)} />
+          )}
+        </div>
 
         {/* 情境輸入：只影響「若該結果發生，戰局怎麼變」，不改變結果機率。
             退化態不顯示——沒有結果可拆解時，可操作的情境控制會誤導使用者以為
@@ -317,7 +321,6 @@ export default function PaSimPanel({
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
             {stateSummary(state)}；打者此時屬{batterSide(state.half) === "home" ? "主隊" : "客隊"}。
-            {PA_SIM_DISCLOSURE.situationNote}
           </p>
         </div>
         )}
@@ -363,13 +366,17 @@ function PaSimResult({
 
   return (
     <div className="mt-4">
+      <div className="mb-2 flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">各結果的機率與勝率變化</h4>
+        <InfoDot label="勝率變化說明" content={PA_SIM_DELTA_NOTES} />
+      </div>
       {/* 出局組只有兩項，寬螢幕併排會在左欄留下大片空白；把「此情境勝率」放進左欄
           下方既補齊視覺，也讓最相關的情境結果留在結果分布的視線內。 */}
       <div className="grid gap-3 md:grid-cols-2">
         <div className="space-y-3">
           <OutcomeGroup title="出局" keys={OUT_KEYS} data={data} max={max} half={half} />
           <section className="rounded-md bg-surface-2/40 p-3">
-            <h4 className="text-xs font-semibold text-muted">此情境的起點</h4>
+            <h5 className="text-xs font-semibold text-muted">此情境的起點</h5>
             <p className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-xl font-bold tabular-nums text-ink">
                 {fmtProbability(currentBatterView)}
@@ -377,10 +384,6 @@ function PaSimResult({
               <span className="text-xs text-muted">
                 打者方（{batterSide(half) === "home" ? "主隊" : "客隊"}）目前勝率
               </span>
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted">
-              {"上表「打者方勝率」是各結果發生後相對這個起點的變化量；" +
-                "打席還沒發生，分布本身不隨情境改變。"}
             </p>
           </section>
         </div>
@@ -423,29 +426,16 @@ function PaSimResult({
         />
         <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-muted">
           <li>
-            收縮權重：打者 {(sample.shrinkage_weight.hitter * 100).toFixed(0)}%、投手{" "}
-            {(sample.shrinkage_weight.pitcher * 100).toFixed(0)}%、直接對戰{" "}
+            比重 打者 {(sample.shrinkage_weight.hitter * 100).toFixed(0)}%・投手{" "}
+            {(sample.shrinkage_weight.pitcher * 100).toFixed(0)}%・交手{" "}
             {(sample.shrinkage_weight.direct * 100).toFixed(0)}%
-            {sample.low_sample && "（直接對戰屬小樣本，估計以雙方各自表現為主）"}
           </li>
-          <li>模型訓練截止：{data.trained_through} 季；勝率期望使用 {data.wp_span} 逐打席分布。</li>
-          <li>{PA_SIM_DISCLOSURE.intervalNote}</li>
-          {/* 「等效」不只宣稱，直接把兩個數字並排讓讀者自行核對（blueprint §7.2 精神：
-              不得只給結論數字而隱藏對照組）。 */}
+          {/* 兩個勝率並排讓人自己核對（blueprint §7.2：不得只給結論而藏起對照） */}
           <li>
-            {PA_SIM_DISCLOSURE.weightedNote}此情境主隊視角：現行{" "}
-            <span className="font-mono tabular-nums">
-              {fmtProbability(data.current_win_probability)}
-            </span>{" "}
-            對加權{" "}
-            <span className="font-mono tabular-nums">
-              {fmtProbability(data.weighted_win_probability)}
-            </span>
-            。
-          </li>
-          <li>
-            {"情境影響由歷史轉移樣本估計，樣本少的結果（如滿壘全壘打）可能出現不符" +
-              "直覺的排序，屬估計雜訊而非規則；每列已附轉移樣本數供判讀。"}
+            主隊勝率{" "}
+            <span className="font-mono tabular-nums">{fmtProbability(data.current_win_probability)}</span>
+            ・加權後{" "}
+            <span className="font-mono tabular-nums">{fmtProbability(data.weighted_win_probability)}</span>
           </li>
         </ul>
       </section>

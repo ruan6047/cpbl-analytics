@@ -96,11 +96,6 @@ export function TeamTabs({ code, teamN, scopes, der, seasonSupporting, groups, y
             <TeamScopeOverview teamCode={code} scope={activeScope} teamN={teamN} der={der} half={activeHalf}
               derUnavailable={derUnavailable} />
           )}
-          {isHalf && (
-            <p className="-mt-3 text-[11px] text-faint">
-              主力選手／對戰各隊／戰績分項為全年（官方個人與特殊戰績無上下半季）。
-            </p>
-          )}
           {seasonSupporting}
         </div>
       ) : (

@@ -16,9 +16,6 @@ export function JumpLinks({ onPlayByPlay }: { onPlayByPlay: () => void }) {
         className="text-accent transition-colors hover:underline">
         看逐打席與逐球 →
       </button>
-      <span className="text-xs text-faint">
-        或直接點上方記分板的任一局，跳到該半局的逐打席
-      </span>
     </div>
   );
 }

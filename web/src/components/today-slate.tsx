@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { StatusBadge, TeamLogo, type StatusTone } from "@/components/ui";
-import { DependencyMark, GameSituation, Postmark, Serial } from "@/components/postmark";
+import { GameSituation, Postmark, Serial } from "@/components/postmark";
 import { PregameCard } from "@/components/pregame-card";
 import { isTopHalf } from "@/lib/live-game";
 import { teamShort } from "@/lib/teams";
@@ -34,7 +34,7 @@ import {
 //   賽前 → 右格＝賽前勝率（PregameCard aside 版）。已開打場次的後端 payload 沒有 `pregame`。
 //   賽中 → 右格＝局數＋局況（壘包＋出局）。**球數不在 daily summary**（`daily.py` 刻意排除），
 //          唯一帶球數的逐場 `/live` 每次約 440–500 KB，不適合首頁輪詢（#220 執行前提確認），
-//          故 B／S 兩列不畫、標「球數需資料支援」——不造值。不顯示逐球、Recent Plays、WP。
+//          故 B／S 兩列不畫、也不造值。不顯示逐球、Recent Plays、WP。
 //   賽後 → 右格＝勝投＋MVP（snapshot `decisions`，官方直接給的）；兩者皆缺寫「官方紀錄確認中」。
 
 const PHASE_ENTRY = { pregame: "賽事詳情 →", live: "進入賽況 →", final: "賽後復盤 →" } as const;
@@ -158,7 +158,6 @@ function LiveTicket({ g, live, interrupt, seriesLabel }: {
         <div className="grid justify-items-center gap-1 justify-self-center">
           <span className="text-[15px] font-extrabold leading-none text-ink">{inning ?? "等待賽況"}</span>
           {live.bases && <GameSituation bases={live.bases} outs={live.outs} small />}
-          <DependencyMark>球數需資料支援</DependencyMark>
         </div>
       }
       extra={

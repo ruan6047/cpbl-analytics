@@ -2,86 +2,62 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { mergeNotes, PAGE_NOTES } from "./playoffs-notes.ts";
 import {
   batterValueText,
   boardReady,
+  coverageTag,
   mvpBadge,
   pitcherValueText,
-  seriesSummaryNotes,
   showSummary,
   signed1,
+  summaryLimits,
+  turningNote,
   type SeriesSummary,
   type SeriesSummaryBlock,
 } from "./playoffs-series-summary.ts";
 
 // 真實樣本：本機 DB 唯讀取得的 2026-10-16 series_summary（E1–E4 4/4 涵蓋、C 未開打；見 _provenance）。
 const REAL = JSON.parse(readFileSync(new URL("./__fixtures__/playoffs-series-summary_2026-10-16.json", import.meta.url), "utf8")) as SeriesSummary;
-const clone = (): SeriesSummary => structuredClone(REAL);
-const E = (): SeriesSummaryBlock => clone().previous!;
-const keys = (s: SeriesSummary) => seriesSummaryNotes({ series_summary: s }).map((n) => n.key);
+const TURNING = { signal: "delta_wp", degraded: false, reason: null, min_abs: 0.03, scope: "full", degraded_games: [], items: [] };
+const E = (change: Partial<SeriesSummaryBlock> = {}): SeriesSummaryBlock => ({ ...structuredClone(REAL).previous!, ...change });
 
-test("真實樣本：C 0 場不渲染、E 照排；正常完整涵蓋時無固定頁尾說明（已收進 InfoDot）", () => {
+test("真實樣本：C 0 場不渲染、E 照排；完整涵蓋時沒有「數據有限」的原因", () => {
   assert.equal(showSummary(REAL.current), false);
   assert.equal(showSummary(REAL.previous), true);
   assert.equal(boardReady(REAL.previous!), true);
-  assert.deepEqual(keys(REAL), []);
+  assert.deepEqual(summaryLimits(REAL.previous!), []);
+  assert.equal(coverageTag(REAL.previous!), null);
 });
 
-test("沒有 series_summary（舊版 API）或兩系列都沒完賽 ⇒ 0 條說明", () => {
-  assert.deepEqual(seriesSummaryNotes(null), []);
-  assert.deepEqual(seriesSummaryNotes({}), []);
-  const s = clone();
-  s.previous = null;
-  assert.deepEqual(seriesSummaryNotes({ series_summary: s }), []);
+test("沒涵蓋完：說算到幾場；還沒到與不完整分開說，短標留在畫面", () => {
+  const partial = E({ status: "partial", games_covered: 3, missing_games: [2] });
+  assert.deepEqual(summaryLimits(partial), ["第 2 場資料還沒到，沒算進來。"]);
+  assert.equal(coverageTag(partial), "3/4 場");
+  const excluded_games = [{ series_game_no: 4, reason: "terminal_event_missing" }];
+  assert.deepEqual(summaryLimits(E({ status: "partial", games_covered: 2, missing_games: [2, 4], excluded_games })),
+    ["第 2 場資料還沒到，第 4 場資料不完整，沒算進來。"]);
+  const pending = E({ status: "pending_pa", games_covered: 0, missing_games: [1, 2, 3, 4], batters: [], pitchers: [] });
+  assert.equal(boardReady(pending), false);
+  assert.deepEqual(summaryLimits(pending), ["第 1、2、3、4 場資料還沒到，沒算進來。"]);
 });
 
-test("partial：頁尾 n/N 與缺場；未送達／不完整分開說", () => {
-  const s = clone();
-  Object.assign(s.previous!, { status: "partial", games_covered: 3, missing_games: [2] });
-  const n = seriesSummaryNotes({ series_summary: s }).find((x) => x.key === "series.summary_partial.E")!;
-  assert.equal(n.text, "季後挑戰賽累計榜只涵蓋 3/4 場；G2 逐打席資料尚未送達，不是完整系列排行。");
-  Object.assign(s.previous!, { missing_games: [2, 4], excluded_games: [{ series_game_no: 4, reason: "terminal_event_missing" }], games_covered: 2 });
-  const m = seriesSummaryNotes({ series_summary: s }).find((x) => x.key === "series.summary_partial.E")!;
-  assert.match(m.text, /只涵蓋 2\/4 場；G2、G4 逐打席資料尚未送達或不完整/);
+test("讀不到、責任投手無法判定、缺單場 MVP 各一句", () => {
+  assert.deepEqual(summaryLimits(E({ status: "unavailable" })), ["累計榜暫時無法讀取，比分和官方 MVP 不受影響。"]);
+  assert.deepEqual(summaryLimits(E({ pitcher_unattributed: 1, mvp_missing_games: [3] })),
+    ["有 1 個打席無法判定責任投手，沒算進投手榜。", "第 3 場 MVP 還沒取得，次數沒算進去。"]);
 });
 
-test("pending_pa／unavailable：榜格待更新＋頁尾原因；MVP 次數照常", () => {
-  const s = clone();
-  Object.assign(s.previous!, { status: "pending_pa", games_covered: 0, missing_games: [1, 2, 3, 4], batters: [], pitchers: [] });
-  assert.equal(boardReady(s.previous!), false);
-  assert.ok(keys(s).includes("series.summary_pending.E"));
-  Object.assign(s.previous!, { status: "unavailable" });
-  const t = seriesSummaryNotes({ series_summary: s }).map((n) => n.text).join("\n");
-  assert.match(t, /季後挑戰賽累計榜暫時無法讀取，比分與官方 MVP 不受影響。/);
-});
-
-test("投手無法歸屬、MVP 缺場：各一條，key 穩定（不帶索引或時間）", () => {
-  const s = clone();
-  Object.assign(s.previous!, { pitcher_unattributed: 2, mvp_missing_games: [3] });
-  const a = seriesSummaryNotes({ series_summary: s });
-  const b = seriesSummaryNotes({ series_summary: structuredClone(s) });
-  assert.deepEqual(a, b);
-  assert.ok(a.some((n) => n.key === "series.pitcher_unattributed.E" && /2 個打席/.test(n.text)));
-  assert.ok(a.some((n) => n.key === "series.mvp_missing.E" && /G3 官方單場 MVP 本站尚未取得/.test(n.text)));
-  for (const n of a) assert.match(n.key, /^series\.[a-z_]+(\.[EC])?$/);
-});
-
-test("E、C 同狀態不撞 key；與 PAGE_NOTES 合併無衝突", () => {
-  const s = clone();
-  s.current = { ...E(), kind_code: "C", status: "partial", games_covered: 1, games_total: 2, missing_games: [2] };
-  Object.assign(s.previous!, { status: "partial", games_covered: 3, missing_games: [4] });
-  const { notes, conflicts } = mergeNotes([{ area: "series", notes: [...PAGE_NOTES.series, ...seriesSummaryNotes({ series_summary: s })] }]);
-  assert.deepEqual(conflicts, []);
-  assert.ok(notes.some((n) => n.key === "series.summary_partial.C") && notes.some((n) => n.key === "series.summary_partial.E"));
-});
-
-test("說明字數 ≤80（推估上限，契約 §9）且無 HTML", () => {
-  const s = clone();
-  Object.assign(s.previous!, { status: "partial", games_covered: 1, missing_games: [2, 3, 4], pitcher_unattributed: 12, mvp_missing_games: [2, 3, 4] });
-  for (const n of seriesSummaryNotes({ series_summary: s })) {
-    assert.ok([...n.text].length <= 80, `${n.key} ${[...n.text].length} 字`);
-    assert.doesNotMatch(n.text, /[<>]/);
+test("轉折怎麼挑：每種狀態只說一種算法，範圍跟著小標", () => {
+  const block = (turning: object, change: Partial<SeriesSummaryBlock> = {}) => { const b = E(change); b.turning_points = { ...TURNING, ...turning } as never; return b; };
+  const wp = "轉折依模型推算的勝率變化挑選。";
+  assert.deepEqual([turningNote(block({})), summaryLimits(block({}))], [wp, []]);
+  assert.equal(turningNote(block({ scope: "covered_only" }, { status: "partial" })), wp);
+  const both = block({ scope: "covered_only", degraded: true, signal: "delta_re24" }, { status: "partial", games_covered: 3, missing_games: [2] });
+  assert.equal(turningNote(both), null);
+  assert.deepEqual(summaryLimits(both), ["第 2 場資料還沒到，沒算進來。", "有場次缺勝率，轉折改依得分期望變化挑選。"]);
+  for (const status of ["pending_pa", "unavailable"] as const) {
+    const b = E({ status }); b.turning_points = null;
+    assert.equal(turningNote(b), null);
   }
 });
 

@@ -9,7 +9,7 @@ export default function NotFound() {
     <div className="mx-auto max-w-2xl py-6">
       <span className="pm-st pm-st--sample">404</span>
       <SectionTitle as="h1" className="mt-3">找不到這一頁</SectionTitle>
-      <p className="-mt-1 text-sm text-muted">網址可能已變更，或這場比賽、球員、球隊在資料中不存在。可以從下面的入口繼續：</p>
+      <p className="-mt-1 text-sm text-muted">網址可能已變更，可以從下面的入口繼續：</p>
       <nav aria-label="常用入口" className="mt-5 flex flex-wrap gap-2">
         {[["/", "今日賽事"], ["/games", "賽程與賽況"], ["/standings", "戰績"], ["/batters", "打者排行"]].map(([href, label]) => (
           <Link key={href} href={href}

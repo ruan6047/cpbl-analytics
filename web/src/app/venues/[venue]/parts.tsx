@@ -1,7 +1,7 @@
 // 球場詳情頁展示元件（Server Component 可用；無 client hooks）。
 // 契約義務（VENUE_PARK1_CONTRACT §1.1/1.3）：樣本數與 low_sample 必須可見，
-// 文案不得寫成因果斷言 —— 故 pfPhrase() 一律輸出「相對同隊他場基準的偏離幅度＋場數」。
-import type { FactorStat, Factors } from "@/lib/api";
+// 文案不得寫成因果斷言 —— 故 pfPhrase() 一律輸出「相對同隊他場基準的偏離幅度＋樣本」。
+import type { FactorSplit, FactorStat, Factors } from "@/lib/api";
 
 export const f3 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(3).replace(/^0\./, "."));
 export const f2 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
@@ -28,14 +28,23 @@ export const FACTOR_HINT: Record<FactorStat, string> = {
 // PF 中性帶：±3% 內視為持平（單球場樣本本就小，不替雜訊命名方向）。
 const NEUTRAL = 0.03;
 
-/** 誠實文案：不寫「這球場不容易全壘打」，只描述相對基準的偏離幅度並附場數。
- *  低樣本時把保留直接寫進句子——徽章在旁邊不夠，斷言句本身必須自帶警語。 */
-export function pfPhrase(stat: FactorStat, pf: number | null, games: number, lowSample = false): string {
-  if (pf == null) return `${FACTOR_LABEL[stat]}無法估計（同隊無其他球場場次可當基準）`;
-  const tail = lowSample ? `（${games} 場，樣本少、波動大）` : `（${games} 場）`;
+/** 誠實文案：不寫「這球場不容易全壘打」，只描述相對基準的偏離幅度並附樣本。
+ *  低樣本的警語在 Park Factor 標題旁的驚嘆號（#498 裁定取代「句子必須自帶警語」）；樣本留在句子裡。
+ *  樣本＝實際納入估計的量：沒有隊被排除時就是場數；有排除時改講隊次（一場兩隊，⛔ 除以 2 當場數）。 */
+export function pfPhrase(stat: FactorStat, split: FactorSplit): string {
+  const pf = split.factors[stat].pf;
+  if (pf == null) return `${FACTOR_LABEL[stat]}無法估計`;
+  const tail = split.excluded_team_games ? `（納入 ${split.eligible_team_games} 隊次）` : `（${split.games} 場）`;
   const d = pf - 1;
   if (Math.abs(d) < NEUTRAL) return `${FACTOR_LABEL[stat]}與同隊他場基準持平${tail}`;
   return `${FACTOR_LABEL[stat]}產出${d > 0 ? "高" : "低"}於同隊他場基準 ${Math.round(Math.abs(d) * 100)}%${tail}`;
+}
+
+/** Park Factor 標題旁圖標的樣本說明：平常的補充一句、樣本少的原因一句（都可能沒有）。 */
+export function pfSampleNotes({ games, eligible_team_games: used, excluded_team_games: out, low_sample }: FactorSplit): { info: string | null; limit: string | null } {
+  const all = `一場算兩隊共 ${used + out} 隊次，`;
+  if (low_sample) return { info: null, limit: out ? `${all}只有 ${used} 隊次能和其他球場比，數字起伏大。` : `只有 ${games} 場，數字起伏大。` };
+  return { info: out ? `${all}有 ${out} 隊次沒有其他球場可比，沒算進來。` : null, limit: null };
 }
 
 /** PF 發散長條：中心＝1.00（同隊他場基準），右紅（down）＝放大、左藍（up）＝壓制。 */
@@ -75,10 +84,9 @@ export function PfBar({ stat, f, lowSample }: {
   );
 }
 
-/** 低樣本旗標（契約要求可見）。#218 樣本限制用外框淡字章（.pm-st--sample）。 */
+/** 低樣本短標（契約要求可見；原因在標題旁的驚嘆號）。#218 樣本限制用外框淡字章（.pm-st--sample）。 */
 export const LowSample = ({ className = "" }: { className?: string }) => (
   <span
-    title="樣本不足（單季 <30 場、合併 <60 場的估計基礎），數值波動大"
     className={`pm-st pm-st--sample pm-st--sm ${className}`}
   >
     樣本少

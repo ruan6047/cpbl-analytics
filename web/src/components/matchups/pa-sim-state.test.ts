@@ -18,7 +18,7 @@ import {
   PA_OUTCOME_HINT,
   PA_OUTCOME_LABEL,
   PA_SIM_COPY,
-  PA_SIM_DISCLOSURE,
+  PA_SIM_DELTA_NOTES,
   REACH_KEYS,
   SUM_TOLERANCE,
   basesLabel,
@@ -29,6 +29,7 @@ import {
   fmtDeltaPoints,
   fmtProbability,
   outcomeProbabilitySum,
+  paSimNotes,
   stateSummary,
 } from "./pa-sim-state.ts";
 
@@ -155,9 +156,11 @@ test("結果鍵集合＝出局組＋上壘組，無重複無遺漏（顯示序�
 
 // —— 驗收條件 2 之二：文案紅線 ——
 
-const ALL_COPY = [
+const LOW_SAMPLE = { ...FIXTURE_OK_NEUTRAL, sample: { ...FIXTURE_OK_NEUTRAL.sample, low_sample: true } };
+const NOTES = paSimNotes(LOW_SAMPLE);
+const ALL_COPY: string[] = [
   ...Object.values(PA_SIM_COPY).flatMap((entry) => [entry.title, entry.body]),
-  ...Object.values(PA_SIM_DISCLOSURE),
+  ...NOTES.info, ...NOTES.limits, ...PA_SIM_DELTA_NOTES,
 ];
 
 test("六種非 ok 態的標題與說明彼此互異（不共用文案）", () => {
@@ -185,10 +188,10 @@ test("『信賴區間』只允許出現在否定語境（ml-sim1-review 殘餘�
     );
   }
   // 且必須有一處明確否定，不能整組文案都不提方法性質
-  assert.match(PA_SIM_DISCLOSURE.intervalNote, /不是統計信賴區間/);
+  assert.ok(NOTES.info.some((text) => /不是信賴區間/.test(text)));
 });
 
-test("不得宣稱整場勝負預測提升；weighted 只能以等效＋不用於預測陳述", () => {
+test("不得宣稱整場勝負預測提升，且明說不預測整場", () => {
   for (const text of ALL_COPY) {
     assert.doesNotMatch(
       text,
@@ -199,9 +202,7 @@ test("不得宣稱整場勝負預測提升；weighted 只能以等效＋不用�
     assert.ok(!text.includes("保證"), `文案出現保證：${text}`);
     assert.ok(!text.includes("天敵"), `文案出現天敵：${text}`);
   }
-  assert.ok(PA_SIM_DISCLOSURE.weightedNote.includes("等效"));
-  assert.match(PA_SIM_DISCLOSURE.weightedNote, /不用來預測/);
-  assert.match(PA_SIM_DISCLOSURE.scopeNote, /不預測整場勝負/);
+  assert.match(NOTES.info[0], /不預測整場/);
 });
 
 test("『剋』字只允許出現在否定語境（禁確定性天敵語氣）", () => {
@@ -212,8 +213,7 @@ test("『剋』字只允許出現在否定語境（禁確定性天敵語氣）",
 });
 
 test("情境揭露必須說明機率與情境的關係，避免誤讀為情境改變機率", () => {
-  assert.match(PA_SIM_DISCLOSURE.situationNote, /不改變結果機率/);
-  assert.match(PA_SIM_DISCLOSURE.shrinkageNote, /直接對戰/);
+  assert.match(NOTES.info[1], /不影響各結果的機率/);
 });
 
 // —— 視角與格式（呈現層純函式） ——
@@ -279,4 +279,13 @@ test("數值格式：機率百分比一位小數、delta 百分點帶正負號",
   assert.equal(fmtDeltaPoints(0.6372), "+63.7");
   assert.equal(fmtDeltaPoints(-0.2858), "−28.6");
   assert.equal(fmtDeltaPoints(0), "+0.0");
+});
+
+// —— #498：標題旁圖標 ——
+
+test("模擬說明：帶實際模型年度；交手少才多一條原因，沒有資料時不寫年度", () => {
+  assert.equal(NOTES.info[0], `只估這一個打席，不預測整場；模型資料到 ${FIXTURE_OK_NEUTRAL.trained_through} 季。`);
+  assert.deepEqual(NOTES.limits, ["兩人交手次數少，主要依各自的成績估計。"]);
+  assert.deepEqual(paSimNotes({ ...LOW_SAMPLE, sample: { ...LOW_SAMPLE.sample, low_sample: false } }).limits, []);
+  assert.equal(paSimNotes(null).info[0], "只估這一個打席，不預測整場。");
 });

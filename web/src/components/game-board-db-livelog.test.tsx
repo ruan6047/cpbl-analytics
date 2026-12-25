@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { dots } from "../../test/markup.ts";
 import GameBoard, { type Live } from "./game-board.tsx";
 import type { StatRow } from "@/lib/client.ts";
 import { buildHighlights } from "@/lib/game-highlights.ts";
@@ -126,4 +127,14 @@ test("關鍵打席：多事件最後打席（向後掃描路徑）也不取結�
     const wp = [{ evt: "0001", inning: 9, half: "2", wp: 0.4 }, { evt: null, inning: 9, half: "2", wp: 0 }];
     assert.equal(buildMoments(wp as never, log)[0]?.desc, "壞球。 二壘跑者出局-盜壘刺 3人出局。", marker);
   }
+});
+
+test("逐打席：有勝率變化才出圖標，偏差說明和數字在同一區（#498）", () => {
+  const log = merged();
+  const html = (wp?: never) => renderToStaticMarkup(<GameBoard data={live(log)} idx={log.length - 1} setIdx={() => {}} view="pbp" gameSno="4" wp={wp} />);
+  const own = (h: string) => dots(h).filter((d) => d.label.startsWith("逐打席說明"));
+  assert.deepEqual(own(html()), []);
+  const wp = log.map((r) => ({ evt: String(r.main_event_no), inning: 11, half: "2", hitter: null, away: 4, home: 4, wp: 0.5 }));
+  assert.deepEqual(own(html(wp as never)), [{ kind: "info", label: "逐打席說明",
+    text: "勝率由模型推算，很高或很低時可能差 4–6 個百分點；變化量受影響較小。" }]);
 });

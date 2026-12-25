@@ -1,9 +1,9 @@
 // 球隊頁展示元件與常數（Server Component 可用；無 client hooks）。
 import Link from "next/link";
-import { ActivePill, Card, EmptyState, ENTITY_LINK, ENTITY_LINK_TEXT } from "@/components/ui";
+import { ActivePill, Card, EmptyState, ENTITY_LINK, ENTITY_LINK_TEXT, InfoDot } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import type { SpecialRecord, WL, WTL, api } from "@/lib/api";
-import { managerPostseasonText, managerRecordText, managerSourceText } from "@/lib/manager-record";
+import { managerPostseasonText, managerRecordText } from "@/lib/manager-record";
 
 type TeamPlayersData = Awaited<ReturnType<typeof api.teamPlayers>>;
 type Coach = NonNullable<TeamPlayersData["coaches"]>[number];
@@ -100,8 +100,7 @@ export function CoachGrid({ coaches, color }: { coaches: Coach[]; color: string 
   if (coaches.length === 0) return null;
   return (
     <section>
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">現役教練團</h2>
-      <p className="mb-3 text-[11px] text-faint">總教練依本站維護的名單，其他教練為官方現役名單（一軍）。</p>
+      <h2 className="mb-3 text-lg font-bold tracking-[0.04em]">現役教練團</h2>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {coaches.map((co) => (
           <Card key={`${co.pos}-${co.name}`} className="flex items-center gap-2.5 p-3">
@@ -131,13 +130,16 @@ export function ManagersTable({ managers }: { managers: Manager[] }) {
   if (managers.length === 0) return null;
   return (
     <section>
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">歷任總教練</h2>
-      <p className="mb-3 text-[11px] text-faint">2025 年以前來自中文維基百科，有誤的部分依台灣棒球維基館（非官方）等來源校正；2026 年起由本站維護名單，照到任日期逐場計算，標 <span className="text-up">●</span>。任期跨 2025、2026 年的列是兩者合計。「戰績無法確認」表示不同來源的數字互相矛盾。季後賽「—」表示來源沒有這項資料。前球員姓名可點入球員頁。</p>
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-lg font-bold tracking-[0.04em]">歷任總教練</h2>
+        {/* 需求方 2026-12-23 定稿（#498）。沒標 ● 的列可能跨到 2026（本站計算），所以只講 2025 年以前的來源：維基百科，有誤的依台灣棒球維基館等校正（#494） */}
+        <InfoDot label="歷任總教練說明" content={["標 ● 的戰績由本站逐場計算；沒標的，2025 年以前來自維基百科、台灣棒球維基館等來源。", "季後賽「—」表示來源沒有資料。"]} />
+      </div>
       <DataTable
         columns={[
           { header: "總教練", cell: (m) => <>{m.player_id ? <Link href={`/players/${m.player_id}`} className={ENTITY_LINK}>{m.name}</Link> : m.name}{m.era && <span className="ml-1.5 text-[10px] text-faint">{m.era}</span>}</>, nowrap: true, className: "font-sans" },
           { header: "任期", cell: (m) => (m.from === m.to ? m.from : `${m.from}–${m.to}`), nowrap: true, className: "text-muted" },
-          { header: "勝-和-敗", cell: (m) => <span title={managerSourceText(m.source)}>{managerRecordText({ w: m.w, t: m.t, l: m.l, notYetPlayed: m.not_yet_played, unverified: m.record_unverified })}{m.source === "db" && !m.not_yet_played && <span className="ml-1 text-[9px] text-up align-top">●</span>}</span>, nowrap: true },
+          { header: "勝-和-敗", cell: (m) => <span>{managerRecordText({ w: m.w, t: m.t, l: m.l, notYetPlayed: m.not_yet_played, unverified: m.record_unverified })}{m.source === "db" && !m.not_yet_played && <span className="ml-1 text-[9px] text-up align-top">●</span>}</span>, nowrap: true },
           { header: "勝率", cell: (m) => (m.win_pct == null ? "—" : m.win_pct.toFixed(3).replace(/^0\./, ".")), className: "text-accent" },
           { header: "季後賽", cell: (m) => managerPostseasonText(m.postseason), className: "text-muted" },
           { header: "總冠軍", cell: (m) => (m.championships ? <span className="text-up">{m.championships}</span> : "—") },
@@ -155,8 +157,7 @@ export function RetiredNumbers({ retired, color }: { retired: RetiredNumber[]; c
   if (retired.length === 0) return null;
   return (
     <section>
-      <h2 className="mb-1 text-lg font-bold tracking-[0.04em]">退休背號</h2>
-      <p className="mb-3 text-[11px] text-faint">資料來源：中文維基百科各球隊條目；球迷／球團背號不附球員。已恢復使用者淡化標示。</p>
+      <h2 className="mb-3 text-lg font-bold tracking-[0.04em]">退休背號</h2>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {retired.map((r) => {
           const revoked = r.status === "revoked";

@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { EmptyState, StatusBadge, TeamLogo } from "@/components/ui";
+import { dotNotes, EmptyState, InfoDot, StatusBadge, TeamLogo } from "@/components/ui";
 import { Scoreline, SectionTitle, Serial } from "@/components/postmark";
 import { TodayGameCard, orderedTodayGames } from "@/components/today-slate";
 import { SeasonClosedCard } from "@/components/season-closed-card";
 import { clientGet } from "@/lib/client";
-import { methodologyHref } from "@/lib/methodology-anchors";
+import { pregameModelNote } from "@/lib/pregame-card";
 import type { CalendarGame } from "@/lib/api";
 import { previousGameDay, type ResultGame } from "@/lib/home-results";
 import {
@@ -17,6 +17,7 @@ import {
   liveSourceSignal,
   postseasonKindLabel,
   refreshAtText,
+  resolvePregameFromDaily,
   summaryWithTeamNames,
   shortDate,
   slateDistanceText,
@@ -178,23 +179,6 @@ function PollCountdown({ cycleMs, startedAt }: { cycleMs: number; startedAt: num
   );
 }
 
-/** 賽前機率的降級告示。**只收一份 summary**——告示描述的就是本頁顯示的那些機率，
- *  兩者必須來自同一個 response。開一個外部注入的 prop 就等於再開一次「兩個來源、
- *  不同新鮮度」的洞。 */
-function PregameNotice({ text }: { text: string }) {
-  return (
-    <p
-      data-testid="pregame-serving-notice"
-      className="rounded-md bg-surface-2 px-3 py-2 text-xs text-muted"
-    >
-      {text}{" "}
-      <Link href={methodologyHref("pregame")} className="text-accent hover:underline">
-        模型方法
-      </Link>
-    </p>
-  );
-}
-
 /** 左欄沒有場次時的季後指引（`postseasonPointer`）。`next`＝共用旅程模型的下一場（#268）：
  *  資料庫還沒有該場正式列時只是公告安排，`gameHref` 為 null——不造場號、不給單場連結。 */
 export type PostseasonPointer = {
@@ -351,7 +335,9 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
   const leftGames: TodayGame[] = hasToday
     ? orderedTodayGames(today!.games)
     : (next_slate?.games ?? []).map((g) => ({ ...g, live: null }));
-  const leftHasPregame = leftGames.some((g) => todayCardKind(g) === "pregame");
+  // 至少一張票券真的顯示勝率才附說明（季後賽、模型未就緒、缺特徵的場次票券上沒有勝率）；與 TodayGameCard 同一判斷。
+  const leftHasPregame = leftGames.some((g) => todayCardKind(g) === "pregame"
+    && resolvePregameFromDaily(g.pregame, trainedThrough).status === "available");
   // 右欄：嚴格早於今天的最近完賽日（日界取 summary 的台北日期）。
   const prevDay = previousGameDay(summary, calendar);
   const prevGames = prevDay?.games ?? [];
@@ -366,6 +352,8 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
         <div className="pm-split-hl space-y-2">
           <SectionTitle as="h1"
             date={hasToday ? <TitleDate ymd={today!.game_date} /> : next_slate ? <TitleDate ymd={next_slate.game_date} /> : undefined}
+            dot={leftHasPregame ? <InfoDot label="賽前勝率說明"
+              {...dotNotes([`賽前勝率${pregameModelNote(trainedThrough)}`], [notice])} /> : undefined}
             cue={hasToday
               ? <span className="text-sm font-bold text-ink">{today!.games.length} 場</span>
               : next_slate ? slateDistanceText(next_slate.days_from_as_of) : undefined}
@@ -406,7 +394,6 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
               <StatusBadge tone={liveSource.tone}>{liveSource.label}</StatusBadge>
             )}
           </p>
-          {notice && leftHasPregame && <PregameNotice text={notice} />}
         </div>
 
         <section className="pm-split-l" aria-label={hasToday ? "今日場次，每張票上客下主"

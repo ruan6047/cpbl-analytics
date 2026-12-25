@@ -20,14 +20,14 @@
 // 誠實守門（統計紅線修訂的配套，缺一不可）：
 //   * 只顯示**變化量**，不顯示勝率水平值——unsupported 的是水平值宣稱（VAL1 中段
 //     ±4–6pt 校準偏差），變化量的兩端點同帶偏差、方向性相消。
-//   * tooltip 必帶偏差揭露；完整依據見 /methodology#key-plays。
+//   * 偏差揭露 `WP_SWING_NOTE` 放在列出本標示的那一區標題旁圖標（關鍵打席、逐打席；#498，不用原生 title），
+//     不靠勝率曲線的圖標：曲線取數失敗或不足四點時整塊不出現。完整依據見 /methodology#key-plays。
 //   * 取整數百分點：寫到小數是假精度。
 
 import { wpSwingLabel } from "@/lib/game-facts";
 
-export const WP_SWING_DISCLOSURE =
-  "勝率變化依局面勝率模型推算（與下方勝率曲線同一模型）：" +
-  "中段勝率的水平值有已知 ±4–6 個百分點偏差，變化量受影響較小。";
+/** 勝率變化旁的偏差揭露；用本標示的區塊共用這一句。 */
+export const WP_SWING_NOTE = "勝率由模型推算，很高或很低時可能差 4–6 個百分點；變化量受影響較小。";
 
 // #220：受益隊以「隊名＋數值」文字表達、墨色字，不用隊色當字色（兄弟金、統一橘在紙色上
 // 對比不足 3:1；#218 隊色只在隊伍印記）。homeColor／awayColor 保留在簽章供呼叫端相容。
@@ -44,7 +44,6 @@ export function WpSwingBadge({ value, homeName, awayName, className = "" }: {
   if (!swing) return null;
   return (
     <span
-      title={`此打席把勝率推向${swing.team} ${swing.pt} 個百分點。${WP_SWING_DISCLOSURE}`}
       className={`shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-ink ${className}`}
     >
       {swing.text}

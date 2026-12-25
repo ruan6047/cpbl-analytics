@@ -4,14 +4,14 @@
 // fail-closed 四狀態是常態版面（藍圖 §5.9），各有獨立結構與文案；
 // 統計判定全由 API 完成，此處只讀 API 明示欄位（T4 紅線）。
 import { useId } from "react";
-import { Card } from "@/components/ui";
+import { Card, dotNotes, InfoDot } from "@/components/ui";
 import type { InsightItem, InsightsResponse, Role } from "./api";
 import {
   INSIGHT_COPY,
   INSIGHT_LABELS,
   deriveInsightState,
   fmtDelta,
-  subjectDelta,
+  insightNotes,
 } from "./insight-state";
 import OpponentTeamMark from "./opponent-team-mark";
 
@@ -55,7 +55,6 @@ function CandidateCard({
   tone: "adv" | "dis";
   onPick: (id: string, name: string | null) => void;
 }) {
-  const delta = subjectDelta(role, item.delta_shrunk);
   return (
     <li>
       <Card padding="p-3" className="h-full">
@@ -101,33 +100,19 @@ function CandidateCard({
           </div>
         </dl>
         <p className="mt-1.5 text-[11px] leading-4 text-faint">
-          觀察 wOBA {fmt3(item.observed_woba)}，期望 {fmt3(item.expected_woba)}（收縮後差{" "}
-          {delta >= 0 ? "+" : "−"}
-          {Math.abs(delta).toFixed(3)}）
+          wOBA 實際 {fmt3(item.observed_woba)}・預期 {fmt3(item.expected_woba)}
         </p>
       </Card>
     </li>
   );
 }
 
-/** fail-closed 共用外殼：獨立標題＋說明＋各狀態專屬的事實列。 */
-function FailClosed({
-  title,
-  body,
-  note,
-  children,
-}: {
-  title: string;
-  body: string;
-  note?: string;
-  children?: React.ReactNode;
-}) {
+/** fail-closed 共用外殼：各狀態自己的一句原因＋數字列。 */
+function FailClosed({ reason, children }: { reason: string; children?: React.ReactNode }) {
   return (
     <Card padding="p-4">
-      <p className="font-semibold text-ink">{title}</p>
-      <p className="mt-1 text-sm leading-6 text-muted">{body}</p>
+      <p className="font-semibold text-ink">{reason}</p>
       {children}
-      {note ? <p className="mt-2 text-xs text-faint">API 註記：{note}</p> : null}
     </Card>
   );
 }
@@ -149,39 +134,23 @@ export default function InsightSection({
   const state = deriveInsightState(data);
   // 球員頁雙棲時本區會同時掛兩份（打擊／投球），標題 id 需唯一
   const headingId = useId();
+  const notes = insightNotes(data);
+  const dot = <InfoDot label="對戰洞察說明" {...dotNotes(notes.info, notes.limits)} />;
   const body = (
     <>
-      <p className="mb-3 text-xs leading-5 text-faint">{data.disclaimer}</p>
-
-      {state.kind === "no_baseline" && (
-        <FailClosed
-          title={INSIGHT_COPY.no_baseline.title}
-          body={INSIGHT_COPY.no_baseline.body}
-          note={state.note}
-        />
-      )}
-
-      {state.kind === "no_data" && (
-        <FailClosed
-          title={INSIGHT_COPY.no_data.title}
-          body={INSIGHT_COPY.no_data.body}
-          note={state.note}
-        />
+      {(state.kind === "no_baseline" || state.kind === "no_data") && (
+        <FailClosed reason={INSIGHT_COPY[state.kind]} />
       )}
 
       {state.kind === "low_coverage" && (
-        <FailClosed
-          title={INSIGHT_COPY.low_coverage.title}
-          body={INSIGHT_COPY.low_coverage.body}
-          note={state.note}
-        >
+        <FailClosed reason={INSIGHT_COPY.low_coverage}>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            <span className="text-xs text-muted">樣本覆蓋率（佔官方生涯、全對手範圍）</span>
+            <span className="text-xs text-muted">資料涵蓋率</span>
             <CoverageMeter ratio={state.ratio} gate={state.gate} passed={false} />
           </div>
           {data.coverage && (
-            <p className="mt-1.5 text-xs text-faint">
-              可觀察 {data.coverage.sampled_opportunities.toLocaleString()}／官方{" "}
+            <p className="mt-1.5 text-xs text-muted">
+              {data.coverage.sampled_opportunities.toLocaleString()}／官方{" "}
               {data.coverage.official_opportunities.toLocaleString()}{" "}
               <OpportunityLabel role={role} />
             </p>
@@ -190,37 +159,18 @@ export default function InsightSection({
       )}
 
       {state.kind === "no_prior" && (
-        <FailClosed
-          title={INSIGHT_COPY.no_prior.title}
-          body={INSIGHT_COPY.no_prior.body}
-          note={state.note}
-        >
+        <FailClosed reason={INSIGHT_COPY.no_prior}>
           <p className="mt-3 text-xs text-muted">
-            此範圍可用於估計先驗的配對數：
-            <span className="font-mono tabular-nums text-ink">
-              {data.method.pairs_used ?? 0}
-            </span>
-            （不足以估計 tau²；覆蓋率
-            {data.coverage ? `${Math.round(data.coverage.ratio * 100)}%` : "—"} 已過門檻，
-            但收縮基準缺席時不輸出任何排行）
+            可比較 <span className="font-mono tabular-nums text-ink">{data.method.pairs_used ?? 0}</span> 組
           </p>
         </FailClosed>
       )}
 
       {state.kind === "gated" && (
-        <FailClosed
-          title={INSIGHT_COPY.gated.title}
-          body={INSIGHT_COPY.gated.body}
-          note={state.note}
-        >
+        <FailClosed reason={INSIGHT_COPY.gated}>
           <p className="mt-3 text-xs text-muted">
-            候選對手{" "}
-            <span className="font-mono tabular-nums text-ink">
-              {state.eligible + state.gatedOut}
-            </span>{" "}
-            位，通過可信度閘門（{Math.round(data.method.credibility_gate * 100)}%）者{" "}
-            <span className="font-mono tabular-nums text-ink">{state.eligible}</span> 位——
-            全部不足以形成方向性排行。上方基礎實績即為完整對戰紀錄。
+            候選 <span className="font-mono tabular-nums text-ink">{state.eligible + state.gatedOut}</span> 位・通過{" "}
+            <span className="font-mono tabular-nums text-ink">{state.eligible}</span> 位
           </p>
         </FailClosed>
       )}
@@ -229,10 +179,9 @@ export default function InsightSection({
         <>
           {teamFilterName && (
             <p className="mb-2 text-xs text-muted">
-              候選已限縮為 {teamFilterName} 所屬投打（本次查詢樣本：
-              {data.query_sample.opponents} 位對手、
+              限 {teamFilterName}・{data.query_sample.opponents} 位・
               {data.query_sample.sampled_opportunities.toLocaleString()}{" "}
-              <OpportunityLabel role={role} />；覆蓋率仍以全對手評估）。
+              <OpportunityLabel role={role} />
             </p>
           )}
           <div className="grid gap-4 md:grid-cols-2">
@@ -285,7 +234,7 @@ export default function InsightSection({
             )}
             {data.coverage && (
               <span className="flex items-center gap-2">
-                樣本覆蓋率
+                資料涵蓋率
                 <CoverageMeter
                   ratio={data.coverage.ratio}
                   gate={data.coverage.gate}
@@ -293,13 +242,7 @@ export default function InsightSection({
                 />
               </span>
             )}
-            {data.sensitivity && !data.sensitivity.stable && (
-              <span className="pm-st pm-st--sample">
-                名單對參數選擇敏感
-              </span>
-            )}
           </div>
-          {state.note && <p className="mt-1.5 text-xs text-faint">API 註記：{state.note}</p>}
           <details className="mt-2 text-xs text-muted">
             <summary className="cursor-pointer select-none text-faint hover:text-muted">
               方法摘要（{data.method.metric}）
@@ -321,31 +264,32 @@ export default function InsightSection({
 
   // 球員頁（compact）：非 ok 態收合為一行可展開提示——洞察在此是次要加值層，
   // 多數球員此區為 fail-closed；ok 態（真有天敵／優勢，罕見但有價值）照常展開。
-  // 摘要文案取各態專屬標題（INSIGHT_COPY[state.kind]），與展開內容同一份——
+  // 摘要文案取各態專屬的那一句（INSIGHT_COPY[state.kind]），與展開內容同一份——
   // compact 只是收合外殼，不得把 no_data／no_baseline 等不同原因泛化為「樣本不足」，
   // 否則收合層會破壞 §5.9 四態契約（狀態判定仍唯一來自 deriveInsightState）。
   if (compact && state.kind !== "ok") {
     return (
-      <section aria-label="對戰洞察" className="mt-8">
-        <details className="overflow-hidden rounded-md bg-surface">
+      <section aria-label="對戰洞察" className="mt-8 flex items-start gap-1">
+        {/* 圖標放在 summary 外：按鈕不能巢狀在可展開的標題列裡 */}
+        <details className="min-w-0 flex-1 overflow-hidden rounded-md bg-surface">
           <summary className="cursor-pointer select-none px-4 py-2.5 text-sm text-muted hover:text-ink">
             <span className="font-semibold text-ink">對戰洞察</span>
             <span className="ml-2 text-xs text-faint">
-              {INSIGHT_COPY[state.kind].title}——點開看原因
+              {INSIGHT_COPY[state.kind].replace(/。$/, "")}——點開看原因
             </span>
           </summary>
           <div className="border-t border-line p-4">{body}</div>
         </details>
+        {dot}
       </section>
     );
   }
 
   return (
     <section aria-labelledby={headingId} className="mt-8">
-      {/* #218 不加眉標：層級說明改為標題後的註記 */}
-      <div className="mb-1 flex flex-wrap items-baseline gap-x-3">
+      <div className="mb-1 flex flex-wrap items-center gap-x-1">
         <h2 id={headingId} className="text-lg font-bold tracking-[0.04em] text-ink">對戰洞察</h2>
-        <span className="text-[12.5px] text-muted">加值層・描述性統計</span>
+        {dot}
       </div>
       {body}
     </section>

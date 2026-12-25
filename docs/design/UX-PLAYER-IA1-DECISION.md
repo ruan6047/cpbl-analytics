@@ -57,7 +57,7 @@
 | 5 | TrendVsSection・賽季走勢圖 | trend.tsx | **L1 總覽**（近期趨勢） | 逐場累積/滾動雙模式保留 |
 | 6 | TrackingSection（落點/進壘點/紀律/熱區＋球種鏡頭） | tracking.tsx | **L2 打法/球路** | 球種鏡頭 state 內聚於 L2 |
 | 7 | QualitySection（官方進階細項群組） | tracking.tsx | **L2 打法/球路** | 與 #3 的 PR 摘要分工：摘要看位置、細項看組成 |
-| 8 | MovementSection（球種位移＋放球點） | tracking.tsx | **L2 球路**（投手 only） | 維持「推定球種」標注（藍圖 ML 紅線） |
+| 8 | MovementSection（球種位移＋放球點） | tracking.tsx | **L2 球路**（投手 only） | 維持「推定球種」標注（藍圖 ML 紅線）（2026-12-22 #498 裁定：收進圖標，畫面留短標記） |
 | 9 | BattedMixSection（彈道散點/配球傾向/球種卡） | tracking.tsx | **L2 打法/球路** | |
 | 10 | TrendVsSection・生涯時段分項 | trend.tsx | **L3 分項與對戰** | 時段＝一種分項 |
 | 11 | TrendVsSection・對戰各隊表 | trend.tsx＋parts.VsTeamTable | **L3 分項與對戰** | |

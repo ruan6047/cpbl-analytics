@@ -1,6 +1,7 @@
 // 擊球落點圖（SVG）：用 TrackMan bearing(方向)＋distance(距離)。本壘貼底部中央，
 // 球場向上扇形展開；點以「擊球結果」著色。圖例可點擊開關各結果。
 "use client";
+import { Tooltip } from "@/components/tooltip";
 import { useState } from "react";
 import { BATTED_OUTCOME } from "@/lib/chart-theme";
 
@@ -90,9 +91,11 @@ export function SprayChart({ points }: { points: SprayPoint[] }) {
             {RESULT[k].label}
           </button>
         ))}
-        <span className="inline-flex items-center gap-1 text-faint" title="近似 Barrel：仰角8–40° 且初速≥145km/h">
-          <span className="text-ink">★</span>出色擊球
-        </span>
+        <Tooltip content="近似 Barrel：仰角8–40° 且初速≥145km/h">
+          <span aria-label="出色擊球" className="inline-flex items-center gap-1 text-muted">
+            <span className="text-ink">★</span>出色擊球
+          </span>
+        </Tooltip>
       </div>
     </div>
   );

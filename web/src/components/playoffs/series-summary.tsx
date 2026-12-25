@@ -1,16 +1,19 @@
-import { Card, InfoDot, TeamLogo } from "@/components/ui";
+import { dotNotes, InfoDot, TeamLogo } from "@/components/ui";
 import { WpSwingBadge } from "@/components/wp-swing-badge";
 import {
   SUMMARY_COPY,
   batterValueText,
+  boardEmptyText,
   boardReady,
+  coverageTag,
   mvpBadge,
   pitcherValueText,
   playerName,
   showSummary,
+  summaryLimits,
   summaryTitle,
-  turningCaption,
   turningHeading,
+  turningNote,
   turningRe24Text,
   turningScoreChange,
   turningSituation,
@@ -76,9 +79,8 @@ function Turning({ block, ready }: { block: SeriesSummaryBlock; ready: boolean }
     <div className="min-w-0 rounded-md bg-surface-2 px-3 py-2.5 md:col-span-2" data-turning-block={block.kind_code}>
       <h4 className="flex items-center gap-1.5 text-xs font-bold text-muted">
         <span>{t ? turningHeading(t) : SUMMARY_COPY.turningHeading}</span>
-        {t && ready && <span className="font-normal text-faint">（{turningCaption(t)}）</span>}
       </h4>
-      {!ready || !t ? <Cell text={SUMMARY_COPY.pending} /> : t.items.length ? (
+      {!ready || !t ? <Cell text={boardEmptyText(block)} /> : t.items.length ? (
         <ol aria-label={`${summaryTitle(block)}・${turningHeading(t)}`} className="mt-1 divide-y divide-line">
           {t.items.map((item) => <TurningRow key={`${item.series_game_no}-${item.pa_index}`} t={item} />)}
         </ol>
@@ -98,7 +100,7 @@ function Board({ block, summary }: { block: SeriesSummaryBlock; summary: SeriesS
           <h4 className="font-bold">{SUMMARY_COPY.batterHeading}</h4>
           <span>得分期望累計（ΔRE24）</span>
         </div>
-        {!ready ? <Cell text={SUMMARY_COPY.pending} /> : block.batters.length ? (
+        {!ready ? <Cell text={boardEmptyText(block)} /> : block.batters.length ? (
           <ol aria-label={`${summaryTitle(block)}・${SUMMARY_COPY.batterHeading}`} className="mt-1 divide-y divide-line">
             {block.batters.map((b) => (
               <li key={b.player_id} className={row} data-player={b.player_id}>
@@ -118,7 +120,7 @@ function Board({ block, summary }: { block: SeriesSummaryBlock; summary: SeriesS
           <h4 className="font-bold">{SUMMARY_COPY.pitcherHeading}</h4>
           <span>壓制貢獻累計（−ΔRE24）</span>
         </div>
-        {!ready ? <Cell text={SUMMARY_COPY.pending} /> : block.pitchers.length ? (
+        {!ready ? <Cell text={boardEmptyText(block)} /> : block.pitchers.length ? (
           <ol aria-label={`${summaryTitle(block)}・${SUMMARY_COPY.pitcherHeading}`} className="mt-1 divide-y divide-line">
             {block.pitchers.map((p) => (
               <li key={p.player_id} className={row} data-player={p.player_id}>
@@ -157,18 +159,19 @@ function Board({ block, summary }: { block: SeriesSummaryBlock; summary: SeriesS
   );
 }
 
-function SummaryMethodHelp({ showHighlights }: { showHighlights: boolean }) {
+/** 兩個系列各有自己的說明與缺漏（圖標不放進收合列：按鈕不能巢狀在 summary 裡）。 */
+function BoardHead({ block, showHighlights }: { block: SeriesSummaryBlock; showHighlights: boolean }) {
+  const covered = coverageTag(block);
   return (
-    <InfoDot
-      label="累計榜與轉折計算說明"
-      content={
-        <div className="space-y-1">
-          <p>累計榜依本系列已完賽場逐打席 ΔRE24 計算（打者得分期望、投手轉號壓制貢獻），非官方獎項。</p>
-          <p>三大轉折取本系列勝率變化絕對值最大的 3 個打席，依時間排列。</p>
-          {showHighlights && <p>{HIGHLIGHTS_NOTE.text}</p>}
-        </div>
-      }
-    />
+    <div className="mb-2 flex items-center gap-1.5 text-xs text-muted">
+      <span>累計貢獻與轉折</span>
+      <InfoDot label="累計榜與轉折計算說明" {...dotNotes([
+        boardReady(block) && "累計榜由本站計算，不是官方獎項。",
+        turningNote(block),
+        showHighlights && HIGHLIGHTS_NOTE,
+      ], summaryLimits(block))} />
+      {covered && <span className="tabular-nums" data-covered>{covered}</span>}
+    </div>
   );
 }
 
@@ -188,16 +191,13 @@ export function SeriesSummaryBlock({ summary }: { summary: SeriesSummary | null 
               <span className="group-open:hidden">展開</span><span className="hidden group-open:inline">收合</span>
             </span>
           </summary>
-          <div className="pt-2 pb-1.5"><Board block={prev} summary={summary} /></div>
+          <div className="pt-2 pb-1.5"><BoardHead block={prev} showHighlights={hasHl} /><Board block={prev} summary={summary} /></div>
         </details>
       )}
       {cur && (
         <div className="card p-3.5" data-summary={cur.kind_code}>
           <h3 className="mb-2.5 text-sm font-bold text-ink">{summaryTitle(cur)}</h3>
-          <div className="mb-2 flex items-center gap-1.5 text-xs text-muted">
-            <span>累計貢獻與轉折</span>
-            <SummaryMethodHelp showHighlights={hasHl} />
-          </div>
+          <BoardHead block={cur} showHighlights={hasHl} />
           <Board block={cur} summary={summary} />
         </div>
       )}
