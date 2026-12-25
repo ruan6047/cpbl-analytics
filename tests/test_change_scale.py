@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -85,3 +86,64 @@ def test_moving_a_file_counts_on_both_ends(tmp_path, monkeypatch):
     git("mv", "src/a.py", "docs/a.py")
     git("commit", "-qm", "2")
     assert sorted(change_scale.changed_files("HEAD~1", "HEAD")) == [("A", "docs/a.py"), ("D", "src/a.py")]
+
+
+# ---- CI 分級（.github/workflows/ci.yml）----
+
+CI = (ROOT / ".github/workflows/ci.yml").read_text()
+EVERYTHING = {"api", "full-tests", "web", "typecheck", "image-build"}
+
+
+def jobs_run(outputs: dict[str, str]) -> set[str]:
+    """照 ci.yml 寫的條件，看這組輸出會讓哪些工作跑。沒有輸出時 GitHub 給空字串。"""
+    ran = set()
+    for name in ("api", "web", "typecheck", "image-build"):
+        block = re.split(r"\n  \S", CI.split(f"\n  {name}:\n")[1])[0]
+        assert f"\n    name: {name}\n" in block and "\n    needs: changes\n" in block
+        condition = re.search(r"\n    if: \$\{\{ (.+) \}\}\n", block)[1]
+        parts = condition.split(" && ")
+        assert parts[0] == "!cancelled()"  # 少了它，changes 失敗時後面會全部略過
+        outs = [re.fullmatch(r"needs\.changes\.outputs\.(\w+) != 'false'", part)[1] for part in parts[1:]]
+        if all(outputs.get(out, "") != "false" for out in outs):
+            ran.add(name)
+    if outputs.get("tests", "") != "false":
+        ran.add("full-tests")
+    return ran
+
+
+@pytest.mark.parametrize(("paths", "expected"), [
+    (["docs/a.md", ".wf/cpbl-local.md", "README.md"], {"api"}),
+    (["web/src/app/page.tsx", "docs/a.md"], {"api", "web"}),
+    (["web/src/lib/x.test.ts"], {"api", "web"}),
+    (["web/package-lock.json"], {"api", "web", "image-build"}),
+    (["src/cpbl/api/main.py"], {"api", "full-tests", "typecheck", "image-build"}),
+    (["src/cpbl/api/main.py", "web/src/app/page.tsx"], EVERYTHING),
+    (["migrations/082_b.sql"], {"api", "full-tests", "typecheck", "image-build"}),
+    (["tests/test_x.py"], {"api", "full-tests"}),
+    (["tests/deploy/scenarios.sh"], {"api", "full-tests", "image-build"}),
+    (["ops/deploy/cpbl-deploy"], {"api", "full-tests", "image-build"}),
+    ([".basedpyright/baseline.json"], {"api", "full-tests", "typecheck"}),
+    ([".github/workflows/ci.yml"], EVERYTHING),
+    (["scripts/change_scale.py"], EVERYTHING),
+    (["沒列到的新目錄/x"], EVERYTHING),
+    ([], EVERYTHING),
+])
+def test_ci_runs_only_what_the_change_needs(paths, expected):
+    assert jobs_run({job: str(on).lower() for job, on in change_scale.ci_jobs(paths).items()}) == expected
+
+
+def test_ci_runs_everything_when_the_comparison_fails(tmp_path):
+    """取 ci.yml 的原文，在沒有前一版可比的目錄執行。"""
+    script = CI.split("      - id: scale\n        run: |\n")[1].split("\n\n")[0]
+    (tmp_path / "scripts").symlink_to(ROOT / "scripts")
+    output = tmp_path / "output"
+    output.write_text("")
+    done = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, capture_output=True, text=True,
+                          env={**os.environ, "GITHUB_OUTPUT": str(output)})
+    assert done.returncode != 0 and output.read_text() == ""
+    assert jobs_run({}) == EVERYTHING
+
+
+def test_ci_runs_only_for_pull_requests():
+    """main 的 push 若又產生同名的 api／web，同一個 commit 會有兩份結論可能相反的必要檢查。"""
+    assert "\non:\n  pull_request:\n\n" in CI

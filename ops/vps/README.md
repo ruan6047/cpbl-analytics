@@ -10,7 +10,8 @@
 | `cpbl396-pregame-publish.service` | `docker exec prod_cpbl_api timeout 240 cpbl-pregame-publish`：一軍例行賽賽前看點，內容改變才新增一版；⛔ 不 migrate、不爬蟲 |
 | `cpbl396-pregame-publish.timer` | 每小時 05、35 分（Asia/Taipei）；`Persistent=true` |
 
-- 程式隨主站一般部署（bump submodule → Deploy 重建 `prod_cpbl_api`）送到；timer 裝一次後不用跟著換版。
+- 程式隨 CPBL 部署（`docs/AI_RUNBOOK.md` §7.3）送到；timer 裝一次後不用跟著換版。主機上的舊原始碼目錄已沒有人更新，裝 unit 要從審過的 commit 複製檔案並核對雜湊。
+- 換後端時容器會先改名，剛好排到的工作會失敗一次，下一次排程補上。
 - 冠軍補列與賽前看點都不屬 #393 lane（`/var/lib/cpbl393-*`、`cpbl393-*` timer），也不登記在 `scripts/schedule-registry.json`
   （該表只描述 Mac launchd job，由 `scripts/schedule_watch.py` 以 plist 對帳）。
 - 靜態契約測試：`tests/test_champion_autofill_units.py`、`tests/test_pregame_publish_entry.py`。
@@ -35,7 +36,7 @@
   不符時 `run.py` 印 `held`、回 78，不啟動容器。內容不得重排或改換行，啟用檔綁的是授權檔的 SHA-256。
 - **沒有當年啟用檔**：兩個 lane 由 `run.py` 印 `held_no_policy`、回 0。二軍賽程發布端則是 systemd `ExecCondition` 不成立、整個 unit 略過，
   不會印 `held_no_policy`；那個條件只看檔名、能不能解析與 `year`，不核對 `scope`、`version` 與授權檔雜湊。
-- **映像**：只由 `image-id` 決定；共用 `compose.yml` 釘的映像屬於各發布端，換 lane 映像時不動它。
+- **映像**：用線上後端映像另取固定標籤，不另外建（取法見 `docs/AI_RUNBOOK.md`〈每年開季〉首次安裝的步驟 e）。只由 `image-id` 決定；共用 `compose.yml` 釘的映像屬於各發布端，換 lane 映像時不動它。
   疊加檔不得 bind 主機上的程式檔，否則會蓋掉映像內的新版。
 - **待補**：缺輸入的組不寫資料、整輪回 69、下一輪再試。
   進階數據的第一份快照要湊到既有人數下限，沒湊到就每天再試，休兵日也試；總冠軍賽球員列每場每天只問一次來源。

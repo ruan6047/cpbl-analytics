@@ -1,39 +1,42 @@
 name: CI
 
+# 只測 PR 的合併結果。main 規定分支要先跟上才能合併，所以合併後的 main 就是測過的內容，不再重跑。
+# 還沒開 PR 的分支不會跑；要先看結果就開草稿 PR。
 on:
-  # push 刻意不過濾分支（2026-08-22，OPS-CPBL-MERGE-GATE1 第一段）。
-  # 原本是 `push: branches: [main]`。實查最近 400 次 run：380 次 push **全部**在 main，
-  # 非 main 分支的 push run 一次都沒有；feature 分支唯一的 CI 訊號來自 pull_request
-  # （400 次裡只有 20 次），沒開 PR 就完全沒有回饋。
-  #
-  # 這一步必須先做，才談得上把 CI 設為 required status check：required 是拿
-  # 「該 commit 上有沒有這個名字的 check」來判定的。分支上根本不跑就永遠拿不到那個
-  # 名字，PR 會無限期停在 pending——閘門不但擋不住壞碼，還會把所有好碼一起鎖死。
-  #
-  #   - push          → 測「分支頭」，給執行者自己的即時回饋。非 main 分支的 push run
-  #                     會被改名為 `api (branch head)` / `web (branch head)`
-  #                     （見下方 job name），所以它在構造上不可能成為 required check。
-  #   - pull_request  → GitHub 取出的是 refs/pull/N/merge，也就是**合併結果**，不是分支頭。
-  #                     cpbl 的 main 一 merge 就等於生產（主站 submodule bump 上線
-  #                     cpbl.ruan-ruan.com），main 不是緩衝區；分支頭綠不等於合併後綠，
-  #                     所以閘門要建在這一支上。兩者互補，故刻意都留。
-  #
-  # 代價：PR 開著時同一個 head SHA 會跑兩份 run（push 一份、pull_request 一份），
-  # CI 額度加倍。本檔刻意**不加** concurrency 取消來省額度：cancelled 不是 success，
-  # 一旦成為 required check 就無法通過；要省額度得先證明取消規則不會動到最新 SHA
-  # 的那一份，那屬後續議題，不在本次改動範圍。
-  push:
   pull_request:
 
-# 兩個 job 都只讀 checkout、不寫回 repo；把 GITHUB_TOKEN 收斂到唯讀，與姊妹 repo ai-workflow 一致。
 permissions:
   contents: read
 
 jobs:
+  changes:
+    # 依改動的檔案決定下面哪些工作要跑。這個工作失敗時沒有輸出，其他工作全部照跑。
+    # 不用 on.paths：整個 workflow 沒跑時，必要檢查會一直等，PR 不能合併；單一工作略過則算通過。
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.scale.outputs.tests }}
+      web: ${{ steps.scale.outputs.web }}
+      typecheck: ${{ steps.scale.outputs.typecheck }}
+      image: ${{ steps.scale.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # HEAD 是合併結果，HEAD^1 是目標分支。
+      - id: scale
+        run: |
+          jobs=$(python3 scripts/change_scale.py HEAD^1 HEAD --ci)
+          echo "$jobs" | tee -a "$GITHUB_OUTPUT"
+
   image-build:
     # 建兩個正式映像，再在拋棄式的主機容器裡演練部署（#512）：COPY 路徑、.dockerignore 白名單、
     # 容器設定或部署程式有錯時，在這裡就失敗，不必等到真的部署。不 push、不連主機或正式資料庫。
     name: image-build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,7 +61,7 @@ jobs:
         run: bash tests/deploy/rehearse.sh cpbl-api-ci cpbl-web-ci
 
   secret-scan:
-    # 機密不進 git：gitleaks 掃 PR 範圍（pull_request）或 push 範圍的 commit。與姊妹 repo ai-workflow 的
+    # 機密不進 git：gitleaks 掃 PR 範圍的 commit。與姊妹 repo ai-workflow 的
     # secret-scan 同一套，action 與 checkout 的 SHA 沿用該 repo 已釘的值。⛔ 不是 required check 的候選：
     # 它守的是歷史不被污染，不是「這份 diff 能不能合」。
     name: secret-scan
@@ -74,32 +77,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   api:
-    # ⚠️ 這個 name 就是 check 的名字，也就是 ruleset 的 required status check 要比對的
-    # 字串。一旦被設為 required，**改名或拆成多個 job 會讓所有 PR 永遠停在 pending**。
-    # 改名前先改 ruleset。
-    #
-    # 為什麼要用表達式而不是固定字串：上面把 push 放開到所有分支之後，PR 開著時
-    # 同一個 head SHA 會**同時**收到「分支頭 push run」與「PR merge ref run」兩個 check。
-    # 若兩者同名，同一個 SHA 上就會出現兩個同名、但測的是不同棵樹、結論可能相反的
-    # check；哪一個算數是平台內部行為，而兩者完成時間只差幾十秒，實質是擲硬幣——
-    # 閘門不能建在擲硬幣上。
-    #
-    # cpbl 自己**還沒**撞到這個形狀，正是因為 feature 分支本來就不跑 push。
-    # 換句話說：**放開 push 的那一刻才製造出這個碰撞**，所以這兩處改動必須同時落地，
-    # 不能只做上面那一半。（姊妹 repo ai-workflow 已實測過同一形狀：同一個 head SHA
-    # 上兩個都叫 tests 的 check，success 與 failure 完成時間相差 27 秒。此處引用它作為
-    # 「這個危害是真的」的證據，不是 cpbl 的事故紀錄。）
-    #
-    # 解法是讓它在構造上不可能發生：required 的名字只由「合併結果」與 main 產生，
-    # 分支頭那一支改叫 `api (branch head)`，永遠只是參考。GitHub 的 required context
-    # 是精確字串比對，帶括號後綴的名字**滿足不了** `api`。
-    #
-    # 為什麼 required 沿用既有的 `api`／`web` 而不另取新名：這兩個字串是目前 400 次
-    # run 上實際產生的 check 名（job id 的預設值）。ruleset 填的是「已被觀測到存在」
-    # 的值，而不是規格上的期望值——填錯字串的失敗模式是無聲的無限 pending，
-    # 沿用實測值可以直接照抄輸出，不必賭。
-    name: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
-              && 'api' || 'api (branch head)' }}
+    # 必要檢查：ruleset 用 `api`、`web` 這兩個名稱比對，改名或拆開會讓所有 PR 卡住。
+    name: api
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # 單執行緒全套約 9.5 分；4 worker 並行後的上限留兩倍餘裕，卡死的 run 不會占到預設 6 小時。
     timeout-minutes: 20
@@ -209,15 +190,19 @@ jobs:
           CPBL316_TEST_DSN: postgresql://cpbl:cpbl@127.0.0.1:55316/cpbl_316_test
           CPBL238_A8_TEST_DSN: postgresql://cpbl:cpbl@127.0.0.1:15438/cpbl238_a8
           REDIS_URL: redis://127.0.0.1:16389/0
+          FULL: ${{ needs.changes.outputs.tests }}
         # `-rs`：只多印每個 skip 的理由（#413 驗收 1 的處置清單對照用），不改變任何結果。
-        run: uv run pytest -q -n auto --dist loadfile -rs
+        # 只改文件或前端時，只跑提到這些檔案的測試；當場搜尋，不維護名單。
+        run: |
+          files=
+          if [[ $FULL == false ]]; then files=$(grep -lE 'docs|web|\.wf|\.md' tests/test_*.py); fi
+          uv run pytest -q -n auto --dist loadfile -rs $files
 
   web:
-    # 與上方 api 同一套機制與同樣的紅線，理由不重複，見 api job 的註解。
-    # 兩個 job 各有自己的一組名字：required 是 `api` 與 `web` 兩個 context，
-    # 分支頭那一支則是 `api (branch head)` 與 `web (branch head)`。
-    name: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
-              && 'web' || 'web (branch head)' }}
+    # 必要檢查，名稱不可改（見 api）。略過時算通過。
+    name: web
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -247,11 +232,10 @@ jobs:
     # 本機指令與 baseline 重產步驟見 docs/AI_RUNBOOK.md §7.2。
     #
     # ⛔ 非 required check：依 #414 裁定先當一般 CI job，穩定跑一個月後另行裁定是否 required。
-    # 刻意獨立成 job、不併進 api：api 是 ruleset 的 required context，步驟放進去紅了就讓 api 紅，
-    # 等於實質 required。name 沿用 api／web 的表達式，分支 push 時叫 `typecheck (branch head)`，
-    # 避開同 SHA 同名雙 check（理由見 api job 註解）；日後若要設 required，比對的字串是 `typecheck`。
-    name: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
-              && 'typecheck' || 'typecheck (branch head)' }}
+    # 刻意獨立成 job、不併進 api：放進去紅了就讓 api 紅，等於實質 required。
+    name: typecheck
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.typecheck != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

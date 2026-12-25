@@ -47,4 +47,5 @@ ARG APP_VERSION=0.1.0
 ENV APP_VERSION=$APP_VERSION
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
     CMD curl -fsS http://localhost:4001/api/info || exit 1
-CMD ["sh", "-c", "uvicorn cpbl.api.main:app --host 0.0.0.0 --port ${PORT} --no-access-log"]
+# exec：讓 uvicorn 收得到停止訊號，不必等 10 秒才被強制終止。
+CMD ["sh", "-c", "exec uvicorn cpbl.api.main:app --host 0.0.0.0 --port ${PORT} --no-access-log"]
