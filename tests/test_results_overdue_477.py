@@ -189,9 +189,9 @@ def test_missing_results_closure_reads_only_the_major_league(monkeypatch):
 
 def test_the_query_returns_only_past_major_games_without_a_result():
     from cpbl.db import conn
-    from tests import ci_base
+    from tests.test_championship_autofill_db import _on_ci_base
 
-    if not ci_base.active():
+    if not _on_ci_base():
         pytest.skip("需 CI 資料基底：會寫入測試列再回滾，不碰本機主庫")
     today = datetime.now(TAIPEI).date()
     games = [  # 場號, 賽別, 幾天前, 比分, 官方結果（None＝沒有官方列）, 完賽證據
