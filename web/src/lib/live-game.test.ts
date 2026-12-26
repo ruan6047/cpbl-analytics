@@ -785,6 +785,21 @@ test("#237 A／D／歷史 E 不受影響：officialCompletionOf 回 undefined，
   assert.equal(hasFinalResult({ kind_code: "A", year: 2026, home_score: 0, away_score: 0, completed: true }), false);
 });
 
+test("#90 2026 年以前：後端 completed=true 的 0:0 算完賽，false 或缺欄仍看比分", () => {
+  // 欄位抄自 2016/A/161（10-04 Lamigo @ 義大，官網 12 局 0:0 和局）。
+  const tie = { kind_code: "A", year: 2016, game_sno: 161, home_score: 0, away_score: 0 };
+  assert.equal(hasFinalResult({ ...tie, completed: true }), true);
+  assert.equal(canShowPostgameConclusions(null, 0, officialCompletionOf({ ...tie, completed: true })), true);
+  for (const g of [{ ...tie, completed: false }, tie]) {
+    assert.equal(hasFinalResult(g), false);
+    assert.equal(canShowPostgameConclusions(null, 0, officialCompletionOf(g)), false);
+  }
+  // 歷史 E／C 維持 undefined：單場頁以 `=== true` 決定要不要載入「下一場觀戰報告」，不可讓舊季後賽開始載入。
+  for (const kind_code of ["E", "C"]) {
+    assert.equal(officialCompletionOf({ ...tie, kind_code, year: 2025, completed: true }), undefined, kind_code);
+  }
+});
+
 test("#237 hasFinalResult：E／C 2026 只讀 completed", () => {
   assert.equal(hasFinalResult({ ...E1, completed: false }), false);
   assert.equal(hasFinalResult(E1), false);

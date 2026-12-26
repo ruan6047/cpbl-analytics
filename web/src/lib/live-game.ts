@@ -144,14 +144,21 @@ export const requiresOfficialCompletion = (kind: unknown, year: unknown): boolea
 
 /** 受官方判準管轄的場次回後端 `completed`（官方 final／完賽證據）；舊 API 沒有該欄＝
  *  未完賽（寧可少顯示一場賽果，也不把賽中比分畫成終場）。不受管轄者回 `undefined`＝
- *  呼叫端沿用比分判斷（A／D／歷史年份一字不動）。 */
+ *  呼叫端沿用比分判斷。
+ *  例外（#90）：2026 年以前的非季後場次，後端說完賽就算完賽，讓有證據的 0:0 和局顯示得出來；
+ *  刻意只加不減，`false`／缺欄仍看比分。季後 E／C 刻意不含：單場頁以 `=== true` 決定要不要
+ *  載入「下一場觀戰報告」，納入會讓所有舊季後賽都去載入。 */
 export const officialCompletionOf = (
   g: { kind_code?: unknown; year?: unknown; completed?: unknown },
-): boolean | undefined =>
-  requiresOfficialCompletion(g.kind_code, g.year) ? g.completed === true : undefined;
+): boolean | undefined => {
+  if (requiresOfficialCompletion(g.kind_code, g.year)) return g.completed === true;
+  const historical = Number(g.year) < OFFICIAL_COMPLETION_FROM_YEAR
+    && !OFFICIAL_COMPLETION_KINDS.has(String(g.kind_code ?? ""));
+  return historical && g.completed === true ? true : undefined;
+};
 
-/** 列表類（月曆／首頁右欄／季後資訊截至）的「有賽果」判定：受管轄者只讀後端 `completed`，
- *  其餘沿用原本的比分 > 0。 */
+/** 列表類（月曆／首頁右欄／季後資訊截至）的「有賽果」判定：先看 `officialCompletionOf`，
+ *  它沒有結論時沿用原本的比分 > 0。 */
 export const hasFinalResult = (
   g: { kind_code?: unknown; year?: unknown; completed?: unknown; away_score?: unknown; home_score?: unknown },
 ): boolean => officialCompletionOf(g) ?? (Number(g.away_score) || 0) + (Number(g.home_score) || 0) > 0;
@@ -174,7 +181,7 @@ export const canShowPostgameConclusions = (
  *  - `final_pending`：終場比分未經證實——快照 final 0:0 而 DB 未完賽（G3 形狀），或 DB 完賽但 DB 比分缺值。
  *    頁面顯示「已結束、資料更新中」，⛔ 不畫比分。
  *  - `as_is`：其餘一律照舊；DB 完賽 0:0（有證據的真和局）與快照一致或無快照時也是 as_is，⛔ 不轉待確認。
- *  只管轄 2026 起 E／C（`officialCompletionOf` 同一判準；有快照以快照身分判管轄，否則用 DB 列）；
+ *  只管轄 2026 起 E／C（`requiresOfficialCompletion`；有快照以快照身分判管轄，否則用 DB 列）；
  *  A／D／歷史年份永遠 `as_is`。⛔ 不另立完賽規則：完賽只讀 DB `completed` 嚴格 true，比分只決定顯示哪一邊。
  *  `game` 必須是 `applyLiveSnapshot` 覆蓋**前**的 DB 原始列。 */
 export type SnapshotReconciliation = "db_final" | "final_pending" | "as_is";
@@ -184,11 +191,10 @@ export function reconcileLiveSnapshot(
     | null | undefined,
   snapshot: LiveSnapshot | null | undefined,
 ): SnapshotReconciliation {
-  const dbCompleted = officialCompletionOf(snapshot
-    ? { kind_code: snapshot.kind_code, year: snapshot.game_id.slice(0, 4), completed: game?.completed }
-    : { kind_code: game?.kind_code, year: game?.year, completed: game?.completed });
-  if (dbCompleted === undefined) return "as_is";
-  if (dbCompleted) {
+  const [kind, year] = snapshot
+    ? [snapshot.kind_code, snapshot.game_id.slice(0, 4)] : [game?.kind_code, game?.year];
+  if (!requiresOfficialCompletion(kind, year)) return "as_is";
+  if (game?.completed === true) {
     const away = knownCount(game?.away_score);
     const home = knownCount(game?.home_score);
     if (away === null || home === null) return "final_pending";
