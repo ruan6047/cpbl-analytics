@@ -135,7 +135,8 @@ go/fo 缺口為已知且可忽略（單年 <0.02% PA）。
 3. **樣本小是常態**：單球場單季 4–66 場；low_sample 旗標與 games 數是契約的一部分。
    （2026-12-22 #498 裁定：收進圖標，畫面留短標記；場數常駐）
 4. **僅本機 DB**：生產未同步（歷史資料照慣例先不同步；splits 為 derived，
-   同步時 local→prod 鏡像即可，見 memory splits-recompute-semantics / data-sync）。
+   原規劃同步時 local→prod 鏡像，見 memory splits-recompute-semantics / data-sync；
+   Mac 已不再同步正式站（#517），要上線得另定寫入方式）。
 
 ### 2.5 PF 抽驗（方向與公認事實一致）
 

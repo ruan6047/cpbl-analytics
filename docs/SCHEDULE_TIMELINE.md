@@ -2,6 +2,10 @@
 
 本文件說明本機 launchd 排程各自服務什麼事件、為什麼落在現在的時刻、占用哪些資源，以及任務什麼時候真的需要等排程。來源卡：[#400](https://github.com/ruan6047/cpbl-analytics/issues/400)。#393 把排程搬到 VPS 之後，改的也是這一份，不另開新檔。
 
+> **Mac 不再同步正式站（#517）**：下文 `com.cpbl.*` 各排程寫到「同步正式站」「寫正式站」「反映到正式站」的地方，都是停用前的行為。
+> 現在在 Mac 上執行每日鏈或晚間鏈，不論手動或 `launchctl kickstart`，最多只更新本機庫；走到同步那步會被拒絕（退出碼見 Runbook §3〈本機每日爬取〉、§10）。
+> 正式站資料由 VPS／樹莓派寫入（1.7），不要等或觸發 Mac 排程來更新正式站。各排程的其他現況由 [#477](https://github.com/ruan6047/cpbl-analytics/issues/477) 更新。
+
 ## 0. 用途與單一來源規則
 
 - **時刻只住一處**：launchd 的觸發時刻、間隔與 healthchecks 期限，一律以 `scripts/schedule-registry.json`（下稱 registry）為準；registry 以外的程式內時窗，以程式常數為準。
@@ -38,9 +42,9 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 ### 1.1 `com.cpbl.scrape-daily`（每日鏈）
 
 - **registry 欄位**：`jobs[label=com.cpbl.scrape-daily].cadence`；外部期限 `.alert.schedule`、`.alert.grace_minutes`、`.alert.deadline`。
-- **服務的事件**：前一晚的完賽、box／livelog、stats 累計與逐球入庫，並同步正式站（E1–E3）。開頭依日型閘門（`src/cpbl/ingest/daily_gate.py`，#364）分流 full／light／sync_only／skip；聯盟收官後略過已收官軍別的爬蟲（#391，`src/cpbl/season_close.py`）。
+- **服務的事件**：前一晚的完賽、box／livelog、stats 累計與逐球入庫，並同步正式站（E1–E3；同步已停用，見檔首）。開頭依日型閘門（`src/cpbl/ingest/daily_gate.py`，#364）分流 full／light／sync_only／skip；聯盟收官後略過已收官軍別的爬蟲（#391，`src/cpbl/season_close.py`）。
 - **選這個時刻的理由**：時刻不受官方發布綁住。主要資料在終場後數分鐘到約半小時內就齊了（R1 §3 E2、E3〔M4〕），晚發布的 TrackMan 與賽後修訂以天、週計（E4、E5），每日鏈改到哪個時刻都抓不到它們，由週跑負責。實際約束有三個：Mac 醒著、本機 DB 容器開著、Runbook §3 的「時段紅線：勿改到深夜／凌晨」（官網深夜加嚴）（R1 §4.1）。
-- **資源足跡**：取 refresh lock；連本機 DB；full／light 日爬 www（Playwright）與 stats，sync_only 日只同步；同步日寫正式站。日型與各型做什麼以 `daily_gate.py` 為準。
+- **資源足跡**：取 refresh lock；連本機 DB；full／light 日爬 www（Playwright）與 stats，sync_only 日只同步；同步日寫正式站（已停用，見檔首）。日型與各型做什麼以 `daily_gate.py` 為準。
   - 歷史觀測（R1，#399 合併前）：skip 日判完日型即結束（R1 §4.1〔M2b〕）。
   - 現行程序（#399 起）：鏈有跑但沒走到同步收尾哨兵時（含 skip、爬取失敗、DB 容器沒開等），`scripts/scrape-daily.sh` 的 EXIT trap（`on_exit` → `availability_fallback`）會在狀態檔寫完後補跑一次 `scripts/prod_availability.py sentinel`，連正式站 `/api/info` 並送 healthchecks 的正式站可用性 check；補位跑完（或逾 `FALLBACK_WAIT_MAX`／`DAILY_SENTINEL_WAIT_MAX` 加 `FALLBACK_KILL_GRACE` 被終止）**之後才釋放 refresh lock**。所以 skip 日仍會持鎖一段時間並有網路活動；補位與同步哨兵以 `DAILY_SENTINEL_MARKER` 互斥（Runbook §11.1）。
   - 正在忙的訊號：refresh lock 存在；`logs/last-launchd-status.json`（只由 launchd 更新）或 `logs/last-status.json` 的 `state=running`。
@@ -76,11 +80,11 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 ### 1.5 `com.cpbl.postseason-evening`（晚間鏈）
 
 - **registry 欄位**：`jobs[label=com.cpbl.postseason-evening].cadence`（`kind=interval`，不做週期缺席判定）。
-- **服務的事件**：A／E／C 有排定場的夜晚，官方完賽或新賽程要在同一晚反映到正式站（Runbook §10）。「一晚」的界線由 `postseason_evening.night_of` 決定，沿用 `DAILY_GUARD` 起點與 `BLOCK_RELEASE_AT`。
+- **服務的事件**：A／E／C 有排定場的夜晚，官方完賽或新賽程要在同一晚反映到正式站（Runbook §10；同步已停用，見檔首）。「一晚」的界線由 `postseason_evening.night_of` 決定，沿用 `DAILY_GUARD` 起點與 `BLOCK_RELEASE_AT`。
 - **選這個時刻的理由**：固定間隔輪詢 stats，同步延遲主要由輪詢間隔構成。觀測：C 戰 stats 完賽在終場後約 3–6 分出現，正式站同步在終場後約 5–8 分完成（乾淨樣本 n=4，A 夜沒有樣本）（[R1](https://github.com/ruan6047/cpbl-analytics/blob/10148f5f8e0494871c1d6041e606e31dbd894f1c/docs/research/SCHED-TIMING-400/R1_schedule_timing.md) §3 E2〔M4〕、§4.5）。
 - **資源足跡**：
   - `plan → quiet`（沒有排定場也沒有待辦）：不寫狀態檔、不連 DB、不連 stats、不取鎖，只短暫啟動一次 `uv run python -m cpbl.ingest.postseason_evening plan`（R1 §4.5；`scripts/postseason-evening.sh` 檔頭）。
-  - 有事時：plan 連本機 DB 與 stats，不取鎖；www 抓取與同步步驟取 refresh lock、寫正式站（R1 §8）。進入 `DAILY_GUARD` 時段讓位每日鏈。
+  - 有事時：plan 連本機 DB 與 stats，不取鎖；www 抓取與同步步驟取 refresh lock、寫正式站（R1 §8；寫正式站已停用，見檔首）。進入 `DAILY_GUARD` 時段讓位每日鏈。
   - 正在忙的訊號：refresh lock；`logs/last-postseason-evening.json`、`logs/postseason-evening-state.json`。⚠️ 以「有沒有 postseason_evening 程序」判斷會誤命中 quiet 的短暫程序，前置核對以 lock 檔與狀態檔為準（PLAN O2、O4(a)）。
 - **誰會看見失敗**：healthchecks check `evening`（由 alert-watch 武裝，見 1.6）；`schedule-watchdog` 只讀狀態檔的 `halted` 報 FAILED。
 
@@ -164,7 +168,7 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 
 **手動等價入口**（只引用 Runbook 現有寫法，本文件不新增指令）：
 
-- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`；只更新本機庫，Mac 不再同步正式站，#517）與 `launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily`。
+- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`；只更新本機庫）。`launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily` 需要排程已載入，而且不帶 `SYNC_PROD=0`，會多一次被拒絕的同步；兩者都不會更新正式站（#517）。
 - 兩個週跑：Runbook §3 各節的 `launchctl kickstart -k`。
 - 晚間鏈、watchdog、alert-watch：Runbook 沒有列手動觸發入口，本文件不新增。
 
@@ -178,7 +182,7 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 **只有以下情形才需要等排程**：
 
 1. 驗收本身就是「排程自然執行後仍然正確」。
-2. 步驟只由某條排程鏈執行（例：生產 migration、建置或同步由每日鏈套用）。這時要的是「那條鏈跑一次」，不是「等到那個時刻」；能不能以手動觸發同一條鏈代替，依該卡授權決定（R2 B3 即由需求方改成手動 kickstart）。
+2. 步驟只由某條排程鏈執行（例：本機庫的衍生資料由每日鏈重建；正式站的 migration 與資料寫入不屬於 Mac 排程，見檔首）。這時要的是「那條鏈跑一次」，不是「等到那個時刻」；能不能以手動觸發同一條鏈代替，依該卡授權決定（R2 B3 即由需求方改成手動 kickstart）。
 
 **判斷「排程正在忙」**：用 §1 各排程的「正在忙的訊號」（refresh lock、狀態檔 `state`），不要用固定時段。共同主 PM 窗口規則中的固定時段在避什麼，待共同主 PM 說明（[#400 裁定 D2](https://github.com/ruan6047/cpbl-analytics/issues/400#issuecomment-6543888486)）；本文件不改協調規則。
 

@@ -35,6 +35,9 @@
 
 ## 3. 資料流與「本機爬 → 同步生產」（重要）
 
+**現況（#517）**：正式資料由 VPS／樹莓派寫入，Mac 只更新本機庫，不再同步正式站；唯一例外是季後 32 人名單。
+本節與 §10 凡是寫 Mac 會備份、同步或寫入正式站的地方，都是停用前的行為。規則與原因見〈同步流程（本機 → 生產；Mac 已停用）〉。
+
 <a id="architecture-reference"></a>
 
 ### 架構參考：已核版本、目標與現況差距（2026-10-25 文件整合）
@@ -274,7 +277,7 @@ jobs 接線介面（#393 當時的約定；現在的部署見 §7.3，排程見 
 
 ### 本機每日爬取（launchd 每日觸發，時刻見 `docs/SCHEDULE_TIMELINE.md`；手動為 fallback）
 
-**Mac 不再同步正式站（#517）**：本節提到的 production 備份與同步，在 Mac 上會被拒絕並回 78，以下是停用前的行為。
+**Mac 不再同步正式站（#517）**：本節提到的 production 備份與同步，在 Mac 上會被拒絕，以下是停用前的行為；退出碼見本節末。
 要在本機更新資料，用 `SYNC_PROD=0`（見本節末的手動 fallback）。
 
 launchd 在使用者登入態每日觸發 `scripts/scrape-daily.sh`（時刻以 `scripts/schedule-registry.json` 為準，說明見 `docs/SCHEDULE_TIMELINE.md` §1.1）；腳本先寫
@@ -313,8 +316,11 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 共用 `/private/tmp/cpbl-analytics-refresh.lock` 互斥；已有執行時第二次啟動回 `75`，且不覆寫狀態檔。
 `exit=127` = 本機 DB 容器沒開；token 抽不到 = 官網挑戰／改版（見
 `cpbl_site._new_session`）。手動 fallback 用 `SYNC_PROD=0 scripts/scrape-daily.sh`
-（預設 `trigger=manual`），只更新本機庫。Mac 不再同步正式站（#517）：不帶 `SYNC_PROD=0` 時，同步那步會被拒絕、
-整體回 78 並記成同步失敗。看到這個 78 不用重試，本機資料已經爬好，**不可因此再次冷啟動 crawler**。
+（預設 `trigger=manual`），只更新本機庫。Mac 不再同步正式站（#517），不帶 `SYNC_PROD=0` 時：
+- 略過日（`skip`）不呼叫同步，照常結束。爬取失敗（69 以外的非零）也不呼叫，回爬取自己的退出碼。
+- 有呼叫同步的那次會被拒絕，狀態檔 `sync_exit_code` 記 78。前面都成功時整體回 78；爬取部分失敗（69）時整體仍回 69。
+
+同步的 78 不用重試，爬得完不完整看爬取的退出碼；**不可因為 78 再次冷啟動 crawler**。
 
 ### 聯盟收官（#391）：總冠軍確定後自動切到球季結束
 
@@ -352,7 +358,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 - **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉由授權的 WP3 執行者逐步做、每步讀輸出判斷；⛔ 不跳步、⛔ 停下後不續做。
 - **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要在 `ops/deploy/compose.yml` 的 `cpbl-api` 加上這個變數並部署）。
 - **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝照 §7.3 退回上一版（需求方授權）。
-- **已知限制**：名單沒在封王後下一次 12:10 補列**之前**更新並部署，就會寫進前任，之後只能人工改正式庫；Mac 救援整鏈同步以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
+- **已知限制**：名單沒在封王後下一次 12:10 補列**之前**更新並部署，就會寫進前任，之後只能人工改正式庫；Mac 的整條同步已停用（#517，救援變數也不放行）；日後若恢復，它會以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
 
 #### 首次安裝與回復程序（#469 WP3；需求方授權後由 WP3 執行者經 SSH 逐步執行）
 
@@ -1531,7 +1537,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 | 陷阱 | 事實 / 對策 |
 |---|---|
 | **部署失敗** | 要不要按 `rollback` 只看 §7.3〈失敗怎麼看〉開頭的規則；不符合就先按 `status`。按錯可能把壞的新版裝回去。綠色的 run 也要看摘要。 |
-| **VPS 來源邊界** | `www.cpbl.com.tw` 機房 IP 被擋，仍維持本機爬＋同步；stats 只有經 T4 核可且 exact allowlist 的隔離 observer／worker 可在 VPS 執行（§3），不可泛化為任意官網爬蟲。 |
+| **VPS 來源邊界** | `www.cpbl.com.tw` 機房 IP 被擋，只能從台灣住宅 IP 抓；Mac 抓的只進本機庫，不再同步正式站（#517）。stats 只有經 T4 核可且 exact allowlist 的隔離 observer／worker 可在 VPS 執行（§3），不可泛化為任意官網爬蟲。 |
 | **爬蟲失敗連續重跑** | HiNet 節流會升級，症狀惡化。冷卻 15–20 分再單次重試；排查照 `CPBL_SITE_MAP.md` §5 |
 | **「找不到 token」偶發** | 多半是挑戰未過（機率性），非官網改版；`page_html(require=)` 會自癒。冷卻後仍 100% 失敗才是改版 |
 | **pitch_tracking 覆蓋隨時間變動** | TrackMan 是球場端設備，**設備狀態隨時間變動**：同一球場可某段期間整場 0、其他期間正常，不得以固定球場名單判「無設備」。源頭沒有時兩支官方端點（單場 API `LiveLog`、逐投手 logs）都回投球事件但 `Trackman=null`（`_record` 不收）。本機整場 0 的可能原因有兩類：「當時沒抓到」（可補），或「源頭沒有／尚未發布」；只看本機無法區分，須事後重抓：兩支官方端點對該場皆有投球事件但 Trackman 非空為 0，且每週全季重跑 log 仍為 `→ 0 球`，才判「源頭沒有」；任一端點有 Trackman 即屬可補。逐球場逐月覆蓋查詢口徑：`SELECT g.venue, date_trunc('month', g.game_date)::date AS month, count(*) AS completed_games, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM cpbl.pitch_tracking p WHERE p.year = g.year AND p.kind_code = g.kind_code AND p.game_sno = g.game_sno)) AS games_with_pitches FROM cpbl.games g WHERE g.year = <年> AND g.kind_code = 'A' AND COALESCE(g.home_score,0) + COALESCE(g.away_score,0) > 0 AND g.game_date <= CURRENT_DATE GROUP BY 1, 2 ORDER BY 1, 2;`（已完成場＝比分和>0 且日期不晚於今日；`kind_code='A'` 必加，見下一列）。官方有的指標一律用官方全季值，勿用逐球重算。 |
@@ -1563,6 +1569,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 官方完賽或公告新賽程後，首頁／季後頁／日曆要在**同一晚**反映（需求方裁定，含 23:30 以後才公布的資料；**沒有鐘點截止**）。
 #365（#343 WP2）起涵蓋一軍 A（例行賽也同晚送達；⛔ 不含 D，D 隔日由每日鏈處理），全年安裝，休賽季與無賽日靠**動作條件**靜默。
 **Mac 不再同步正式站（#517）**：本節各步驟的正式站同步在 Mac 上會回 78、不寫入，以下是停用前的行為。
+這個 78 會被本鏈當成〈錯誤即停〉而寫入 `halted`，要人工清除，所以不要在 Mac 上手動跑晚間鏈來補正式站。
 名稱仍是 `postseason_*`（job、腳本、狀態檔）：已不準確，但改名會連坐登記表、plist、本節與 #358 的 check 名，刻意保留。
 重新安裝（bootstrap）、清 `halted`、晚間 prod 資料還原仍屬共享操作，須需求方授權。
 

@@ -40,7 +40,21 @@ guard位於help/參數解析之後、舊業務初始化／受保護.env讀取／
 再依原計畫停用六launchd並留證據；建立標記及bootout的具體次序／退出／排他，由同次切換租用明列，本文件不先操作。
 原計畫回復為先確認VPS jobs停止／無衝突writer，經回復授權才移除標記並bootstrap原plist；
 不得在VPS尚活躍時僅靠救援flag讓兩端並寫。
-要恢復由Mac寫正式站，還要先還原 #517 的 PR，否則每日鏈與晚間鏈的同步步驟都會回78。還原前另外評估主資料夾舊本機版獨有的保護
-（SABR只限2026、開季切回不套用、mac-non-a-df-external、mac-daily-current-external 與兩個 target-allocator 標記）：#517 沒有合回main，
-main沒有程式讀這些標記。備份在本機 `~/.wf-evidence/cpbl-analytics/main-checkout-local-edit/`。
+要恢復由Mac寫正式站，還要先還原 #517 的 PR，否則每日鏈與晚間鏈的同步步驟都會回78；還原前先做完下一節的評估。
 本機只用假HOME與業務邊界樁核拒跑／明示救援，沒有執行真舊工作、建立真marker或讀真launchd；不代替切換後唯一writer取樣。
+
+## 恢復由 Mac 寫入前要重新評估的保護（#517）
+
+主資料夾舊本機版的 `refresh-cpbl-prod.sh` 有以下保護，#517 沒有合回 main，main 也沒有程式讀前四項的標記。
+備份在本機 `~/.wf-evidence/cpbl-analytics/main-checkout-local-edit/`。
+
+- **D/F 賽程不由 Mac 送**（`mac-non-a-df-external`，手動與排程都適用）：`games`、`game_schedule_status_revisions`，以及 `game_source_revisions` 的賽程來源列，不送標記所載年度的 D/F。標記內容不對，或缺下面的狀態表編號標記，就回78。
+- **本季表不由 Mac 送**（`mac-daily-current-external`，只在排程觸發時）：`pitching_current`、`batting_current`、`team_current`、`fielding_current`、`team_standings`、`player_transactions` 的當年交接範圍。
+- **來源軌跡表的編號由正式庫配**（`mac-game-source-target-allocator`）：一般軌跡同步與目標場 Box 兩條路徑，都在送出前移除序列重設；內容不符預期就停。
+- **賽程狀態軌跡表的編號由正式庫配**（`mac-game-schedule-status-target-allocator`）：一般軌跡同步同上。
+- **D/F 共用軌跡表的交易鎖**：D/F 已交接時，一般軌跡同步與目標場 Box 同步都先鎖表，再校正序列與寫入，避免和 VPS 同時寫入時把序列倒退。
+  main 的一般軌跡同步只在排程觸發且有 A 賽程或 Box／PA 交接標記時鎖；目標場 Box 只看 A 賽程交接。
+- **D/F 交接後的 freshness 對帳**：本機基準先排除已交接的 A 與 D/F 範圍，那部分的最近比賽日與完賽數改查正式庫再合併。main 只處理排程觸發時的 A 範圍。
+- **開季切回時不套用本季表與 SABR 的排除**；SABR 的排除只在2026年生效。main 的 SABR 排除沒有這兩個條件。
+
+反過來，main 有舊本機版沒有的 Box／PA 交接保護（`mac-boxpa-chain-external`），所以不能直接用備份覆蓋 main 版。
