@@ -274,6 +274,9 @@ jobs 接線介面（#393 當時的約定；現在的部署見 §7.3，排程見 
 
 ### 本機每日爬取（launchd 每日觸發，時刻見 `docs/SCHEDULE_TIMELINE.md`；手動為 fallback）
 
+**Mac 不再同步正式站（#517）**：本節提到的 production 備份與同步，在 Mac 上會被拒絕並回 78，以下是停用前的行為。
+要在本機更新資料，用 `SYNC_PROD=0`（見本節末的手動 fallback）。
+
 launchd 在使用者登入態每日觸發 `scripts/scrape-daily.sh`（時刻以 `scripts/schedule-registry.json` 為準，說明見 `docs/SCHEDULE_TIMELINE.md` §1.1）；腳本先寫
 `state=running`，本機爬成功後才備份並同步 production。每日鏈（非 `fast`）另會整季重算
 球種推算（v1＋v2，一二軍；2026-09-23 起），失敗記為退出碼 69（其餘照跑、仍會同步）。**時段紅線**：勿改到深夜／凌晨，
@@ -1559,6 +1562,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 官方完賽或公告新賽程後，首頁／季後頁／日曆要在**同一晚**反映（需求方裁定，含 23:30 以後才公布的資料；**沒有鐘點截止**）。
 #365（#343 WP2）起涵蓋一軍 A（例行賽也同晚送達；⛔ 不含 D，D 隔日由每日鏈處理），全年安裝，休賽季與無賽日靠**動作條件**靜默。
+**Mac 不再同步正式站（#517）**：本節各步驟的正式站同步在 Mac 上會回 78、不寫入，以下是停用前的行為。
 名稱仍是 `postseason_*`（job、腳本、狀態檔）：已不準確，但改名會連坐登記表、plist、本節與 #358 的 check 名，刻意保留。
 重新安裝（bootstrap）、清 `halted`、晚間 prod 資料還原仍屬共享操作，須需求方授權。
 
@@ -1596,7 +1600,6 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
      只擋 A；E／C 與 stats 逐球重抓不受影響；沒有關閉開關。代價（需求方已接受）：同晚多場時先結束者延到最後一場終局後送達；手動或他卡在賽中抓 A 仍會寫入部分比分。
      晚間鏈內部的 A 完賽判定用每日鏈判準 `daily_chain_completed_games_sql`（官方 final 或證據；比分不作依據），E／C 不變。
   3. 本機有變化：`POSTSEASON_RESULTS_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<晚間專用> bash scripts/refresh-cpbl-prod.sh`
-     （在 Mac 上會回 78、不寫正式站，#517；以下是停用前的行為）
      ＝已驗證備份 → 只同步 `games`／`game_schedule_status_revisions`／`game_source_revisions`／`official_change_signals` → `/api/info` data-only 對帳。
      不訓練、不 build-features、不 migration、不同步 074 公告表、**不寫 prod refresh 標記**。
 - **每晚首次同步前備份一次**（#365，P-EVENING-BACKUP；需求方裁定 #343 6361011713 第 2 項、6361069621）：同一晚第一次寫 prod 的同步
