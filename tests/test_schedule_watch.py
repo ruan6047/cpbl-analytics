@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -115,12 +116,12 @@ def _record(started: str, state: str, *, trigger="launchd", exit_code=None,
 
 
 def _evaluate(repo: Path, registry: dict, now: str, *, installed=True, listing=(),
-              api_url="none", boots=()) -> dict:
+              api_url="none", boots=(), logins=()) -> dict:
     return sw.evaluate(
         registry, repo, sw.parse_timestamp(now), api_url, 1.0, 60,
         installed_probe=(installed if callable(installed) else (lambda _label: installed)),
         listing_probe=lambda: list(listing),
-        boot_probe=lambda: list(boots),
+        boot_probe=lambda: list(boots), login_probe=lambda: list(logins),
     )
 
 
@@ -521,6 +522,72 @@ def test_mutation_boot_without_a_watchdog_run_proves_runatload_failed(tmp_path: 
     ])
     healed = _evaluate(repo, registry, "2026-08-15T21:10:00+0800", boots=[boot])
     assert "RUNATLOAD_NOT_HONORED" not in _verdicts(healed)
+
+
+_BOOT_1123 = datetime(2026, 11, 23, 14, 35, tzinfo=TAIPEI)
+_LOGIN_1123 = datetime(2026, 11, 23, 16, 43, tzinfo=TAIPEI)
+
+
+@pytest.mark.parametrize("name,logins,run,now,reported", [
+    ("2026-11-23 實況：開機兩小時後才登入，登入後一分鐘就執行",
+     [_LOGIN_1123, datetime(2026, 10, 23, 22, 16, tzinfo=TAIPEI)], "2026-11-23T16:44:21+0800",
+     "2026-12-26T21:10:00+0800", False),
+    ("登入後真的沒執行", [_LOGIN_1123], None, "2026-12-26T21:10:00+0800", True),
+    ("登入後太晚才執行", [_LOGIN_1123], "2026-11-23T17:14:00+0800", "2026-12-26T21:10:00+0800", True),
+    ("登入還在寬限期內", [_LOGIN_1123], None, "2026-11-23T17:00:00+0800", False),
+    ("只認第一次登入：之後再登入不會把起算點往後推",
+     [_LOGIN_1123 + timedelta(hours=4, minutes=20), _LOGIN_1123], "2026-11-23T21:10:06+0800",
+     "2026-12-26T21:10:00+0800", True),
+    ("查不到登入時間：照舊從開機起算並回報", [], "2026-11-23T16:44:21+0800", "2026-12-26T21:10:00+0800", True),
+    ("只有上一次開機期間的登入：等同查不到",
+     [datetime(2026, 10, 23, 22, 16, tzinfo=TAIPEI)], "2026-11-23T16:44:21+0800", "2026-12-26T21:10:00+0800", True),
+])
+def test_runatload_is_judged_from_the_first_login_after_boot(
+        tmp_path: Path, name, logins, run, now, reported) -> None:
+    """watchdog 是登入後才載入的 LaunchAgent，沒人登入之前不可能執行（#477 裁定 4）。"""
+    job = _job("com.cpbl.schedule-watchdog", {"kind": "daily", "hour": 21, "minute": 10})
+    repo, registry = _build_repo(tmp_path, [job])
+    if run:
+        _write_history(repo, "com.cpbl.schedule-watchdog", [_record(run, "succeeded", exit_code=0)])
+    report = _evaluate(repo, registry, now, boots=[_BOOT_1123], logins=logins)
+    assert ("RUNATLOAD_NOT_HONORED" in _verdicts(report)) is reported, name
+    if not logins:
+        assert "查不到這次開機後的登入時間" in json.dumps(report, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("login", [_LOGIN_1123, _BOOT_1123])   # 後者＝開機同一分鐘就登入（10-23 實況）
+def test_login_of_a_later_boot_does_not_excuse_an_earlier_boot(tmp_path: Path, login) -> None:
+    """開機沒人登入又重開：後一次的登入與執行不得算成前一次的。"""
+    job = _job("com.cpbl.schedule-watchdog", {"kind": "daily", "hour": 21, "minute": 10})
+    repo, registry = _build_repo(tmp_path, [job])
+    _write_history(repo, "com.cpbl.schedule-watchdog",
+                   [_record((login + timedelta(minutes=1)).isoformat(), "succeeded", exit_code=0)])
+    earlier = _BOOT_1123 - timedelta(hours=5)
+    report = _evaluate(repo, registry, "2026-12-26T21:10:00+0800",
+                       boots=[_BOOT_1123, earlier], logins=[login])
+    found = [f["detail"] for f in report["global_findings"] if f["verdict"] == "RUNATLOAD_NOT_HONORED"]
+    assert len(found) == 1 and earlier.isoformat() in found[0]
+
+
+def test_boot_and_login_times_are_read_from_last_output(monkeypatch) -> None:
+    """本機 `last` 的真實輸出格式（帳號改名）；不記年份，未來的日期算去年。"""
+    out = {
+        "reboot": "reboot time                                Mon Nov 23 14:35\n"
+                  "reboot time                                Fri Oct 23 22:16\n\nwtmp begins Fri Oct 16 11:32:04 CST 2026\n",
+        "console": "someone    console                         Mon Nov 23 16:43   still logged in\n"
+                   "someone    console                         Fri Oct 23 22:16 - 14:34 (30+16:17)\n"
+                   "someone    ttys001                         Fri Dec 25 12:41   still logged in\n"
+                   "\nwtmp begins Fri Oct 16 11:32:04 CST 2026\n",
+    }
+    monkeypatch.setattr(sw.subprocess, "run", lambda args, **_: subprocess.CompletedProcess(args, 0, out[args[1]]))
+    assert [t.strftime("%m-%d %H:%M") for t in sw.last_boot_times()] == ["11-23 14:35", "10-23 22:16"]
+    assert [t.strftime("%m-%d %H:%M") for t in sw.last_login_times()] == ["11-23 16:43", "10-23 22:16"]
+    assert all(t.date() <= datetime.now(TAIPEI).date() for t in sw.last_login_times())
+
+    def broken(*_a, **_k):
+        raise OSError("last 不存在")
+    monkeypatch.setattr(sw.subprocess, "run", broken)
+    assert sw.last_login_times() == []
 
 
 def test_boot_inside_grace_window_is_not_yet_an_accusation(tmp_path: Path) -> None:
@@ -1420,9 +1487,11 @@ def test_shipped_registry_only_reports_real_problems(tmp_path, monkeypatch, name
     anchor.write_text(json.dumps({"anchor_date": "2026-08-16", "anchor_at": "2026-08-16T00:00:00+08:00"}), encoding="utf-8")
     _write_history(tmp_path, "com.cpbl.schedule-watchdog", [
         _record(f"2026-{day:%m-%d}T21:10:00+0800", "succeeded", exit_code=0)
-        for day in (datetime(2026, 8, 16) + timedelta(days=n) for n in range(133))])
+        for day in (datetime(2026, 8, 16) + timedelta(days=n) for n in range(133))
+    ] + [_record("2026-11-23T16:44:21+0800", "succeeded", exit_code=0)])
     monkeypatch.setattr(sw, "probe_production", lambda *_: production)
     report = sw.evaluate(registry, tmp_path, sw.parse_timestamp(now), "x", 1.0, 60,
                          installed_probe=lambda label: label in installed, listing_probe=lambda: sorted(installed),
-                         boot_probe=list, alert_probe=lambda *_: [])
+                         boot_probe=lambda: [_BOOT_1123], login_probe=lambda: [_LOGIN_1123],
+                         alert_probe=lambda *_: [])
     assert (report["verdict"], report["exit_code"]) == (verdict, exit_code), (name, report["message"])

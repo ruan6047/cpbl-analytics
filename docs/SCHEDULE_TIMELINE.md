@@ -75,6 +75,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 
 - **registry 欄位**：`jobs[label=com.cpbl.schedule-watchdog].cadence`；plist 另有 RunAtLoad（registry `effective_from_evidence`）。
 - **服務的事件**：判定登記為要安裝的 job「上一個週期跑了沒」，並核對停用的四支沒有被載回來（載回來報 `REGISTRY_CONFLICT`）；另讀正式站 `/api/info` 有沒有缺賽果（報 `B_STALLED`）。它判的是週期，不是時刻（`scripts/schedule_watch.py` 檔頭）。
+- **開機後有沒有自動跑**（`RUNATLOAD_NOT_HONORED`，結束碼 9）：從開機後第一次登入起算 30 分鐘，因為 LaunchAgent 登入後才載入。查不到登入時間時從開機起算並照樣回報。
 - **選這個時刻的理由**：時刻不影響判定正確性，只決定「異常當天多久被看見」（R1 §4.4〔M10〕）。它不是用來等前面的排程跑完；若目標 job 仍在 running，依設計不指控，隔天再判。
 - **資源足跡**：不取 refresh lock、不連 www、不連本機 DB（R1 §8）；讀 registry、plist、`launchctl`、狀態檔與歷史，送 macOS 通知。
   - 執行紀錄：`logs/schedule-watchdog/last-run.json`、`logs/schedule-history/com.cpbl.schedule-watchdog.jsonl`。
