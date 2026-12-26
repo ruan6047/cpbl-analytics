@@ -144,7 +144,7 @@ export type DailySummary = {
     as_of: string;
     last_completed_game_date: string | null;
     last_refresh: LastRefresh;
-    /** 舊版 API 沒有這一格：缺席一律視為 unknown。 */
+    /** 舊版 API 沒有這一格：缺席等同無法確認，首頁不提示。 */
     coverage?: Coverage;
     unresolved_games: (DailyGame & { status: string })[];
   };
@@ -310,7 +310,6 @@ export type FreshnessTone = "done" | "warn" | "scheduled";
 // 首頁只說「資料更新至哪一天」與「缺哪幾場」（#268、#477）。刷新成功與否、幾點刷新都不是資料有沒有跟上：
 // 10/12 E4 已完賽而正式資料停在 E3 時，刷新紀錄照樣是成功。
 export const COVERAGE_COPY = {
-  unknown: "最新賽果涵蓋待確認",
   pendingPrefix: "賽果待更新",
   /** 待更新者全是官方賽程異動時（#268 D1），不得說成「賽果」。 */
   schedulePendingPrefix: "賽程待更新",
@@ -346,12 +345,10 @@ export function coveragePendingText(coverage: Coverage | undefined): string | nu
     + (g.reason === "official_change_not_ingested" ? ` ${COVERAGE_COPY.changeSuffix}` : "")).join("、");
 }
 
-/** 首頁「資料更新至」旁的提示；已涵蓋最新完賽時回 null，什麼都不說。 */
+/** 首頁「資料更新至」旁的提示：只說確定待更新的場次。已涵蓋與無法確認（unknown）都回 null（#477 裁定 2）。 */
 export function coverageNotice(freshness: DailySummary["freshness"]):
     { label: string; tone: FreshnessTone; detail: string | null } | null {
-  const status: CoverageStatus = freshness.coverage?.status ?? "unknown";
-  if (status === "covered") return null;
-  if (status !== "pending_update") return { label: COVERAGE_COPY.unknown, tone: "scheduled", detail: null };
+  if (freshness.coverage?.status !== "pending_update") return null;
   const pending = pendingOnly(freshness.coverage);
   const count = pending.length;
   const changes = pending.filter((g) => g.reason === "official_change_not_ingested").length;

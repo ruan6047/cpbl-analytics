@@ -374,7 +374,7 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
               資料更新至 <b className="font-bold text-ink">{shortDate(freshness.last_completed_game_date)}</b>
             </span>
             {missing && (
-              <span data-testid="coverage-axis" data-status={freshness.coverage?.status ?? "unknown"}
+              <span data-testid="coverage-axis" data-status={freshness.coverage?.status}
                 className="inline-flex flex-wrap items-center gap-x-1.5">
                 <StatusBadge tone={missing.tone}>{missing.label}</StatusBadge>
                 {missing.detail && <span className="text-down">{missing.detail}</span>}

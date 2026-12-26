@@ -213,16 +213,15 @@ test("已涵蓋：沒有提示", () => {
   assert.equal(coverageNotice(summary({ coverage: COVERED }).freshness), null);
 });
 
-test("舊 API 沒有 coverage：視為未確認", () => {
-  assert.equal(coverageNotice(summary({}).freshness)?.label, "最新賽果涵蓋待確認");
+test("無法確認是否涵蓋（含舊 API 沒有 coverage）：不提示（#477）", () => {
+  assert.equal(coverageNotice(summary({}).freshness), null);
 });
 
-test("同晚即時來源中斷（live_status_unavailable）：說待確認，不灌進待更新場數", () => {
+test("同晚即時來源中斷（live_status_unavailable）：不提示，也不灌進待更新場數", () => {
   const unobserved = { year: 2026, kind_code: "E", game_sno: 4, game_date: "2026-10-12",
                        official_status: "scheduled", reason: "live_status_unavailable" as const };
-  const notice = coverageNotice(summary({ coverage: {
-    status: "unknown", taipei_date: "2026-10-12", pending_games: [unobserved] } }).freshness);
-  assert.equal(notice?.label, "最新賽果涵蓋待確認");
+  assert.equal(coverageNotice(summary({ coverage: {
+    status: "unknown", taipei_date: "2026-10-12", pending_games: [unobserved] } }).freshness), null);
   // 與確定待更新的場次並存：只計確定者
   const mixed = coverageNotice(summary({ coverage: {
     ...E4_PENDING, pending_games: [...E4_PENDING.pending_games, { ...unobserved, game_sno: 5 }] } }).freshness);

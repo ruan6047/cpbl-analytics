@@ -60,6 +60,26 @@ for (const [name, c] of Object.entries(CASES)) {
   });
 }
 
+test("無法確認是否涵蓋最新賽果：首頁不提示；確定缺的照樣說", () => {
+  const unsure = summary(CASES["賽季正常"]);
+  const game = { ...CASES["賽季缺賽果"].pending[0], reason: "official_status_unknown" as const };
+  unsure.freshness.coverage = { status: "unknown", taipei_date: "2027-05-12", pending_games: [game] };
+  const page = home(unsure);
+  assert.match(page.text, /資料更新至 05\/11/);
+  assert.doesNotMatch(page.text, /待確認|待更新/);
+  assert.equal(page.warn, false);
+
+  const both = summary({ ...CASES["賽季缺賽果"], pending: [...CASES["賽季缺賽果"].pending, { ...game, game_sno: 91 }] });
+  assert.match(home(both).text, /1 場賽果待更新 05\/11 例行賽 No\.90/);
+});
+
+test("官方改期而本站還沒更新：首頁照樣顯示賽程待更新", () => {
+  const change = { ...CASES["賽季缺賽果"].pending[0], reason: "official_change_not_ingested" as const };
+  const { warn, text } = home(summary({ ...CASES["賽季正常"], pending: [change] }));
+  assert.match(text, /1 場賽程待更新 05\/11 例行賽 No\.90 賽程異動/);
+  assert.equal(warn, true);
+});
+
 test("刷新標記是任何狀態都不影響首頁文字", () => {
   const states: RefreshStatus[] = ["fresh", "failed", "unknown", "source_error"];
   const pages = states.map((s) => home(summary(CASES["休季"], s)));
