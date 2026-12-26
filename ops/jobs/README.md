@@ -2,7 +2,7 @@
 
 入口固定為 `python /app/jobs/jobs.py <job> [args]`，工作目錄 `/app`、原映像 `app` UID。
 CPBL Dockerfile 僅加入 jobs.py、refresh_status、schedule_watch、alert_watch、alert_ping 與 registry
-六個必要檔案到 `/app/jobs`；候選尚未構建／部署，不以現有映像宣稱已包含本介面。
+六個必要檔案到 `/app/jobs`。正式映像就是 CPBL 部署用的後端映像 `cpbl-api:<commit>`（#512），不另建一份。
 API 的預設 CMD／healthcheck 保留；WP5 的 S1 supercronic 服務自行配置其前景啟動與 healthcheck。
 
 原驗收5的jobs連線標籤與Mac舊入口防誤觸／明示救援，見 [CUTOVER.md](CUTOVER.md)；真marker及停用仍待WP7切換核發。

@@ -121,6 +121,8 @@ def _fake_repo(tmp_path: Path, script_rel: str, *, drop_guard: bool = False) -> 
     )
     for name in STUBBED_COMMANDS:
         _write_exec(fake_bin / name, stub)
+    # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+    _write_exec(fake_bin / "uname", "#!/bin/sh\necho Linux\n")
 
     return {"repo": repo, "script": scripts / Path(script_rel).name, "bin": fake_bin,
             "calls": calls}

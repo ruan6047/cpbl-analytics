@@ -146,6 +146,8 @@ class Night:
             _write_exec_boxpa(fake_bin / "docker", f"#!{sys.executable}\n{_DOCKER}")
             _write_exec_boxpa(fake_bin / "ssh", f"#!{sys.executable}\n{_SSH}")
             _write_exec_boxpa(fake_bin / "uv", f"#!{sys.executable}\n{_UV}")
+            # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+            _write_exec_boxpa(fake_bin / "uname", "#!/bin/sh\necho Linux\n")
             _write_exec_boxpa(repo / "scripts" / "backup-prod-db.sh", _BACKUP_STUB)
             os.symlink(script, repo / "scripts" / REFRESH.name)
             env = self._env(fake_bin, record, plan, POSTSEASON_BOXPA_ONLY="1", POSTSEASON_BOXPA_GAMES="2026-A-355",

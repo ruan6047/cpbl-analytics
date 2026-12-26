@@ -92,8 +92,8 @@ migrations/001…022.sql    # cpbl schema（season/ML + games/current 系列 + a
 ## 整合到主站（已上線 https://cpbl.ruan-ruan.com）
 
 見主站 `docs/SUB_PROJECT_GUIDE.md`。已完成的整合重點:
-1. 主站以 `git submodule` 把本 repo 掛在 `apps/subprojects/cpbl-analytics/`。
-2. `docker-compose.prod.yml` 新增 service,`DATABASE_URL` 指向主站 postgres。
+1. 本 repo 自己建映像、自己部署(GitHub Actions 的 Deploy,見 `docs/AI_RUNBOOK.md` §7.3),主站不帶 CPBL 版本。
+2. 容器設定在 `ops/deploy/compose.yml`,`DATABASE_URL` 指向主站 postgres。
 3. Nginx 加**精確比對** `server_name cpbl.ruan-ruan.com` block(優先於 wildcard)。
 4. Admin API 建 project 記錄,`info_endpoint=http://cpbl-analytics:4001/api/info`。
 

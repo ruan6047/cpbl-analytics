@@ -55,7 +55,7 @@ scripts/backup-prod-db.sh — 備份並驗證整個 production 資料庫（alpha
 怎麼呼叫（不接受位置參數，設定一律走環境變數）
   ./scripts/backup-prod-db.sh                    # stdout 只輸出備份路徑
   BACKUP_KEEP=14 ./scripts/backup-prod-db.sh     # 加大保留視窗
-  由 refresh-cpbl-prod.sh 在同步生產前自動呼叫，一般不需要自己跑
+  由 refresh-cpbl-prod.sh 在同步生產前自動呼叫，一般不需要自己跑（Mac 上只剩 ROSTER_ONLY=1 會走到，#517）
 
 環境變數
   VPS                production 主機的 ssh 目標

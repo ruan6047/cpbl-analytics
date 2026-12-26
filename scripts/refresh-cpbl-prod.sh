@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # LIFECYCLE: standing · 常設工具——這就是給你跑的；不要刪
-# CPBL 線上資料手動更新（不掛 cron，避免浪費資源；要更新時自己跑）。
+# CPBL 本機資料同步到正式站。在 Mac 上執行一律拒絕，唯一例外是季後名單 ROSTER_ONLY=1（#517）。
 #
-# 為什麼要在本機跑：CPBL 官網（HiNetCDN）對海外 IP 封鎖資料路徑，VPS 爬不到，
-# 只有台灣 IP（你的 Mac）能爬。故流程＝本機爬 → 非破壞性 upsert 同步到 prod →
-# VPS 重建賽果特徵（build-features 只讀 DB，VPS 可跑）。
+# 正式資料已改由 VPS／樹莓派寫入（#393），Mac 的本機庫是舊資料。以下是交接前的流程，保留供回復：
+# CPBL 官網（HiNetCDN）對海外 IP 封鎖資料路徑，只有台灣 IP 能爬。故流程＝本機爬 →
+# 非破壞性 upsert 同步到 prod → VPS 重建賽果特徵（build-features 只讀 DB，VPS 可跑）。
 #
 # 用法：./scripts/refresh-cpbl-prod.sh --help                        # 只印用法，不碰任何東西
 #       ./scripts/refresh-cpbl-prod.sh
@@ -29,6 +29,9 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 scripts/refresh-cpbl-prod.sh — 把本機 CPBL 資料同步到 production（四步鏈）
+
+在 Mac 上執行一律拒絕（exit 78；連線、備份、寫入之前就停）。正式資料由 VPS／樹莓派寫入。
+   唯一例外：ROSTER_ONLY=1（季後 32 人名單），每次都要需求方授權。CPBL_MAC_RESCUE=1 不能放行其他模式。
 
 在做什麼
   1/4  本機（台灣 IP）爬官網最新資料，然後重建賽事預測特徵 game_features
@@ -122,7 +125,7 @@ scripts/refresh-cpbl-prod.sh — 把本機 CPBL 資料同步到 production（四
                71 讀回不符 · 72 目標 psql／ssh 失敗；備份失敗＝備份腳本原碼（未寫入）
 
 背景：docs/AI_RUNBOOK.md（本機爬 → 同步生產）
-Mac切換後共用標記存在則exit78；僅核定單次救援用 CPBL_MAC_RESCUE=1，見 ops/jobs/CUTOVER.md。
+Mac切換後共用標記存在則 ROSTER_ONLY 也 exit78；僅核定單次救援用 CPBL_MAC_RESCUE=1，見 ops/jobs/CUTOVER.md。
 僅交接 game_features 時，mac-game-features-external 標記只略過 launchd 的特徵重建與同步。
 EOF
 }
@@ -151,6 +154,13 @@ LOCAL_DB="${LOCAL_DB:-cpbl-analytics-db-1}"
 VPS="${VPS:-root@45.76.100.29}"
 DEPLOY_PATH="${DEPLOY_PATH:-/opt/personal-website}"
 API_INFO_URL="${API_INFO_URL:-https://cpbl.ruan-ruan.com/api/info}"
+# #517：正式資料已由 VPS／樹莓派寫入，Mac 的舊資料不得再送出。只放行 Linux 與名單模式；
+# 判斷不出平台也拒絕。刻意不看標記、REFRESH_TRIGGER 與 CPBL_MAC_RESCUE，也不要另加放行用的環境變數。
+if [ "$(uname -s 2>/dev/null || true)" != Linux ] && [ "${ROSTER_ONLY:-}" != 1 ]; then
+  printf '%s\n' '拒絕：Mac 不再同步正式站，正式資料由 VPS／樹莓派寫入（#517）。' \
+    '唯一例外是季後名單 ROSTER_ONLY=1，每次都要需求方授權；CPBL_MAC_RESCUE 不能放行其他模式。' >&2
+  exit 78
+fi
 MAC_CUTOVER_MARKER="$HOME/Library/Application Support/cpbl-analytics/mac-jobs-disabled"
 if { [ -e "$MAC_CUTOVER_MARKER" ] || [ -L "$MAC_CUTOVER_MARKER" ]; } && [ "${CPBL_MAC_RESCUE:-}" != "1" ]; then
   printf '%s\n' 'Mac 工作已切換；僅核定救援時以 CPBL_MAC_RESCUE=1 單次執行。' >&2

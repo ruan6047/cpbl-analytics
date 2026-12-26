@@ -410,6 +410,8 @@ fi
 """,
     )
     _executable(fake_bin / "uv", "#!/bin/sh\nexit 0\n")
+    # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+    _executable(fake_bin / "uname", "#!/bin/sh\necho Linux\n")
     _executable(
         fake_bin / "ssh",
         """#!/bin/bash

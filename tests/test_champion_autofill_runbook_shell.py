@@ -24,7 +24,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 RUNBOOK = ROOT / "docs" / "AI_RUNBOOK.md"
 SECTION_HEAD = "#### 首次安裝與回復程序（#469 WP3"
-VPS_REPO = "/opt/personal-website/apps/subprojects/cpbl-analytics"
+VPS_REPO = "/root/cpbl469-units"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 UNITS = ("cpbl469-champion-autofill.service", "cpbl469-champion-autofill.timer")
 

@@ -1,0 +1,77 @@
+# CPBL 正式站的三個容器（Compose 專案名 cpbl）。隨後端映像走，由主機的 cpbl-deploy 取出來用。
+# 資料庫、Redis、網路與模型檔 volume 都是主站的，這裡只引用，不建立也不刪除。
+# 服務名稱就是 backend 網路上的別名：主站 nginx、狀態讀取與排程都用這些名字，不可改；也不可取名 api、web、db、redis。
+name: cpbl
+
+x-common: &common
+  restart: unless-stopped
+  networks: [backend]
+  logging:
+    driver: json-file
+    options:
+      max-size: "50m"
+      max-file: "5"
+
+services:
+  cpbl-api:
+    <<: *common
+    image: ghcr.io/ruan6047/cpbl-api:${CPBL_API_SHA:?}
+    container_name: prod_cpbl_api
+    environment:
+      DATABASE_URL: postgres://${DB_USER:?}:${DB_PASSWORD:?}@db:5432/${DB_NAME:?}?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+      PORT: "4001"
+    volumes:
+      - artifacts:/app/artifacts
+    healthcheck:
+      # 實際查資料庫與 Redis。/api/info 在資料庫不通時仍回 200，不能拿來判斷。
+      test: ["CMD", "python", "-m", "cpbl.readiness", "--target", "api"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 90s
+      start_interval: 3s
+
+  cpbl-live-worker:
+    <<: *common
+    image: ghcr.io/ruan6047/cpbl-api:${CPBL_API_SHA:?}
+    container_name: prod_cpbl_live_worker
+    command: ["cpbl-live-worker"]
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+      LIVE_GAME_WORKER_ENABLED: "true"
+      LIVE_GAME_POSTSEASON_KINDS: "E,C"
+    healthcheck:
+      # 跑完第一輪才算正常；一輪上限 120 秒。
+      test: ["CMD", "python", "-m", "cpbl.readiness", "--target", "worker"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 150s
+      start_interval: 5s
+
+  cpbl-web:
+    <<: *common
+    image: ghcr.io/ruan6047/cpbl-web:${CPBL_WEB_SHA:?}
+    container_name: prod_cpbl_web
+    environment:
+      API_URL: http://cpbl-api:4001
+      NEXT_PUBLIC_API_URL: https://cpbl.ruan-ruan.com
+      PORT: "3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
+
+networks:
+  backend:
+    external: true
+    name: personal-website_backend
+
+volumes:
+  artifacts:
+    external: true
+    name: personal-website_cpbl_artifacts
