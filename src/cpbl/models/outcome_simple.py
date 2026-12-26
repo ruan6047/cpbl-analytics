@@ -149,7 +149,10 @@ def _metrics(actual: np.ndarray, probability: np.ndarray) -> dict:
     ece = sum(abs(row["predicted"] - row["observed"]) * row["n"] / len(actual)
               for row in reliability)
     logit = np.log(probability / (1 - probability)).reshape(-1, 1)
-    calibration = LogisticRegression(C=np.inf, max_iter=1000).fit(logit, actual)
+    # scikit-learn 1.10 把 C 的預設值改成字串 "deprecated"，沒有型別標註的參數因此被推斷成 str；1.9 沒有 alpha，不能改用。
+    calibration = LogisticRegression(
+        C=np.inf, max_iter=1000,  # pyright: ignore[reportArgumentType]
+    ).fit(logit, actual)
     return {
         "accuracy": float(accuracy_score(actual, probability >= 0.5)),
         "brier": float(brier_score_loss(actual, probability)),
