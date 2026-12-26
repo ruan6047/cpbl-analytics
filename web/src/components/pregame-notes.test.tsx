@@ -70,6 +70,18 @@ test("開打後：保存的看點旁並列結果，版本列在最上方", () =>
   assert.ok(html.includes("本場對戰"));
 });
 
+test("#510 投打對決標題旁寫對戰資料到哪一天，是發布當下存的值；舊版本沒有這個值就不寫", () => {
+  const saved = (sources?: { matchups_through?: string | null }): PregameNotesResponse =>
+    ({ ...real, earlier: [], current: { ...current, payload: { ...current.payload, sources } } });
+  for (const started of [false, true]) {
+    const html = render(saved({ matchups_through: "2027-04-12" }), started);
+    assert.match(html, /投打對決<span[^>]*>對戰資料到 2027\/4\/12<\/span>/);
+    for (const none of [undefined, {}, { matchups_through: null }]) assert.ok(!render(saved(none), started).includes("對戰資料到"));
+  }
+  const pending = render({ ...saved({ matchups_through: "2027-04-12" }), lineup: { status: "not_announced", source: null, player_ids: [] } }, false);
+  assert.match(pending, /對戰資料到 2027\/4\/12<\/span><span[^>]*>打線未公布/);
+});
+
 test("比賽進行中還沒有結果時寫賽後更新，不寫未上場", () => {
   const html = render({ ...real, results: null }, true);
   assert.ok(html.includes("本場結果：賽後更新"));

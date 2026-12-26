@@ -62,9 +62,12 @@ CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchup_correction (
 
 -- 2027 起每季每個賽別上次成功寫入時算進去的完賽場數，和年度列、生涯列在同一筆交易寫入。之後讀到的場數比這裡少就不寫。
 CREATE TABLE IF NOT EXISTS cpbl.batter_pitcher_matchup_season_games (
-    year       int  NOT NULL CHECK (year BETWEEN 2027 AND 9998),
-    kind_code  text NOT NULL CHECK (kind_code IN ('A', 'C', 'E')),
-    games      int  NOT NULL CHECK (games >= 0),
-    updated_at timestamptz NOT NULL DEFAULT now(),
+    year         int  NOT NULL CHECK (year BETWEEN 2027 AND 9998),
+    kind_code    text NOT NULL CHECK (kind_code IN ('A', 'C', 'E')),
+    games        int  NOT NULL CHECK (games >= 0),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    through_date date,  -- 算進去的最後一場的比賽日，畫面上的「對戰資料到」；沒有場次或已 reset-daily 時是空值
     PRIMARY KEY (year, kind_code)
 );
+-- 給跑過本檔早期草稿、表已經存在的隔離庫補欄位；正式庫第一次執行時上面已經建好。
+ALTER TABLE cpbl.batter_pitcher_matchup_season_games ADD COLUMN IF NOT EXISTS through_date date;

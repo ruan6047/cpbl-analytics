@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { matchupsThroughText } from "@/lib/format.ts";
+
 const explorer = readFileSync(new URL("./explorer.tsx", import.meta.url), "utf8");
 
 /** 交手球隊清單（faced）的 effect 區段。 */
@@ -29,6 +31,12 @@ test("顯示用的對手清單仍套用隊別、排序與筆數（兩個查詢�
   assert.match(listCall[0], /team/);
   assert.match(listCall[0], /sort/);
   assert.match(listCall[0], /order/);
+});
+
+test("清單標題列的資料日期用共用文字，沒有值不留分隔點", () => {
+  assert.match(explorer, /list\.data_through \? `・\$\{matchupsThroughText\(list\.data_through\)\}` : ""/);
+  assert.equal(matchupsThroughText("2027-04-12"), "對戰資料到 2027/4/12");
+  assert.equal(matchupsThroughText("2026-10-04"), "對戰資料到 2026/10/4");
 });
 
 test("可選集合計算走 controls 的單一來源，不在元件內重寫 filter", () => {

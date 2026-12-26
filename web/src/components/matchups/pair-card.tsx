@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { Card, EmptyState, ENTITY_LINK, InfoDot, StatGrid, TeamLogo } from "@/components/ui";
 import { KIND_LABEL } from "@/lib/client";
+import { fmtDay } from "@/lib/format";
 import type { Kind, PairDetail, PairRow, Role, YearCoverage } from "./api";
 import OpponentTeamMark from "./opponent-team-mark";
 
@@ -41,7 +42,10 @@ function KindSection({ row, role }: { row: PairRow; role: Role }) {
       ];
   return (
     <section aria-label={KIND_LABEL[row.kind_code]} className="border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <h3 className="mb-2 text-sm font-bold text-ink">{KIND_LABEL[row.kind_code]}</h3>
+      <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-bold text-ink">
+        {KIND_LABEL[row.kind_code]}
+        {row.data_through && <span className="text-xs font-normal text-muted">到 {fmtDay(row.data_through)}</span>}
+      </h3>
       <StatGrid
         cols={4}
         items={[

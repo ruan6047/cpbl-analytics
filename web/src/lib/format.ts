@@ -15,3 +15,12 @@ export function fmtIPParts(cnt: number | null | undefined, div3: number | null |
   const o = div3 ?? 0;
   return o === 0 ? `${cnt}` : `${cnt}${o === 1 ? "⅓" : "⅔"}`;
 }
+
+/** ``2027-04-12`` → ``2027/4/12``。 */
+export function fmtDay(ymd: string): string {
+  const [year, month, day] = ymd.split("-").map(Number);
+  return `${year}/${month}/${day}`;
+}
+
+// 對戰數字含到哪一天的比賽（#510）：對戰頁、球員頁與賽前頁共用同一句。沒有值時由呼叫端整句略過。
+export const matchupsThroughText = (ymd: string): string => `對戰資料到 ${fmtDay(ymd)}`;

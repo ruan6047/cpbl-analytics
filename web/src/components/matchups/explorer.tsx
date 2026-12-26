@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui";
 import { StickyNavBar } from "@/components/sticky-nav-bar";
 import { KIND_LABEL } from "@/lib/client";
+import { matchupsThroughText } from "@/lib/format";
 import {
   matchupApi,
   type FranchiseInfo,
@@ -503,6 +504,7 @@ export default function MatchupExplorer({
               {list && (
                 <span className="text-xs text-muted">
                   {list.available_count} 位對手{covered.length ? `・資料涵蓋 ${covered.join("、")}` : ""}
+                  {list.data_through ? `・${matchupsThroughText(list.data_through)}` : ""}
                 </span>
               )}
             </div>

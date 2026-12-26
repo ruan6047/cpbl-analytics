@@ -76,6 +76,8 @@ export type MatchupList = {
   from_year: number;
   to_year: number;
   source: string;
+  /** 對戰資料含到哪一天的比賽；只查過去球季或說不出來時是 null。 */
+  data_through: string | null;
   coverage: YearCoverage;
   filters: { opponent_team: string | null; opponent_id: string | null };
   sort: string;
@@ -95,6 +97,7 @@ export type PairRow = Omit<
   | "opp_team_status"
 > & {
   kind_code: Kind;
+  data_through: string | null;
   hitter_name: string | null;
   pitcher_name: string | null;
   hitter_team_code: string | null;

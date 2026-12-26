@@ -358,11 +358,15 @@ def restore(c) -> dict[str, Any]:
 
 
 def reset_daily(c) -> dict[str, Any]:
-    """撤回每日更新：刪掉 2027 起的年度列，生涯列回到基底。場數留著，之後重算時少了場次一樣會被擋下。"""
+    """撤回每日更新：刪掉 2027 起的年度列，生涯列回到基底。
+
+    場數留著，之後重算時少了場次一樣會被擋下；資料日期清掉，資料已經回到基底，畫面不能還停在 2027。
+    """
     _need_intact_base(c)
     removed = c.execute(f"DELETE FROM {store.TABLE} WHERE year BETWEEN %s AND %s AND kind_code = ANY(%s)",
                         (store.FIRST_SEASON, store.CAREER - 1, list(store.KINDS))).rowcount
     _career_from_base(c)
+    c.execute(f"UPDATE {store.SEASON_GAMES} SET through_date = NULL")
     return {"state": "reset", "season_rows_removed": removed}
 
 

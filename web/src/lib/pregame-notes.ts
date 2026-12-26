@@ -39,6 +39,8 @@ export type NotesPayload = {
   matchups: NotesMatchup[];
   gaps: { team_code: string; game_sno: number; game_date: string; reason: string }[];
   win_probability: SavedPregameOutput | null;
+  /** 發布當下的資料時間；``matchups_through`` 從 #510 開始存，更早的版本沒有。 */
+  sources?: { matchups_through?: string | null };
 };
 export type NotesVersion = { version: number; target_game_date: string; published_at: string; payload: NotesPayload };
 export type HitterResult = { pa: number; ab: number; h: number; hr: number; bb: number; hbp: number };

@@ -72,7 +72,8 @@
     `matchups_box_mismatch` 逐打席合計和單場成績不同；`matchups_completed_games_decreased` 已完賽場數比上次成功時少（`games` 是上次與這次的場數）；
     `matchups_games_baseline_absent` 表內有當季資料卻沒有場數紀錄；
     `matchups_career_base_changed` 基底和授權檔綁的不同。
-  - 上次成功的場數存在 `cpbl.batter_pitcher_matchup_season_games`，和資料同一筆交易寫入，不在進度檔；手動重算也比同一份。場數真的該變少時的處理見 `docs/AI_RUNBOOK.md`〈投打對戰的一次性補正〉。
+  - 上次成功的場數與最後一場的比賽日存在 `cpbl.batter_pitcher_matchup_season_games`，和資料同一筆交易寫入，不在進度檔；手動重算也比同一份。
+    比賽日就是畫面上的「對戰資料到」：被擋下的賽別停在上次成功那天，各賽別互不影響。場數真的該變少時的處理見 `docs/AI_RUNBOOK.md`〈投打對戰的一次性補正〉。
   - 資料庫錯誤（等鎖逾時、斷線）和分項組一樣讓整輪失敗，後面的當季 SABR 這一輪也不跑；已提交的賽別留著，下一輪重跑。
   - `matchups_box_mismatch` 連續多天卡在同一場：先看官方單場成績是不是還沒更正。確認是來源本身就不一致、不會再改，就把那一場加進
     `src/cpbl/resources/matchup_game_exceptions.v1.json`（寫原因與依據），隨下一次映像上線後恢復更新。

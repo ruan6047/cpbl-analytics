@@ -106,6 +106,12 @@ def _fake_universe():
     )
 
 
+@pytest.fixture(autouse=True)
+def _no_data_date(monkeypatch):
+    """假連線不演資料日期的查詢；那由 test_matchup_through_510 在隔離庫驗。"""
+    monkeypatch.setattr(players_module.matchup_store, "data_through", lambda cur: {})
+
+
 @pytest.fixture
 def client(monkeypatch):
     # ACE 跨兩年彙總後為大樣本壓制；NOBODY 是 1 打數 1 轟。

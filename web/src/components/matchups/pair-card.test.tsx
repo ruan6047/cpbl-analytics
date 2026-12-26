@@ -60,6 +60,11 @@ test("比例欄只有平飛、飛球有值：整塊照常顯示，有值的不�
   assert.match(render({ fb_pct: 40 }), /—／—／40\.0%/);
 });
 
+test("賽別小標旁寫資料到哪一天；沒有值就什麼都不寫", () => {
+  assert.match(plain(render({ data_through: "2027-04-12" })), /例行賽\s*到 2027\/4\/12/);
+  for (const none of [null, undefined]) assert.doesNotMatch(plain(render({ data_through: none })), /到 |資料到|undefined|null/);
+});
+
 test("來源說明在圖標裡，跟著查詢範圍換；畫面上沒有長句", () => {
   const career = render({}, "career");
   assert.equal(dots(career).length, 1);

@@ -11,6 +11,7 @@ import json
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +138,24 @@ def corrected(c) -> bool:
     return c.execute(f"SELECT EXISTS (SELECT 1 FROM {BASE})").fetchone()[0]
 
 
+def data_through(c) -> dict[str, date]:
+    """每個賽別的對戰資料含到哪一天的比賽；說不出來的賽別不在裡面，由畫面略過不寫。
+
+    先看每日更新記下的日期；還沒有的，補正後是基底最後一季的最後一場完賽日（判定和補正相同）。
+    ⛔ 不用 ``updated_at``：那是程式哪天跑過，補正與重設都會把它變成當天。
+    """
+    found: dict[str, date] = {}
+    if c.execute("SELECT to_regclass(%s)", (SEASON_GAMES,)).fetchone()[0]:
+        found = dict(c.execute(f"SELECT kind_code, max(through_date) FROM {SEASON_GAMES} "
+                               "WHERE through_date IS NOT NULL GROUP BY kind_code").fetchall())
+    if len(found) < len(KINDS) and corrected(c):
+        found = dict(c.execute(
+            f"""SELECT kind_code, max(game_date) FROM cpbl.games g
+                WHERE year = %s AND kind_code = ANY(%s) AND {completed_games_sql_with_evidence("g")} GROUP BY kind_code""",
+            (FIRST_SEASON - 1, list(KINDS))).fetchall()) | found
+    return found
+
+
 def hidden_hitters(c) -> dict[str, int]:
     return dict(c.execute(f"SELECT hitter_acnt, pa_difference FROM {HIDDEN}").fetchall())
 
@@ -195,16 +214,16 @@ def write_rows(c, year: int, kind: str, rows: Mapping[Pair, Row], pairs: Collect
 
 
 def refresh_season(c, year: int, kind: str) -> dict[str, Any]:
-    """重算一季一個賽別並寫入年度列、生涯列與場數。來源不完整時丟 :class:`Held`，什麼都不寫。
+    """重算一季一個賽別並寫入年度列、生涯列、場數與最後一場的比賽日。來源不完整時丟 :class:`Held`，什麼都不寫。
 
     上次成功時的場數和資料在同一筆交易寫入，所以不管上次是誰寫的、寫完後有沒有中斷，比的都是表內現有資料的場數。
     內容沒變時不寫，``changed`` 為 ``False``。
     """
     _need(FIRST_SEASON <= year < CAREER, "matchups_season_out_of_range")
     season, before = read_season(c, year, kind), read_rows(c, year, kind)
-    games = len(season.games)
-    found = c.execute(f"SELECT games FROM {SEASON_GAMES} WHERE (year, kind_code) = (%s, %s)", (year, kind)).fetchone()
-    counted = found[0] if found else 0
+    games, through = len(season.games), max((game["game_date"] for game in season.games.values()), default=None)
+    found = c.execute(f"SELECT games, through_date FROM {SEASON_GAMES} WHERE (year, kind_code) = (%s, %s)", (year, kind)).fetchone()
+    counted, dated = found or (0, None)
     if before and not found:
         season.problems["matchups_games_baseline_absent"] = []
     if games < counted:
@@ -216,15 +235,16 @@ def refresh_season(c, year: int, kind: str) -> dict[str, Any]:
     met = {pair for pair in now.keys() | before.keys() if pair[0] not in hidden}    # 含更正後不再有交手的
     career, existing = career_rows(c, kind, year, now, met), read_rows(c, CAREER, kind)
     touched = {pair for pair in met if career.get(pair) != existing.get(pair)}
-    result = {"games": games, "pairs": len(now), "changed": bool(now != before or touched or games != counted),
+    result = {"games": games, "pairs": len(now), "changed": bool(now != before or touched or games != counted or through != dated),
               "hidden_hitters": sorted({pair[0] for pair in now} & hidden.keys()), "not_final": season.not_final}
     if now != before:
         write_rows(c, year, kind, now)
     if touched:
         write_rows(c, CAREER, kind, career, touched)
-    if games != counted:
-        c.execute(f"""INSERT INTO {SEASON_GAMES} (year, kind_code, games) VALUES (%s, %s, %s)
-                      ON CONFLICT (year, kind_code) DO UPDATE SET games = EXCLUDED.games, updated_at = now()""", (year, kind, games))
+    if games != counted or through != dated:
+        c.execute(f"""INSERT INTO {SEASON_GAMES} (year, kind_code, games, through_date) VALUES (%s, %s, %s, %s)
+                      ON CONFLICT (year, kind_code) DO UPDATE SET games = EXCLUDED.games, through_date = EXCLUDED.through_date,
+                          updated_at = now()""", (year, kind, games, through))
     return result
 
 

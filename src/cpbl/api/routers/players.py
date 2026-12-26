@@ -39,6 +39,7 @@ from cpbl.api.rows import (
 from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.franchises import franchise_of, franchise_prefixes
+from cpbl.ingest import matchup_store
 from cpbl.models.matchup_insights import (
     CREDIBILITY_GATE,
     WOBA_VERSION,
@@ -628,6 +629,16 @@ def _scope_or_422(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _matchups_through(cur, selected: MatchupScope) -> dict[str, str]:
+    """每個賽別的對戰資料含到哪一天的比賽（#510）；只查過去的球季時不標，那些數字不會再變。
+
+    ⛔ 要在讀對戰列之前呼叫：兩次讀取之間每日更新剛好提交時，寧可日期舊一天，不能比數字新。
+    """
+    if selected.to_year < current_season():
+        return {}
+    return {kind: day.isoformat() for kind, day in matchup_store.data_through(cur).items()}
+
+
 def _coverage(years: list[int]) -> dict:
     return {
         "career": CAREER_YEAR in years,
@@ -685,6 +696,7 @@ def matchups(
     selected = _scope_or_422(scope, season, from_year, to_year)
     with conn() as c:
         cur = c.cursor()
+        through = _matchups_through(cur, selected)
         sql = f"""
             SELECT m.kind_code, m.year, m.hitter_name, m.pitcher_name,
                    m.hitter_team_no AS hitter_team_code,
@@ -734,6 +746,7 @@ def matchups(
     for item in items:
         item["hitter_franchise"] = franchise_of(item["hitter_team_code"])
         item["pitcher_franchise"] = franchise_of(item["pitcher_team_code"])
+        item["data_through"] = through.get(item["kind_code"])
     items.sort(key=lambda item: item["kind_code"])
     return {
         "hitter": hitter,
@@ -1040,6 +1053,7 @@ def player_matchups(
     self_col, opp_col = ("hitter_acnt", "pitcher") if role == "batting" else ("pitcher_acnt", "hitter")
     with conn() as c:
         cur = c.cursor()
+        through = _matchups_through(cur, selected)
         # self_col/opp_col 由 role 白名單決定。
         sql = f"""
             SELECT m.year, m.{opp_col}_acnt AS opp_id, m.{opp_col}_name AS opp_name,
@@ -1098,6 +1112,7 @@ def player_matchups(
         "from_year": selected.from_year,
         "to_year": selected.to_year,
         "source": selected.source,
+        "data_through": through.get(kind_code),
         "coverage": _coverage(years),
         "filters": {"opponent_team": opponent_team, "opponent_id": opponent_id},
         "sort": sort,
@@ -1141,24 +1156,25 @@ def player_matchup_insights(
     前端不得自行重做統計判定。樣本不足時候選為空（誠實退化）。
     """
     selected = _scope_or_422(scope, season, from_year, to_year)
-    if kind_code != "A":
-        # 官方季彙總只涵蓋例行賽（A）：C/E 沒有同賽事類型官方 baseline，
-        # 不得借 A 組 baseline 假裝可比較 → fail-closed。
-        return _empty_insights(
-            player_id, role, kind_code, selected, opponent_team,
-            "季後賽／總冠軍賽無同賽事類型官方季彙總 baseline，不輸出洞察",
-        )
     self_col, opp_col = (
         ("hitter_acnt", "pitcher") if role == "batting" else ("pitcher_acnt", "hitter")
     )
     with conn() as c:
         cur = c.cursor()
+        through = _matchups_through(cur, selected).get(kind_code)
+        if kind_code != "A":
+            # 官方季彙總只涵蓋例行賽（A）：C/E 沒有同賽事類型官方 baseline，
+            # 不得借 A 組 baseline 假裝可比較 → fail-closed。
+            return _empty_insights(
+                player_id, role, kind_code, selected, through, opponent_team,
+                "季後賽／總冠軍賽無同賽事類型官方季彙總 baseline，不輸出洞察",
+            )
         try:
             universe = load_insight_universe(
                 cur, kind_code, selected.from_year, selected.to_year
             )
         except ValueError:
-            return _empty_insights(player_id, role, kind_code, selected,
+            return _empty_insights(player_id, role, kind_code, selected, through,
                                    opponent_team, "該範圍沒有官方季彙總可建立 baseline")
         # 目標球員逐對手列（含姓名／隊伍）。opponent_team 不進 SQL：資料完整性
         # （覆蓋率）必須以全 scope 評估，隊伍篩選只限制「候選對手」（審核 P1-1）。
@@ -1185,7 +1201,7 @@ def player_matchup_insights(
     overlay_display_names(rows, name_map, [("opp_id", "opp_name")])
     items = aggregate_matchup_rows(rows)
     if not items:
-        return _empty_insights(player_id, role, kind_code, selected,
+        return _empty_insights(player_id, role, kind_code, selected, through,
                                opponent_team, "該球員在此範圍沒有對戰紀錄")
 
     opp_prefixes: dict[str, set[str]] = {}
@@ -1296,6 +1312,7 @@ def player_matchup_insights(
         "from_year": selected.from_year,
         "to_year": selected.to_year,
         "source": selected.source,
+        "data_through": through,
         "baseline": {
             "woba": _round(own_line.rate, 4) if own_line else None,
             "official_opportunities": own_line.opportunities if own_line else 0,
@@ -1376,7 +1393,7 @@ def _insight_item(candidate: InsightCandidate, display: dict[str, dict]) -> dict
 
 def _empty_insights(
     player_id: str, role: str, kind_code: str, selected: MatchupScope,
-    opponent_team: str | None, reason: str,
+    through: str | None, opponent_team: str | None, reason: str,
 ) -> dict:
     return {
         "player_id": player_id,
@@ -1386,6 +1403,7 @@ def _empty_insights(
         "from_year": selected.from_year,
         "to_year": selected.to_year,
         "source": selected.source,
+        "data_through": through,
         "baseline": None,
         "league": None,
         "coverage": None,
