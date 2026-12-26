@@ -296,6 +296,7 @@ ON CONFLICT (player_id, year) DO NOTHING
 """
 
 # 總教練（2025 以前）：managers 姓名對 players.id，任期涵蓋冠軍年（球員已先插入，衝突則保留 player）。
+# 代理或中途換帥的人會多算，⛔ 不可當奪冠依據；頁面不讀 role='manager'（#499，見 api/rows.py）。
 _MANAGER_SQL = """
 INSERT INTO cpbl.championship_members (player_id, year, team_code, role)
 SELECT DISTINCT p.id, %(year)s, %(code)s, 'manager'

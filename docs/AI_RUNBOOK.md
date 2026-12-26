@@ -1557,6 +1557,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 - season/ML：`*_seasons`、`projections`、`model_versions`。
 - 歷史冠軍：`championships`（1990–2025 逐年官方來源＋franchise；2026 起由收官判定自動補列，見 §3〈新球季冠軍自動補列（#469）〉）→ `championship_members`（離線重建成員）。
+  `championship_members` 的 `role='manager'` 在 2025 以前由任期推得、含錯列，⛔ 不可當依據；球員頁與個人冠軍榜都只取 `role='player'` 加 `championship_managers`（#499）。
 - 逐場：`games`、`game_scoreboard`、`game_livelog`、`batting_gamelog`、`pitching_gamelog`、`game_features`、
   `pitching_game_flags`（migration 073：stats.cpbl 單場 API 逐投手官方旗標，救援成功／失敗等）。
 - 當季累計：`batting_current`、`pitching_current`、`team_current`、`fielding_current`。**口徑不一致**：`team_current`＝當前半季，batting/pitching＝全年（fielding 已排除半季）——見 §8 陷阱與 [`reference/GLOSSARY.md`](reference/GLOSSARY.md)。
