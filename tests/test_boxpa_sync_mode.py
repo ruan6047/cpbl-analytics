@@ -123,6 +123,8 @@ def _run(tmp_path: Path, script: Path = SCRIPT, **env_overrides):
     _write_exec(fake_bin / "docker", f"#!{sys.executable}\n{_DOCKER}")
     _write_exec(fake_bin / "ssh", f"#!{sys.executable}\n{_SSH}")
     _write_exec(fake_bin / "uv", f"#!{sys.executable}\n{_UV}")
+    # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+    _write_exec(fake_bin / "uname", "#!/bin/sh\necho Linux\n")
     backup_log = tmp_path / "backup-env.txt"
     _write_exec(repo / "scripts" / "backup-prod-db.sh",
                 f"#!/bin/sh\nprintf 'BACKUP_DIR=%s\\nBACKUP_KEEP=%s\\n' \"$BACKUP_DIR\" \"$BACKUP_KEEP\" > {backup_log}\n"

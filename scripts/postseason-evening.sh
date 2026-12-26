@@ -4,6 +4,7 @@
 # 名稱刻意保留 postseason_*（改名會連坐登記表、plist、Runbook §10、#358 check 名）。
 # 只在官方 stats 出現「完賽未入庫／新場次／異動」時才連 www，本機三表或異動訊號表有變化才
 # 「（每晚首次）獨立備份 → 同步三表＋訊號表 → data-only 對帳」。不訓練、不跑 migration、不寫 prod 標記。
+# Mac 不再同步正式站（#517）：上述備份與同步在 Mac 上會被拒絕（78）。
 #
 # 用法：scripts/postseason-evening.sh --help   # 只印用法，不碰任何東西
 #       scripts/postseason-evening.sh          # launchd 每 5 分鐘喚醒一次（REFRESH_TRIGGER=launchd）
@@ -15,6 +16,9 @@ set -uo pipefail
 usage() {
   cat <<'EOF'
 scripts/postseason-evening.sh — 常設事件觸發晚間鏈（#268／#365；launchd 每 5 分鐘喚醒）
+
+Mac 不再同步正式站（#517）：下面寫到同步 production 的地方都是停用前的行為。現在那一步會被拒絕（78），
+不備份也不寫，而且本鏈會因此記 halted、要人工清除。不要在 Mac 上手動跑它來補正式站。
 
 在做什麼（每次喚醒）
   0. 動作條件（#365）：讀今日賽程檔（POSTSEASON_TODAY_SCHEDULE）。該晚（12:00～次日 09:45）沒有 A／E／C

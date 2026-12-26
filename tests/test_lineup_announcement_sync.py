@@ -49,6 +49,9 @@ else:raise SystemExit(99)
         path = bins / name
         path.write_text(shim)
         path.chmod(0o755)
+    # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+    (bins / "uname").write_text("#!/bin/sh\necho Linux\n")
+    (bins / "uname").chmod(0o755)
     env = {
         **os.environ,
         "PATH": str(bins) + os.pathsep + os.environ["PATH"],

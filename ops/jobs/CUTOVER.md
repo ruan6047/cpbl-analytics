@@ -30,6 +30,9 @@ guard位於help/參數解析之後、舊業務初始化／受保護.env讀取／
 此flag只表達明示救援，不代替writer／DB／服務租用。只在核定的單次手動救援使用，
 不得寫進.env、plist、常駐環境或launchctl setenv，避免重新允許自動工作。
 
+**例外：`scripts/refresh-cpbl-prod.sh`（#517）**。它在 Mac 上不看標記就回78，`CPBL_MAC_RESCUE=1` 也不放行；
+只有 `ROSTER_ONLY=1`（季後名單）能通過，而且標記存在時仍要照上段帶救援變數。其他入口維持本節原行為。
+
 ## 生效、回復與未驗
 
 標記未建立時，入口維持原預設，候選本身不會停掉Mac的首度取得。
@@ -37,4 +40,25 @@ guard位於help/參數解析之後、舊業務初始化／受保護.env讀取／
 再依原計畫停用六launchd並留證據；建立標記及bootout的具體次序／退出／排他，由同次切換租用明列，本文件不先操作。
 原計畫回復為先確認VPS jobs停止／無衝突writer，經回復授權才移除標記並bootstrap原plist；
 不得在VPS尚活躍時僅靠救援flag讓兩端並寫。
+要恢復由Mac寫正式站，還要先還原 #517 的 PR，否則每日鏈與晚間鏈的同步步驟都會回78；還原前先做完下一節的評估。
 本機只用假HOME與業務邊界樁核拒跑／明示救援，沒有執行真舊工作、建立真marker或讀真launchd；不代替切換後唯一writer取樣。
+
+## 恢復由 Mac 寫入前要重新評估的保護（#517）
+
+主資料夾舊本機版的 `refresh-cpbl-prod.sh` 有以下保護，#517 沒有合回 main；main 沒有程式讀下列四個 `mac-*` 標記。
+備份在本機 `~/.wf-evidence/cpbl-analytics/main-checkout-local-edit/`。
+
+1. D/F 賽程不由 Mac 送（`mac-non-a-df-external`）。
+2. D/F 標記不合格，或缺第5項的標記時，拒絕執行。
+3. 本季表不由 Mac 送（`mac-daily-current-external`）。
+4. `game_source_revisions` 的編號由正式庫配（`mac-game-source-target-allocator`）。
+5. `game_schedule_status_revisions` 的編號由正式庫配（`mac-game-schedule-status-target-allocator`）。
+6. D/F 交接後，一般軌跡同步的鎖表。
+7. D/F 交接後，目標場 Box 同步的鎖表。
+8. D/F 交接後，已交接場次的 freshness 以正式庫為準。
+9. SABR 排除只在2026年生效。
+10. 開季切回時，不套用本季表與 SABR 的排除。
+
+**恢復由 Mac 寫入前，必須拿備份與當時的 main 逐行比對。** `game_source_revisions` 與 `game_schedule_status_revisions`
+的鎖表和編號要分開、逐路徑評估，不能假設兩張表的保護相同。
+main 另有舊本機版沒有的 Box／PA 交接保護（`mac-boxpa-chain-external`），所以不能直接用備份覆蓋 main。
