@@ -164,14 +164,32 @@ def _same_person(person: Mapping[str, Any], staff: Mapping[str, Any]) -> bool:
     return not person["_names"].isdisjoint(_staff_names(staff))
 
 
+def _with_page_owner(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """改名的人（陳彥夆→陳雁風），爬蟲用新舊姓名把同一個條目各存一份，只有一份對得到球員 ID。
+
+    整份經歷（``page``）逐字相同才歸給那個 ID；⛔ 只有幾列相同不算，同隊同職稱的兩個人也會那樣。"""
+    rows = list(rows)
+    owners: dict[str, set[str]] = {}
+    for r in rows:
+        if r["player_id"] and not r["needs_review"]:
+            owners.setdefault(r["page"], set()).add(r["player_id"])
+    out = []
+    for r in rows:
+        ids = owners.get(r["page"], set())
+        copy = r["player_id"] is None and not r["needs_review"] and len(ids) == 1
+        out.append({**r, "copy": copy, "player_id": next(iter(ids)) if copy else r["player_id"]})
+    return out
+
+
 def roster(rows: Iterable[Mapping[str, Any]], champion_staff: Iterable[Mapping[str, Any]],
            year: int) -> list[dict[str, Any]]:
     """該年任何時間在任的人，一人一筆。``champion_staff`` 是人工整理的冠軍隊名單，只補經歷裡沒有的人。
 
     同一人的判準是球員 ID，沒有 ID 才用姓名；待查的列 ⛔ 不和非待查的列併成一人。
     仍在任的任期只算到資料抓取那一年：⛔ 不拿 2026 年抓的「2024年～」證明 2027 年還在任。"""
+    rows = _with_page_owner(rows)
     people: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for r in sorted(rows, key=lambda r: r["id"]):
+    for r in sorted(rows, key=lambda r: (r["copy"], r["id"])):
         start, end = tenure_years(r["raw_text"], r["from_year"], r["to_year"])
         if start is None or not start <= year <= (end if end is not None else r["updated_at"].year):
             continue
@@ -183,7 +201,9 @@ def roster(rows: Iterable[Mapping[str, Any]], champion_staff: Iterable[Mapping[s
             "player_id": None if r["needs_review"] else r["player_id"], "roles": [],
             "_id": r["player_id"], "_names": set()})  # 底線開頭的只供補人比對，回傳前拿掉
         person["_names"].add(name)
-        person["roles"].append({"title": role, "level": level(role), "period": period(r["raw_text"]), "_from": start})
+        entry = {"title": role, "level": level(role), "period": period(r["raw_text"]), "_from": start}
+        if entry not in person["roles"]:
+            person["roles"].append(entry)
     for p in people.values():
         p["roles"].sort(key=lambda role: role.pop("_from"))
     out = list(people.values())
@@ -206,11 +226,14 @@ def past_staff(cur, code: str, year: int) -> dict[str, Any] | None:
         return None
     fc = franchise_of(code)
     cur.execute(
-        "SELECT id, name, player_id, phase, pos, raw_text, from_year, to_year, needs_review, updated_at "
+        "WITH staff AS (SELECT id, name, player_id, phase, pos, raw_text, from_year, to_year, needs_review, updated_at "
         "FROM cpbl.person_history "
         "WHERE league = '中華職棒' AND team_code = ANY(%s) "
         # 行尾多了「（譯名：…）」的教練列，爬蟲當成敘事列存（phase='note'、沒有年份）。
-        "AND (phase = 'coach' OR (phase = 'note' AND pos ~ '教練（' AND raw_text ~ '（譯名：[^）]*）\\s*$'))",
+        "AND (phase = 'coach' OR (phase = 'note' AND pos ~ '教練（' AND raw_text ~ '（譯名：[^）]*）\\s*$'))) "
+        "SELECT staff.*, page FROM staff JOIN ("
+        "  SELECT name, md5(string_agg(raw_text, chr(10) ORDER BY raw_text)) AS page FROM cpbl.person_history "
+        "  WHERE name IN (SELECT name FROM staff) GROUP BY name) p USING (name)",
         ([c for c in (*FRANCHISE_MAP, fc) if franchise_of(c) == fc],),
     )
     rows = _dicts(cur)

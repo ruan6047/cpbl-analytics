@@ -135,8 +135,8 @@ def test_level_reads_the_title_only():
         == ["二軍", "一軍", "一二軍", None, None]
 
 
-def _row(id_, name, title, period, years, *, player_id=None, phase="coach", needs_review=False):
-    return {"id": id_, "name": name, "player_id": player_id, "phase": phase, "pos": title,
+def _row(id_, name, title, period, years, *, player_id=None, phase="coach", needs_review=False, page=None):
+    return {"id": id_, "name": name, "page": page or name, "player_id": player_id, "phase": phase, "pos": title,
             "raw_text": f"[[中華職棒]][[中信兄弟隊]]{title}（{period}）", "from_year": years[0], "to_year": years[1],
             "needs_review": needs_review, "updated_at": datetime(2026, 7, 14)}
 
@@ -235,6 +235,26 @@ def test_champion_matches_any_name_the_person_used(staff):
     rows = [_row(1, "示意舊名", "打擊教練", "2024年01月", (2024, 2024), player_id=_A),
             _row(2, "示意新名", "投手教練", "2024年07月", (2024, 2024), player_id=_A)]
     assert len(ch.roster(rows, [staff], 2024)) == 1
+
+
+def test_one_page_stored_under_two_names_is_one_person():
+    """改名的人，同一個條目用新舊姓名各存一份：只列一張，用已確認 ID 的姓名，職務不重複。"""
+    old = _row(1, "示意舊名", "打擊教練", "2024年", (2024, 2024), page="p")
+    new = _row(2, "示意新名", "打擊教練", "2024年", (2024, 2024), page="p", player_id=_A)
+    for staff in ([], [_staff("示意舊名")], [_staff("示意新名", player_id=_A)]):
+        people = ch.roster([old, new], staff, 2024)
+        assert [(p["name"], p["player_id"], len(p["roles"])) for p in people] == [("示意新名", _A, 1)]
+
+
+@pytest.mark.parametrize("other", [
+    {"page": "q"},  # 只有這一列相同，整份經歷不同
+    {"page": "p", "needs_review": True},  # 待查的不歸給已確認的人
+    {"page": "p", "player_id": _B},  # 兩個都已確認、ID 不同
+])
+def test_same_row_alone_does_not_merge_people(other):
+    rows = [_row(1, "示意甲", "打擊教練", "2024年", (2024, 2024), page="p", player_id=_A),
+            _row(2, "示意乙", "打擊教練", "2024年", (2024, 2024), **other)]
+    assert len(ch.roster(rows, [], 2024)) == 2
 
 
 def test_page_available_matches_every_kind_of_source():
