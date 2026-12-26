@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from itertools import product
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,6 +69,38 @@ def test_title_restores_concurrent_prefix_only_when_source_has_it():
     assert ch.title("[[中華職棒]][[中信兄弟隊]][[總教練]]（[[2024年]]～）", "總教練") == "總教練"
 
 
+_LEFT = ["2024年", "2024年01月", "2024 年 01 月", "２０２４年０１月", "2024年春訓", "小聯盟～大聯盟，2024年01月"]
+_SEP = ["～", "~", " ～ ", "—", "——", "-", "－"]
+_NOTE = ["", "，背號88", "，2025年起兼任顧問", "）（背號88"]
+
+
+@pytest.mark.parametrize("right, end", [
+    ("", None), ("。", None), ("迄今", None), ("至今", None), ("現在", None),  # 只有這些算仍在任
+    ("2025年", 2025), ("2025 年02月", 2025), ("２０２５年", 2025), ("202502月", 2025), ("2025", 2025),
+    ("02月", 2024), ("02 月", 2024), ("0 2月", 2024), ("０２月", 2024), ("02", 2024), ("2/15", 2024), ("年底", 2024),
+    # 有內容但認不出日期：只算到起始年，不當成仍在任
+    ("？", 2024), ("不明", 2024), ("季末", 2024), ("兼任", 2024), ("隔年2月", 2024), ("25年", 2024),
+])
+def test_tenure_end_by_right_side(right, end):
+    """構造：右側寫法 × 左側、分隔符、附註的所有組合；存檔結束年是空的時候，仍在任要有原文依據。"""
+    wrong = [text for left, sep, note in product(_LEFT, _SEP, _NOTE)
+             if "大聯盟" not in left or sep.strip() in "～~"  # 層級已用波浪號時，不會再混用橫線
+             if ch.tenure_years(text := f"[[中華職棒]][[中信兄弟隊]][[教練]]（{left}{sep}{right}{note}）",
+                                2024, None) != (2024, end)]
+    assert wrong == []
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("小聯盟～大聯盟，2024年季末", (2024, 2024)), ("小聯盟～大聯盟，2024 年", (2024, 2024)),
+    ("小聯盟～大聯盟，2024年起", (2024, None)),
+    ("2010年～2012年）（2024年～", (2024, None)),  # 兩段任期取最後一段，和存檔的起始年同一段
+    ("2024年～）（2025年改名", (2024, None)),
+    ("小聯盟～大聯盟", (2024, 2024)),  # 完全沒寫日期
+])
+def test_tenure_without_a_plain_range(text, expected):
+    assert ch.tenure_years(f"[[中華職棒]][[中信兄弟隊]][[教練]]（{text}）", 2024, None) == expected
+
+
 def test_missing_title_stays_missing():
     """構造：pos 欄可為 NULL。"""
     assert ch.title("[[中華職棒]][[中信兄弟隊]]（[[2024年]]）", None) is None
@@ -108,6 +141,10 @@ def _row(id_, name, title, period, years, *, player_id=None, phase="coach", need
             "needs_review": needs_review, "updated_at": datetime(2026, 7, 14)}
 
 
+def _staff(name, *aliases, **more):
+    return {"name": name, "aliases": list(aliases), "level": "二軍", "title": None, "player_id": None, **more}
+
+
 ROWS = [
     _row(1, "示意甲", "二軍打擊教練", "2023年～2024年06月", (2023, 2024), player_id="0000000001"),
     _row(2, "示意甲", "打擊教練", "2024年07月～", (2024, None), player_id="0000000001"),
@@ -115,10 +152,6 @@ ROWS = [
     _row(4, "示意丙", "客座投手教練", "2023年10月～11月", (2023, None)),
     _row(5, "示意惠", "投手教練", "2024年", (2024, 2024), player_id="0000000005", needs_review=True),
 ]
-
-
-def _staff(name, *aliases, **more):
-    return {"name": name, "aliases": list(aliases), "level": "二軍", "title": None, "player_id": None, **more}
 
 
 def test_roster_covers_every_tenure_touching_the_year_once_per_person():
@@ -170,12 +203,38 @@ def test_unreviewed_row_is_not_merged_into_a_confirmed_person():
         ("0000000001", False), (None, True)]
 
 
-def test_champion_with_another_id_is_added_even_when_the_name_matches():
-    rows = [_row(1, "示意甲", "打擊教練", "2024年", (2024, 2024), player_id="0000000001")]
-    assert [p["player_id"] for p in ch.roster(rows, [_staff("示意甲", player_id="0000000002")], 2024)] == [
-        "0000000001", "0000000002"]
-    # 同一 ID 換了名字，或名單沒有 ID 只能靠姓名：都是同一個人，不補
-    assert len(ch.roster(rows, [_staff("示意新名", player_id="0000000001"), _staff("示意甲")], 2024)) == 1
+# 經歷列的身分狀態 → (player_id, needs_review)；冠軍列有 ID 時一律是 A。
+_A, _B = "0000000001", "0000000002"
+_HISTORY = {"確認A": (_A, False), "確認B": (_B, False), "待查A": (_A, True), "待查B": (_B, True),
+            "待查無候選": (None, True), "無ID": (None, False)}
+_NAMES = {"同名": ("示意甲", "示意甲"), "別名": ("示意甲", "示意乙", "示意甲"), "異名": ("示意甲", "示意乙")}
+# 冠軍列有 ID：哪些組合是同一人（不補）。沒列到的都要補成另一張卡。
+_SAME_WITH_ID = {("確認A", "同名"), ("確認A", "別名"), ("確認A", "異名"),
+                 ("待查A", "同名"), ("待查A", "別名"), ("待查A", "異名"), ("無ID", "同名"), ("無ID", "別名")}
+
+
+@pytest.mark.parametrize("staff_id", [_A, None])
+@pytest.mark.parametrize("naming", _NAMES)
+@pytest.mark.parametrize("state", _HISTORY)
+def test_champion_list_against_every_history_identity(state, naming, staff_id):
+    pid, review = _HISTORY[state]
+    name, staff_name, *aliases = _NAMES[naming]
+    row = _row(1, name, "打擊教練", "2024年", (2024, 2024), player_id=pid, needs_review=review)
+    people = ch.roster([row], [_staff(staff_name, *aliases, player_id=staff_id)], 2024)
+
+    same = (state, naming) in _SAME_WITH_ID if staff_id else naming != "異名"
+    cards = sorted(((p["name"], p["player_id"], p["needs_review"]) for p in people), key=str)
+    history_card = (name, None if review else pid, review)  # 待查的不給連結，補不補人都一樣
+    assert cards == sorted([history_card] if same else [history_card, (staff_name, staff_id, False)], key=str)
+    assert set(people[0]) == {"name", "needs_review", "player_id", "roles"}
+
+
+@pytest.mark.parametrize("staff", [_staff("示意舊名"), _staff("示意新名"), _staff("示意丙", "示意新名")])
+def test_champion_matches_any_name_the_person_used(staff):
+    """同一 ID 用過兩個姓名，冠軍列寫哪一個都不得多補一張。"""
+    rows = [_row(1, "示意舊名", "打擊教練", "2024年01月", (2024, 2024), player_id=_A),
+            _row(2, "示意新名", "投手教練", "2024年07月", (2024, 2024), player_id=_A)]
+    assert len(ch.roster(rows, [staff], 2024)) == 1
 
 
 def test_page_available_matches_every_kind_of_source():

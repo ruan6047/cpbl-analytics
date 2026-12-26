@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -20,29 +21,43 @@ from cpbl.franchises import FRANCHISE_MAP, franchise_of
 
 STAFF_FROM_YEAR = 2018  # 球隊頁歷年教練團的範圍下限（#472 卡面）
 
-# 任期只認「日期～日期」本身：結束日必須緊接分隔符，後面的附註（背號、兼職說明…）不參與判斷。
-_START = r"(?<!\d)(?P<start>\d{4})年?(?:\d{1,2}[月日]?底?)*"
-_END = r"(?P<end>\d{4})(?=\D|$|\d{2}月)|(?P<same_year>年?\d{1,2}[月日]|年底)"  # 只寫月、日＝和起始同一年
-_SEP = r"\s*[～~—–-]\s*"
-_RANGE = re.compile(rf"{_START}{_SEP}(?:{_END})?|{_SEP}(?:{_END.replace('?P<', '?P<only_')})")
-_POINT = re.compile(rf"(?:^|[，,])\s*{_START}(?=\s*(?:$|[，,。；;、]))")  # 沒有分隔符的單一日期
-
 
 def _plain(raw_text: str) -> str:
     """去掉 wiki 連結與粗體標記。"""
     return re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", raw_text).replace("'''", "")
 
 
-def _tenure(raw_text: str) -> tuple[str | None, re.Match[str] | None]:
-    """（任期括號內文, 日期比對結果）。一列可有多個括號，取寫著任期日期的那一個；
+_YEAR = r"(\d{4})(?=\D|$|\d{2}月)"  # 有的原文漏寫「年」：「201501月」
+_ONGOING = re.compile("迄今|至今|現在|目前")
 
-    都不是「日期～日期」或單一日期時（「2010年季末」），內文取最後一個寫有年份的括號，不拿來判斷起訖。"""
-    groups = re.findall(r"[（(]([^（）()]*)[）)]", _plain(raw_text))
-    for pattern in (_RANGE, _POINT):
+
+def _read_range(text: str) -> tuple[int | None, int | None, bool] | None:
+    """「起～訖」→（起, 訖, 仍在任）。分隔符要緊鄰日期：「小聯盟～大聯盟，2004年」的波浪號隔的是層級。"""
+    sep = "~〜" if re.search("[~〜]", text) else "—―–−-"
+    m = (re.search(rf"(?<!\d)(\d{{4}})[^,;、。{sep}]*[{sep}]+", text)
+         or re.search(rf"()[{sep}]+(?=\d)", text))
+    if m is None:
+        return None
+    end = re.split("[,;、。]", text[m.end():])[0]  # 標點之後是附註（背號、兼職說明…），不參與判斷
+    year = re.match(_YEAR, end)
+    return int(m[1]) if m[1] else None, int(year[1]) if year else None, not end or bool(_ONGOING.match(end))
+
+
+def _read_single(text: str) -> tuple[int | None, int | None, bool] | None:
+    """沒有分隔符的單一日期＝只有那一年；寫「2024年起」才是仍在任。"""
+    m = re.search(rf"(?:^|,){_YEAR}年?", text)
+    return m and (int(m[1]), None, bool(re.match("起|以來", text[m.end():]) or _ONGOING.match(text[m.end():])))
+
+
+def _tenure(raw_text: str) -> tuple[str | None, tuple[int | None, int | None, bool] | None]:
+    """（任期括號原文, 讀到的起訖）。有多個括號時取最後一個寫著任期的，和爬蟲存檔的起始年同一段。"""
+    groups = re.findall(r"[（(]([^（）()]*)[）)]", _plain(raw_text))[::-1]
+    for read in (_read_range, _read_single):
         for g in groups:
-            if m := pattern.search(g):
-                return g.strip(), m
-    return next((g.strip() for g in reversed(groups) if re.search(r"\d{4}", g)), None), None
+            # 全形轉半形、去掉空白後才判斷；顯示仍用原文。
+            if found := read(re.sub(r"\s", "", unicodedata.normalize("NFKC", g))):
+                return g.strip(), found
+    return next((g.strip() for g in groups if re.search(r"\d{4}", g)), None), None
 
 
 def period(raw_text: str) -> str | None:
@@ -51,17 +66,15 @@ def period(raw_text: str) -> str | None:
 
 
 def tenure_years(raw_text: str, from_year: int | None, to_year: int | None) -> tuple[int | None, int | None]:
-    """任期（起, 訖）；訖為 ``None``＝原文沒有結束日（仍在任）。資料庫已有結束年就照用。"""
-    m = _tenure(raw_text)[1]
-    if to_year is not None or m is None:
+    """任期（起, 訖）；訖為 ``None``＝仍在任。資料庫已有結束年就照用。
+
+    仍在任要有原文依據：分隔符右側沒有內容，或寫明「迄今」之類。右側只寫月日＝和起始同一年；
+    ⛔ 右側有內容但認不出日期時也只算到起始年，那是原文唯一能證明的年份。"""
+    if to_year is not None:
         return from_year, to_year
-    d = m.groupdict()
-    end = d.get("end") or d.get("only_end")
-    start = int(d["start"]) if d["start"] else from_year or (int(end) if end else None)
-    if end:
-        return start, int(end)
-    same_year = m.re is _POINT or d.get("same_year") or d.get("only_same_year")
-    return start, start if same_year else None
+    start, end, ongoing = _tenure(raw_text)[1] or (None, None, False)
+    start = start or from_year or end
+    return start, end or (None if ongoing else start)
 
 
 def title(raw_text: str, pos: str | None) -> str | None:
@@ -137,19 +150,25 @@ def _rank(person: Mapping[str, Any]) -> tuple[int, bool]:
                for r in person["roles"])
 
 
+def _staff_names(staff: Mapping[str, Any]) -> set[str]:
+    return {staff_championships.norm_name(n) for n in (staff["name"], *(staff.get("aliases") or []))}
+
+
 def _same_person(person: Mapping[str, Any], staff: Mapping[str, Any]) -> bool:
-    """冠軍隊名單的一筆是不是名單上的這個人：兩邊都有球員 ID 就比 ID，否則才比姓名（含別名）。"""
-    if person["player_id"] and staff["player_id"]:
-        return person["player_id"] == staff["player_id"]
-    norm = staff_championships.norm_name
-    return norm(person["name"]) in {norm(n) for n in (staff["name"], *(staff.get("aliases") or []))}
+    """冠軍隊名單的一筆是不是經歷裡的這個人。
+
+    兩邊都有 ID（待查列用候選 ID）就比 ID。冠軍列有 ID 而經歷待查又沒有候選，⛔ 不當成同一人，否則已知是誰的
+    成員會被擋掉。其餘比姓名；沒有 ID 又非待查的經歷是「球員表沒有這個人」，身分沒有疑問，所以比姓名。"""
+    if staff["player_id"] and (person["_id"] or person["needs_review"]):
+        return person["_id"] == staff["player_id"]
+    return not person["_names"].isdisjoint(_staff_names(staff))
 
 
 def roster(rows: Iterable[Mapping[str, Any]], champion_staff: Iterable[Mapping[str, Any]],
            year: int) -> list[dict[str, Any]]:
     """該年任何時間在任的人，一人一筆。``champion_staff`` 是人工整理的冠軍隊名單，只補經歷裡沒有的人。
 
-    同一人的判準是已確認的球員 ID；沒有 ID 或待查的列才用姓名，且 ⛔ 不併進同名但已確認 ID 的人。
+    同一人的判準是球員 ID，沒有 ID 才用姓名；待查的列 ⛔ 不和非待查的列併成一人。
     仍在任的任期只算到資料抓取那一年：⛔ 不拿 2026 年抓的「2024年～」證明 2027 年還在任。"""
     people: dict[tuple[Any, ...], dict[str, Any]] = {}
     for r in sorted(rows, key=lambda r: r["id"]):
@@ -158,10 +177,12 @@ def roster(rows: Iterable[Mapping[str, Any]], champion_staff: Iterable[Mapping[s
             continue
         # 行尾帶譯名的列，存檔職稱連任期一起存進去了。
         role = title(r["raw_text"], r["pos"].split("（")[0] if r["pos"] and r["phase"] == "note" else r["pos"])
-        confirmed = None if r["needs_review"] else r["player_id"]
-        key = (confirmed,) if confirmed else (staff_championships.norm_name(r["name"]), r["player_id"])
-        person = people.setdefault(key, {
-            "name": r["name"], "needs_review": r["needs_review"], "player_id": confirmed, "roles": []})
+        name = staff_championships.norm_name(r["name"])
+        person = people.setdefault((r["needs_review"], r["player_id"] or name), {
+            "name": r["name"], "needs_review": r["needs_review"],
+            "player_id": None if r["needs_review"] else r["player_id"], "roles": [],
+            "_id": r["player_id"], "_names": set()})  # 底線開頭的只供補人比對，回傳前拿掉
+        person["_names"].add(name)
         person["roles"].append({"title": role, "level": level(role), "period": period(r["raw_text"]), "_from": start})
     for p in people.values():
         p["roles"].sort(key=lambda role: role.pop("_from"))
@@ -170,7 +191,10 @@ def roster(rows: Iterable[Mapping[str, Any]], champion_staff: Iterable[Mapping[s
         if not any(_same_person(p, s) for p in out):
             out.append({
                 "name": s["name"], "needs_review": False, "player_id": s["player_id"],
-                "roles": [{"title": s.get("title"), "level": None if s["level"] == "未分層" else s["level"], "period": None}]})
+                "roles": [{"title": s.get("title"), "level": None if s["level"] == "未分層" else s["level"], "period": None}],
+                "_id": s["player_id"], "_names": _staff_names(s)})
+    for p in out:
+        del p["_id"], p["_names"]
     return sorted(out, key=_rank)
 
 
