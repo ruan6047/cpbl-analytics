@@ -15,6 +15,20 @@ _ERA_SPLIT = {
     "AJK011": [("La New熊", 2004, 2010), ("Lamigo桃猿", 2011, 2019)],
 }
 
+# 個人「總冠軍」年份：球員身分奪冠 ∪ 當年登記的奪冠總教練。球員頁與紀錄頁個人榜共用這一段（#499）。
+# - ⛔ 不讀 championship_members 的 role='manager'：2025 以前由任期年份推得，代理或中途換帥的人會多算
+#   （羅國璋、陳威成…），而且每次重建都會寫回來。奪冠總教練以 championship_managers 為準。
+# - 登記的姓名對到兩位以上球員 ⇒ 都不算（同 #476）。
+# - 同一人同一年可能兩種身分都有（林易增 2001），使用端要對 year 去重。
+PERSONAL_CHAMPIONSHIPS_SQL = """
+SELECT player_id, year, FALSE AS is_manager FROM cpbl.championship_members WHERE role = 'player'
+UNION ALL
+SELECT min(p.id), cm.year, TRUE
+FROM cpbl.championship_managers cm JOIN cpbl.players p ON p.name = cm.manager_name
+WHERE cm.verification_status = 'verified'
+GROUP BY cm.year HAVING count(*) = 1
+"""
+
 # 打者季成績原始計數欄序（各來源統一成此順序）
 _BAT_COLS = ("player_id", "name", "team", "g", "pa", "ab", "r", "h", "b2", "b3", "hr", "rbi",
              "bb", "so", "sb", "cs", "tb", "ibb", "hbp", "sf", "sh", "gidp")
