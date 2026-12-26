@@ -1,0 +1,219 @@
+"""#477：「缺賽果」判準，以及 ``/api/info`` 與首頁聚合在四種情況下的表示。零 DB、零網路。
+
+``prod-sync`` 標記自 2026-10-30 起沒有人寫，它的新舊不能代表資料有沒有跟上。四個案例的標記都停在
+同一個舊時刻，只有「賽季缺賽果」可以提示。首頁文字的對應案例在
+``web/src/components/home-freshness-477.test.tsx``。
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cpbl.api.main import app
+from cpbl.api.routers import info
+from cpbl.coverage import results_overdue
+from cpbl.season_close import LeagueClosure
+from tests.test_daily_summary import _GAME_COLS, _REVISION_COLS, _SIGNAL_COLS, _revision, _run
+
+TAIPEI = timezone(timedelta(hours=8))
+MARKER = datetime(2026, 10, 30, 10, 16, 58, tzinfo=TAIPEI)
+DAY = date(2027, 5, 11)
+NEXT_NOON = datetime(2027, 5, 12, 12, 0, tzinfo=TAIPEI)
+
+
+def _row(sno=1, *, kind="A", day=DAY, status="scheduled", delay=None, orig=None) -> dict:
+    return {"year": day.year, "kind_code": kind, "game_sno": sno, "game_date": day.isoformat(),
+            "status": status, "delay_kind": delay, "orig_date": orig and orig.isoformat()}
+
+
+# ---------------------------------------------------------------- 純函式
+
+@pytest.mark.parametrize(("now", "count"), [
+    (datetime(2027, 5, 11, 23, 0, tzinfo=TAIPEI), 0),      # 當晚剛打完
+    (NEXT_NOON - timedelta(seconds=1), 0),                 # 隔天的每日更新還在寬限內
+    (NEXT_NOON, 1),
+    (NEXT_NOON.astimezone(UTC), 1),                        # 同一瞬間，與時區寫法無關
+])
+def test_a_missing_result_counts_from_the_next_day_noon(now, count):
+    assert len(results_overdue([_row()], now=now)) == count
+
+
+@pytest.mark.parametrize("row", [
+    _row(status="postponed"),
+    _row(status="reserved"),
+    _row(status="unknown", delay="延賽"),                   # 官方狀態讀不到，但賽程已註記延賽
+    _row(status="unknown", delay="保留", orig=DAY),
+])
+def test_postponed_and_suspended_games_are_not_missing(row):
+    assert results_overdue([row], now=NEXT_NOON) == []
+
+
+@pytest.mark.parametrize("row", [
+    _row(status="final"),                                   # 官方說打完了、本站沒有
+    _row(status="unknown"),                                 # 讀不到官方狀態不等於沒事
+    _row(status="scheduled", delay="延賽", orig=date(2027, 4, 1)),   # 補賽日也過了
+    _row(status="unknown", delay="延賽", orig=date(2027, 4, 1)),
+])
+def test_games_that_should_have_a_result_are_missing(row):
+    assert results_overdue([row], now=NEXT_NOON) == [row]
+
+
+# ---------------------------------------------------------------- /api/info 與 summary 的四個案例
+
+class _InfoDb:
+    def __init__(self, candidates) -> None:
+        self.candidates, self.queries = candidates, []
+
+    @contextmanager
+    def open_scalar(self):
+        def scalar(sql, params=()):
+            self.queries.append(sql)
+            if "json_agg" in sql and "game_schedule_status_revisions" in sql:
+                if isinstance(self.candidates, Exception):
+                    raise self.candidates
+                return self.candidates
+            if "refresh_log" in sql:
+                return MARKER
+            return None if "max(" in sql or "cv_metrics" in sql else 1
+        yield scalar
+
+
+def _candidate(sno=1, *, kind="A", day=DAY, present=1, result="", delay=None, orig=None) -> dict:
+    return {"year": day.year, "kind_code": kind, "game_sno": sno, "game_date": day.isoformat(),
+            "delay_kind": delay, "orig_date": orig and orig.isoformat(),
+            "raw_present_status": present, "raw_game_result": result}
+
+
+def _info(monkeypatch, candidates, now, *, closure=None) -> dict:
+    db = _InfoDb(candidates)
+    monkeypatch.setattr(info, "_open_scalar", db.open_scalar)
+    monkeypatch.setattr(info, "_utcnow", lambda: now.astimezone(UTC))
+
+    def major_not_needed():
+        if closure is None:
+            raise AssertionError("沒有季後候選場次時不得另查收官判定")
+        if isinstance(closure, Exception):
+            raise closure
+        return closure
+    monkeypatch.setattr(info, "_major_not_needed", major_not_needed)
+    response = TestClient(app).get("/api/info")
+    assert response.status_code == 200
+    return response.json()["metrics"]
+
+
+def _summary(monkeypatch, now, *, latest, unresolved=(), revisions=()) -> dict:
+    script = [(["latest", "next", "scoped"], [(latest, None, 360)]),
+              (_GAME_COLS, []), (_GAME_COLS, list(unresolved))]
+    if unresolved:
+        script.append((_REVISION_COLS, list(revisions)))
+    script += [(["refreshed_at", "ok", "scope"], [(MARKER, True, "prod-sync")]), (_SIGNAL_COLS, [])]
+    body, _ = _run(monkeypatch, script, now=now.astimezone(UTC), today_local=now.date())
+    return body["freshness"]
+
+
+def _db_game(sno, day) -> tuple:
+    return (day.year, "A", sno, day, "洲際", "ADD011", "統一7-ELEVEn獅", 0, "ACN011", "中信兄弟", 0,
+            False, False, None, None)
+
+
+CASES = {
+    # 名稱：(現在, 最近完賽日, 缺賽果的場次)
+    "休季": (datetime(2026, 12, 26, 13, 43, tzinfo=TAIPEI), date(2026, 10, 26), []),
+    "賽季正常": (datetime(2027, 5, 12, 13, 43, tzinfo=TAIPEI), DAY, []),
+    "賽季缺賽果": (datetime(2027, 5, 12, 13, 43, tzinfo=TAIPEI), date(2027, 5, 10), [90]),
+    "2027 開季、標記停在 2026-10-30、賽果齊全":
+        (datetime(2027, 3, 29, 13, 43, tzinfo=TAIPEI), date(2027, 3, 28), []),
+}
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_only_the_season_with_missing_results_is_reported(monkeypatch, name):
+    now, latest, missing = CASES[name]
+
+    metrics = _info(monkeypatch, [_candidate(s) for s in missing] or None, now)
+    assert metrics["prod_sync_stalled"] is bool(missing)
+    assert metrics["results_pending_games"] == len(missing)
+    # 主站契約：舊欄位都在，值仍是那個停用的標記
+    assert metrics["prod_sync_last_at"] == MARKER.isoformat()
+    assert metrics["prod_sync_age_hours"] > 36
+    assert metrics["prod_sync_stall_after_h"] == 36
+
+    freshness = _summary(monkeypatch, now, latest=latest,
+                         unresolved=[_db_game(s, DAY) for s in missing],
+                         revisions=[(DAY.year, *_revision(s, 1, "", DAY)[1:]) for s in missing])
+    assert freshness["last_refresh"]["status"] == "unknown"
+    assert freshness["last_refresh"]["at"] == MARKER.isoformat()
+    assert "coverage" in freshness["last_refresh"]["reason"]
+    assert freshness["coverage"]["status"] == ("pending_update" if missing else "covered")
+    assert [g["game_sno"] for g in freshness["unresolved_games"]] == missing
+
+
+def test_cancelled_series_game_is_not_missing(monkeypatch):
+    """系列已分勝負後取消的場次（2026/C/7）永遠不會有賽果。"""
+    day = date(2026, 10, 27)
+    now = datetime(2026, 11, 5, 13, 0, tzinfo=TAIPEI)
+    rows = [_candidate(7, kind="C", day=day)]
+    cancelled = _info(monkeypatch, rows, now, closure=frozenset({(2026, "C", 7)}))
+    assert (cancelled["prod_sync_stalled"], cancelled["results_pending_games"]) == (False, 0)
+    real_gap = _info(monkeypatch, rows, now, closure=frozenset())
+    assert (real_gap["prod_sync_stalled"], real_gap["results_pending_games"]) == (True, 1)
+
+
+@pytest.mark.parametrize(("candidates", "closure"), [
+    (RuntimeError("no such table"), None),                              # 候選場次查不到
+    ("not a list", None),                                               # 形狀不符
+    ([_candidate(7, kind="C", day=date(2027, 5, 1))], RuntimeError("closure")),  # 分不出是不是取消場
+])
+def test_unknown_is_left_out_instead_of_reported_as_healthy(monkeypatch, candidates, closure):
+    metrics = _info(monkeypatch, candidates, NEXT_NOON, closure=closure)
+    assert "prod_sync_stalled" not in metrics and "results_pending_games" not in metrics
+    assert metrics["prod_sync_last_at"] == MARKER.isoformat()
+
+
+def test_missing_results_closure_reads_only_the_major_league(monkeypatch):
+    seen = {}
+
+    def closure(season=None, *, leagues, now):
+        seen["leagues"] = tuple(leagues)
+        return {"major": LeagueClosure("major", 2026, True, "decided", not_needed_keys=frozenset({(2026, "C", 7)}))}
+    monkeypatch.setattr("cpbl.season_close.league_closure", closure)
+    assert info._major_not_needed() == frozenset({(2026, "C", 7)})
+    assert seen["leagues"] == ("major",)
+
+
+# ---------------------------------------------------------------- 真 SQL（只在 CI 的拋棄式資料基底跑；整筆回滾）
+
+def test_the_query_returns_only_past_major_games_without_a_result():
+    from cpbl.db import conn
+    from tests.test_championship_autofill_db import _on_ci_base
+
+    if not _on_ci_base():
+        pytest.skip("需 CI 資料基底：會寫入測試列再回滾，不碰本機主庫")
+    today = datetime.now(TAIPEI).date()
+    games = [  # 場號, 賽別, 幾天前, 比分, 官方結果（None＝沒有官方列）, 完賽證據
+        (1, "A", 1, 0, None, False), (2, "A", 2, 0, "", False), (3, "A", 2, 0, "1", False),
+        (4, "A", 2, 5, "0", False), (5, "A", 2, 0, "", True), (6, "A", 0, 0, "", False),
+        (7, "A", 31, 0, "", False), (8, "D", 2, 0, "", False), (9, "E", 2, 3, "", False)]
+    with conn() as c, c.transaction(force_rollback=True):
+        cur = c.cursor()
+        for sno, kind, ago, score, result, evidence in games:
+            day = today - timedelta(days=ago)
+            cur.execute("INSERT INTO cpbl.games (year, kind_code, game_season_code, game_sno, game_date, home_score,"
+                        " away_score) VALUES (2099, %s, '0', %s, %s, %s, 0)", (kind, sno, day, score))
+            if result is not None:
+                cur.execute("INSERT INTO cpbl.game_schedule_status_revisions (year, kind_code, game_sno,"
+                            " raw_present_status, raw_game_result, raw_game_date, payload_hash, raw_payload)"
+                            " VALUES (2099, %s, %s, 1, %s, %s, 'x', '{}')", (kind, sno, result, day))
+            if evidence:
+                cur.execute("INSERT INTO cpbl.game_completion_evidence (year, kind_code, game_sno, evidence_kind)"
+                            " VALUES (2099, %s, %s, 'official_box_final')", (kind, sno))
+        rows = info._unresolved_games(lambda sql, params=(): info._scalar_on(c, sql, params))
+    got = {(r["kind_code"], r["game_sno"]): r["status"] for r in rows if r["year"] == 2099}
+    assert got == {("A", 1): "unknown", ("A", 2): "scheduled", ("A", 3): "postponed", ("E", 9): "scheduled"}
+    noon = datetime.combine(today, datetime.min.time(), TAIPEI) + timedelta(hours=12)
+    overdue = results_overdue([r for r in rows if r["year"] == 2099], now=noon)
+    assert sorted((r["kind_code"], r["game_sno"]) for r in overdue) == [("A", 1), ("A", 2), ("E", 9)]

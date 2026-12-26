@@ -12,11 +12,10 @@ import type { CalendarGame } from "@/lib/api";
 import { previousGameDay, type ResultGame } from "@/lib/home-results";
 import {
   dailySummaryQuery,
-  freshnessAxes,
+  coverageNotice,
   homePregameNotice,
   liveSourceSignal,
   postseasonKindLabel,
-  refreshAtText,
   resolvePregameFromDaily,
   summaryWithTeamNames,
   shortDate,
@@ -321,10 +320,7 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
   // serving 沿用上一版時，卡片上的機率其實不是最新回測那個模型算的——必須在賽事卡上方
   // 明講，不能只寫進後端 log 或只在方法頁揭露（ML-OUTCOME-SIMPLE-LEAK2 紅線 5）。
   const notice = homePregameNotice(summary);
-  // #268 雙軸：刷新成功與否 × 已涵蓋最新完賽。「資料為最新」只在兩軸都達成時出現。
-  const axes = freshnessAxes(freshness);
-  const refresh = axes.refresh;
-  const refreshedAt = refreshAtText(freshness.last_refresh.at, freshness.as_of);
+  const missing = coverageNotice(freshness);
   const liveSource = liveSourceSignal(today);
   // 倒數的週期直接取輪詢實際用的那個值（live 20 秒／未定案無 live 60 秒），不另寫死常數；
   // null＝今天不輪詢，此時**不渲染**倒數環——一個永遠不動的假倒數比沒有更糟。
@@ -370,20 +366,18 @@ export default function DailyHub({ summary: initial, calendar, postseason = null
             }>
             {hasToday ? TODAY_COPY.title : closed && leftGames.length === 0 ? `${closed.season} 球季結束` : "下一批賽事"}
           </SectionTitle>
-          {/* 資料新鮮度（維護者 fail-fast 安全網；各 status 文案分立）＝全頁唯一一個資料時間。
+          {/* 資料新鮮度＝全頁唯一一個資料時間；只在缺資料時提示，不說刷新狀態與刷新時間（#477）。
               即時來源訊號併在這一條（藍圖 §8.1）：**恆常渲染**（含「今日無賽程」這個正常態），
               只描述觀察到的事實，不診斷即時管道的成因。 */}
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted">
-            <span className={`pm-fresh ${refresh.tone === "warn" || axes.coverage?.tone === "warn" ? "pm-fresh--stale" : ""}`}>
+            <span className={`pm-fresh ${missing?.tone === "warn" ? "pm-fresh--stale" : ""}`}>
               資料更新至 <b className="font-bold text-ink">{shortDate(freshness.last_completed_game_date)}</b>
             </span>
-            <span data-testid="refresh-axis" className={refresh.tone === "warn" ? "font-bold text-down" : undefined}>{refresh.label}</span>
-            {refreshedAt && <span>{refreshedAt}</span>}
-            {axes.coverage && (
+            {missing && (
               <span data-testid="coverage-axis" data-status={freshness.coverage?.status ?? "unknown"}
                 className="inline-flex flex-wrap items-center gap-x-1.5">
-                <StatusBadge tone={axes.coverage.tone}>{axes.coverage.label}</StatusBadge>
-                {axes.coverage.detail && <span className="text-down">{axes.coverage.detail}</span>}
+                <StatusBadge tone={missing.tone}>{missing.label}</StatusBadge>
+                {missing.detail && <span className="text-down">{missing.detail}</span>}
               </span>
             )}
             {liveSource.display === "symbol" ? (

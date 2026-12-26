@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -19,29 +20,26 @@ from typing import Any
 from fastapi import APIRouter, Response
 
 from cpbl.api import season as season_rule
+from cpbl.api.helpers import OFFICIAL_SCHEDULE_ORDER_BY, official_status
 from cpbl.api.pool_yield import wait_until_idle
-from cpbl.completion import TAIPEI_TODAY_SQL, completed_games_sql_with_evidence
+from cpbl.completion import (
+    POSTSEASON_OFFICIAL_KINDS,
+    TAIPEI_TODAY_SQL,
+    completed_games_sql_with_evidence,
+)
 from cpbl.config import settings
+from cpbl.coverage import UNRESOLVED_WINDOW_DAYS, results_overdue
 from cpbl.db import conn
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
-# 生產同步停擺門檻（OPS-SCHEDULE-FAILURE-BLIND1／#132，偵測器 B）。
+# `prod_sync_stalled` 的寬限（#477）：從比賽日台北 00:00 起算的時數，36＝隔天中午。樹莓派與 VPS 隔天上午才
+# 把前一晚的賽果寫完，中午前沒有賽果是正常時差。這一欄給機器判讀（watchdog），寧可晚說也不可誤報。
 #
-# ⚠️ **刻意不與首頁 freshness 徽章的 `STALE_AFTER_HOURS = 24` 統一**
-# （`cpbl/api/routers/daily.py`）。兩者服務不同對象：
-#   · 徽章是給球迷看的資料新鮮度——軟、寧可早提醒，誤報的代價只是多看一眼。
-#   · 本欄是給機器判「排程停擺」的——硬、不可誤報，誤報會讓告警被關掉，
-#     而被關掉的告警正是本卡在修的病。
-#
-# 為什麼是 36 而不是 24：實測 2026-07-19…08-14 的 27 次排程，25 個連續成功間隔中有
-# 13 個超過 24h；扣掉跨越真實失敗的 2 筆，**仍有 11 個是系統一切正常時的 >24h 間隔**，
-# 各開出 3 至 129 分鐘的誤報窗口。正常成功間隔的觀測上界是 26.16h
-# （08-06 11:06:12 → 08-07 13:15:40）。成因是起跑時刻有 launchd 抖動（實測
-# 10:10:00–10:16:38）而耗時分布極寬（4 分鐘 – 287 分鐘），而 marker 寫在**結束時**。
-#
-# ⚠️ 26.16h 是 27 次排程的**觀測上界**，不是耗時分布的理論上界。36h = 觀測上界 + 約 10h
-# 餘裕，且明顯小於「錯過整整一個週期」的 48h。這是取捨不是保證。
+# ⚠️ `prod_sync_*` 是主站契約的欄位名稱，保留；意思已經改了。`prod-sync` 標記由 Mac 的同步腳本寫，2026-10-30 起
+# 沒有人寫（#393 改由 VPS／樹莓派寫正式庫，#517 停用 Mac 同步）。`prod_sync_last_at`、`prod_sync_age_hours` 與
+# `last_refresh` 照舊回報那個標記，只供查閱，⛔ 不要拿來判斷資料新舊。
 PROD_SYNC_STALL_AFTER_HOURS = 36
 
 
@@ -150,37 +148,15 @@ def _collect(scalar: Scalar, metrics: dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001
         metrics["last_refresh"] = None
     try:
-        # 偵測器 B（#132）：本機 watchdog 與被監控對象共用故障域——機器沒開時
-        # watchdog 也沒開，看不到自己缺席。生產側是唯一在那個故障域之外的地方。
-        #
-        # 讀者是本機的 com.cpbl.schedule-watchdog，它每日執行時順便讀這裡。
-        # ⚠️ **B 不涵蓋當下告警**：訊號會遲到到下次開機／下次排程執行（需求方
-        # 2026-08-15 裁定二，明確接受此代價——「機器沒開」的意思本來就是你不在，
-        # solo 操作無 on-call，一天內知道與即時知道的差別遠小於維護一條新告警
-        # 管道的成本，而告警管道本身也會壞而沒人發現，那正是本卡在修的病）。
-        #
-        # 生產庫的 refresh_log 只有同步腳本寫的 prod-sync 列（該表不在
-        # refresh-cpbl-prod.sh 的 sync_table 清單內，本機列不會混入）。
-        # marker 寫在同步成功之後，故同步失敗當天不會有列——B 因此也涵蓋
-        # 「本機有跑但同步一直失敗」，不只「機器沒開」。
+        # 停用的標記，只回報時間（見 PROD_SYNC_STALL_AFTER_HOURS 的說明）；資料有沒有跟上由 `_fill_results` 判斷。
         last_sync = scalar(
             "SELECT max(refreshed_at) FROM cpbl.refresh_log WHERE scope = 'prod-sync' AND ok"
         )
         metrics["prod_sync_stall_after_h"] = PROD_SYNC_STALL_AFTER_HOURS
         metrics["prod_sync_last_at"] = last_sync.isoformat() if last_sync else None
-        if last_sync is None:
-            # 從沒同步過＝停擺（fail closed）。「查不到」不得讀成「沒問題」。
-            metrics["prod_sync_age_hours"] = None
-            metrics["prod_sync_stalled"] = True
-        else:
-            age_hours = (
-                _utcnow() - last_sync.astimezone(UTC)
-            ).total_seconds() / 3600.0
-            metrics["prod_sync_age_hours"] = round(age_hours, 2)
-            metrics["prod_sync_stalled"] = age_hours > PROD_SYNC_STALL_AFTER_HOURS
+        metrics["prod_sync_age_hours"] = None if last_sync is None else round(
+            (_utcnow() - last_sync.astimezone(UTC)).total_seconds() / 3600.0, 2)
     except Exception:  # noqa: BLE001
-        # 欄位整組不出現（不是填 False）：偵測器把「欄位缺席」判成 B_UNAVAILABLE，
-        # 與「B 說一切正常」是兩個不同的訊號。填 False 會把不確定偽裝成健康。
         pass
     try:  # 賽事預測走查回測準確率（活的 ML 系統指標：模型 vs 全押主場）
         bt = scalar("SELECT cv_metrics FROM cpbl.model_versions WHERE task='outcome' "
@@ -199,6 +175,58 @@ def _collect(scalar: Scalar, metrics: dict[str, Any]) -> str:
     return status
 
 
+# 最近沒有賽果的一軍場次與各自最新的官方狀態。完賽判準與選列規則都沿用唯一定義；平常是 0 筆。
+_UNRESOLVED_SQL = f"""
+SELECT json_agg(json_build_object(
+         'year', g.year, 'kind_code', g.kind_code, 'game_sno', g.game_sno, 'game_date', g.game_date,
+         'delay_kind', g.delay_kind, 'orig_date', g.orig_date,
+         'raw_present_status', r.raw_present_status, 'raw_game_result', r.raw_game_result))
+FROM cpbl.games g
+LEFT JOIN LATERAL (
+    SELECT raw_present_status, raw_game_result FROM cpbl.game_schedule_status_revisions
+    WHERE year = g.year AND kind_code = g.kind_code AND game_sno = g.game_sno
+    ORDER BY {OFFICIAL_SCHEDULE_ORDER_BY} LIMIT 1
+) r ON TRUE
+WHERE g.kind_code IN ('A', 'E', 'C')
+  AND g.game_date < {TAIPEI_TODAY_SQL} AND g.game_date >= {TAIPEI_TODAY_SQL} - {UNRESOLVED_WINDOW_DAYS}
+  AND {completed_games_sql_with_evidence("g")} IS NOT TRUE
+"""
+
+
+def _major_not_needed() -> frozenset:
+    """一軍系列分勝負後取消的場次（如 2026/C/7）：不會有賽果，不算缺。"""
+    from cpbl import season_close
+
+    closures = season_close.league_closure(leagues=(season_close.MAJOR,), now=_utcnow())
+    return season_close.not_needed_keys(closures)
+
+
+# 缺賽果查不到時，`prod_sync_stalled` 與 `results_pending_games` 都不出現，不填 False：watchdog 把欄位缺席判成
+# B_UNAVAILABLE，與「一切正常」分開。
+
+def _unresolved_games(scalar: Scalar) -> list[dict] | None:
+    """最近沒有賽果的場次，帶官方狀態；查不到回 None。"""
+    try:
+        return [{**r, "status": official_status([r])[0]} for r in scalar(_UNRESOLVED_SQL) or ()]
+    except Exception as exc:  # noqa: BLE001 — 只少這兩欄，其他 metrics 照常
+        log.warning("/api/info 查不到未定案場次：%s", type(exc).__name__)
+        return None
+
+
+def _fill_results(metrics: dict[str, Any], games: list[dict]) -> None:
+    """依「缺賽果」填 `prod_sync_stalled` 與 `results_pending_games`（#477）。"""
+    try:
+        overdue = results_overdue(games, now=_utcnow(), grace_hours=PROD_SYNC_STALL_AFTER_HOURS)
+        if any(g["kind_code"] in POSTSEASON_OFFICIAL_KINDS for g in overdue):
+            skip = _major_not_needed()
+            overdue = [g for g in overdue if (g["year"], g["kind_code"], g["game_sno"]) not in skip]
+    except Exception as exc:  # noqa: BLE001 — 分不出是不是取消場就不宣稱
+        log.warning("/api/info 判不出是否缺賽果：%s", type(exc).__name__)
+        return
+    metrics["results_pending_games"] = len(overdue)
+    metrics["prod_sync_stalled"] = bool(overdue)
+
+
 def _compute() -> _Snapshot:
     """算一份快照；永不拋錯（info 端點不可拋錯，退化即可）。"""
     at = _wall()
@@ -206,6 +234,9 @@ def _compute() -> _Snapshot:
     try:
         with _open_scalar() as scalar:
             status = _collect(scalar, metrics)
+            unresolved = _unresolved_games(scalar)
+        if unresolved is not None:
+            _fill_results(metrics, unresolved)   # 收官判定另借連線，等這一條歸還之後才做
         return _Snapshot(at, True, status, metrics)
     except Exception:  # noqa: BLE001
         return _Snapshot(at, False, "maintenance", metrics)
@@ -285,13 +316,11 @@ def stop_cache() -> None:
 
 def _render(snap: _Snapshot) -> dict:
     metrics = dict(snap.metrics)
-    # prod_sync_* 的語意是「現在距上次同步」：age／stalled 每次請求依快取的 last_at 重算，
-    # 不隨快取凍結（偵測器 B 讀它判停擺）。last_at 本身是 DB 值，照快取。
+    # age 的語意是「現在距那個標記」：每次請求依快取的 last_at 重算。stalled 看的是缺賽果，照快取。
     last_at = metrics.get("prod_sync_last_at")
     if last_at is not None and "prod_sync_age_hours" in metrics:
         age_hours = (_utcnow() - datetime.fromisoformat(last_at).astimezone(UTC)).total_seconds() / 3600.0
         metrics["prod_sync_age_hours"] = round(age_hours, 2)
-        metrics["prod_sync_stalled"] = age_hours > PROD_SYNC_STALL_AFTER_HOURS
     status = snap.status
     if _wall() - snap.computed_at > CACHE_MAX_STALE_SECONDS:
         status = "maintenance"

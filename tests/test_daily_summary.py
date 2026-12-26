@@ -215,9 +215,10 @@ def test_refresh_status_marks_failed_run_even_when_recent():
     assert hours == 1.0
 
 
-def test_refresh_status_flips_to_stale_after_threshold():
+def test_an_old_marker_says_nothing_about_the_data():
+    """#477：標記已經沒有人寫。舊的成功標記不代表資料落後，也不代表資料是新的。"""
     assert refresh_status(_NOW - timedelta(hours=23), True, _NOW)[0] == "fresh"
-    assert refresh_status(_NOW - timedelta(hours=25), True, _NOW)[0] == "stale"
+    assert refresh_status(_NOW - timedelta(hours=25), True, _NOW) == ("unknown", 25.0)
 
 
 # --- 契約：語意紅線 -----------------------------------------------------------
