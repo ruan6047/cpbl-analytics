@@ -164,7 +164,7 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 
 **手動等價入口**（只引用 Runbook 現有寫法，本文件不新增指令）：
 
-- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（直接跑 `scripts/scrape-daily.sh`，預設 `trigger=manual`）與 `launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily`；只差同步時依同節改用 `SKIP_SCRAPE=1` 的重試寫法。
+- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`；只更新本機庫，Mac 不再同步正式站，#517）與 `launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily`。
 - 兩個週跑：Runbook §3 各節的 `launchctl kickstart -k`。
 - 晚間鏈、watchdog、alert-watch：Runbook 沒有列手動觸發入口，本文件不新增。
 

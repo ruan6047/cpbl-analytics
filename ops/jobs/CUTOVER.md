@@ -30,6 +30,9 @@ guard位於help/參數解析之後、舊業務初始化／受保護.env讀取／
 此flag只表達明示救援，不代替writer／DB／服務租用。只在核定的單次手動救援使用，
 不得寫進.env、plist、常駐環境或launchctl setenv，避免重新允許自動工作。
 
+**例外：`scripts/refresh-cpbl-prod.sh`（#517）**。它在 Mac 上不看標記就回78，`CPBL_MAC_RESCUE=1` 也不放行；
+只有 `ROSTER_ONLY=1`（季後名單）能通過，而且標記存在時仍要照上段帶救援變數。其他入口維持本節原行為。
+
 ## 生效、回復與未驗
 
 標記未建立時，入口維持原預設，候選本身不會停掉Mac的首度取得。
@@ -37,4 +40,7 @@ guard位於help/參數解析之後、舊業務初始化／受保護.env讀取／
 再依原計畫停用六launchd並留證據；建立標記及bootout的具體次序／退出／排他，由同次切換租用明列，本文件不先操作。
 原計畫回復為先確認VPS jobs停止／無衝突writer，經回復授權才移除標記並bootstrap原plist；
 不得在VPS尚活躍時僅靠救援flag讓兩端並寫。
+要恢復由Mac寫正式站，還要先還原 #517 的 PR，否則每日鏈與晚間鏈的同步步驟都會回78。還原前另外評估主資料夾舊本機版獨有的保護
+（SABR只限2026、開季切回不套用、mac-non-a-df-external、mac-daily-current-external 與兩個 target-allocator 標記）：#517 沒有合回main，
+main沒有程式讀這些標記。備份在本機 `~/.wf-evidence/cpbl-analytics/main-checkout-local-edit/`。
 本機只用假HOME與業務邊界樁核拒跑／明示救援，沒有執行真舊工作、建立真marker或讀真launchd；不代替切換後唯一writer取樣。

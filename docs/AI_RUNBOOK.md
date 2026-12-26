@@ -204,9 +204,10 @@ docker compose exec redis redis-cli DEL cpbl:live:kill
 ```bash
 # 必須在已授本機採集／DB／Redis窗口內；單 cycle 的公告寫入失敗會 exit 1。
 uv run cpbl-live-worker --once --persist-announcements
-# 必須在已授 backup／schema／production DML 窗口內；僅同步公告表。
-LINEUP_ONLY=1 SKIP_SCRAPE=1 ./scripts/refresh-cpbl-prod.sh
 ```
+
+**在 Mac 上不能再同步到正式站**：`LINEUP_ONLY=1 SKIP_SCRAPE=1 ./scripts/refresh-cpbl-prod.sh` 會回 78（#517，見〈同步流程〉），
+所以這個工具在本機保存的公告只留在本機。下一段的有限同步是 Mac 停止寫入前的行為說明。
 
 內容或官方狀態改變會追加版本片段；同片段重觀測只延長 `last_seen_at`，自然鍵衝突不能覆寫既有原證。有限同步沿既有 production 備份與 migration 入口，於單一交易以自然鍵追加並合併較晚的 `last_seen_at`；不爬取、不同步其他資料表、不重建特徵或訓練，也不宣告整條 freshness 更新成功。對同自然鍵不同原證會整筆回滾。
 
@@ -241,7 +242,7 @@ v2在同一交易鎖兩隊後追加；任一隊失敗全rollback，同內容重�
 - **不可變**：每 (year, series, team) 一份；三表 UPDATE／DELETE／TRUNCATE 由觸發器拒絕，sync_table 式 `ON CONFLICT DO UPDATE` 也會被擋；每份恰 32 人由延遲約束在提交時保證。同內容重送回原 `roster_id`、不重算提交時間；不同內容拒絕並列差異。錯匯⛔ 不 routine 修改：停止對外宣稱已核，交需求方例外裁定、另卡處理。
 - **身分**：`@id=` 或同年同隊（team_roster／一軍出賽／已提交名單）範圍內唯一精確姓名才解析；⛔ 不模糊比對、⛔ 不創假 ID。外籍三態：`players.country` 缺＝身分未知，不猜成本土，摘要標「外籍資格檢查不完整」；已核洋將 > 3 拒絕。參賽隊只驗 team_dim 存在，系列參賽資格需人工確認（S02 契約未核定）。
 - **資格≠可用**：名單與角色不代表先發、當場 28 人登錄或可用；`show` 的本季 A 出賽以 LEFT JOIN 取得，沒有就是「無」，不是 0。
-- **生產同步**：只走獨立 insert-only 路徑 `cpbl.rosters.sync`（先唯讀比對：無變更不備份不寫、內容不同 exit 70 拒絕不重試；有待插入才備份＋單交易插入＋事後雜湊對帳）。⛔ 不進 sync_table 清單、⛔ 不掛每日鏈；schema 只隨部署窗口套用（同步本身不 migrate）。每次同步須另取需求方授權。生產入口只有 `ROSTER_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<非每日預設的獨立目錄，絕對路徑> scripts/refresh-cpbl-prod.sh`（#284 T2；mock 證據 `tests/test_roster_only_mode.py`），⛔ 不得改用其他方式對生產執行。
+- **生產同步**：只走獨立 insert-only 路徑 `cpbl.rosters.sync`（先唯讀比對：無變更不備份不寫、內容不同 exit 70 拒絕不重試；有待插入才備份＋單交易插入＋事後雜湊對帳）。⛔ 不進 sync_table 清單、⛔ 不掛每日鏈；schema 只隨部署窗口套用（同步本身不 migrate）。每次同步須另取需求方授權。生產入口只有 `ROSTER_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<非每日預設的獨立目錄，絕對路徑> scripts/refresh-cpbl-prod.sh`（#284 T2；mock 證據 `tests/test_roster_only_mode.py`），⛔ 不得改用其他方式對生產執行。這是同步腳本在 Mac 上唯一放行的模式（#517），不能和其他模式一起用。
 
 **每日刷新現況（最後驗證 2026-07-19）**：本機 launchd 10:10 已成功完成爬取與 production 同步（`sync_ok=true`）。仍必須每天以 `refresh_status.py check --scheduled` 檢查；成功同步不等於資料語意正確——目前 `BUG-HELD-GAME-FRESHNESS1` 已證實未完成保留賽會污染 `last_game_date`，修復前不得僅以 freshness gate 判定資料正確。
 
@@ -308,9 +309,9 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
 `5` 狀態檔無效、`6` 尚在執行、`7` 執行超過 180 分鐘而視為死亡／停滯。手動與 launchd
 共用 `/private/tmp/cpbl-analytics-refresh.lock` 互斥；已有執行時第二次啟動回 `75`，且不覆寫狀態檔。
 `exit=127` = 本機 DB 容器沒開；token 抽不到 = 官網挑戰／改版（見
-`cpbl_site._new_session`）。手動 fallback 直接跑 `scripts/scrape-daily.sh`
-（預設 `trigger=manual`）；若爬取已成功、只有 sync 失敗，修正 production 原因後應以
-`SKIP_SCRAPE=1 WITH_DETAIL=1 scripts/refresh-cpbl-prod.sh` 重試，**不可再次冷啟動 crawler**。
+`cpbl_site._new_session`）。手動 fallback 用 `SYNC_PROD=0 scripts/scrape-daily.sh`
+（預設 `trigger=manual`），只更新本機庫。Mac 不再同步正式站（#517）：不帶 `SYNC_PROD=0` 時，同步那步會被拒絕、
+整體回 78 並記成同步失敗。看到這個 78 不用重試，本機資料已經爬好，**不可因此再次冷啟動 crawler**。
 
 ### 聯盟收官（#391）：總冠軍確定後自動切到球季結束
 
@@ -323,7 +324,7 @@ docker compose exec -T db psql -U cpbl -d cpbl -c \
   兩軍皆收官時日型不探測 stats、不套「上次 J1 未成功 → 乙型重試」，依未同步寫入走 `sync_only`／`skip`（狀態照寫成功、照 ping）。
   週跑（box 深抓、全季逐球）略過已收官的 kind。晚間鏈：同步成功後重算收官（`league_closed`，只對同一晚）→ 同晚後續喚醒 quiet；
   二軍 F 夜抓見 §10。補缺 gamelog、季後 E／C 明細補齊、總冠軍成員重建、衍生、同步、備份**照跑**（R3）。
-- **休賽期人工指示更新**：`DAILY_FORCE_FULL=1 scripts/scrape-daily.sh`（不判日型、不帶收官）；週跑／其他唯讀判定可用 `CPBL_SEASON_CLOSE=open` 暫時視為未收官。
+- **休賽期人工指示更新**：`SYNC_PROD=0 DAILY_FORCE_FULL=1 scripts/scrape-daily.sh`（不判日型、不帶收官；只更新本機庫，見〈本機每日爬取〉）；週跑／其他唯讀判定可用 `CPBL_SEASON_CLOSE=open` 暫時視為未收官。
 
 ### 新球季冠軍自動補列（#469）
 
@@ -880,7 +881,7 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
 
 - 保留原定日就照原定日切換，是 #490 刻意的規則；需求方已裁定維持，程式不改。那則裁定不包含改正式庫或暫停發布的授權，每次都要另外問。
 - 補不了的原因：發布端每個來源一天只收一份內容，當天再送不同的內容會被拒絕；晚間鏈隨 Mac 排程停用，而且只在當晚有排定比賽時動作；
-  `scripts/refresh-cpbl-prod.sh` 在 Mac 已切換後回 78；二軍賽程發布端不收一軍。
+  `scripts/refresh-cpbl-prod.sh` 在 Mac 上一律回 78（#517）；二軍賽程發布端不收一軍。
 - 隔天 10:10 那一輪會更正賽程，但 API 行程在開幕日當天讀過舊賽程後就鎖定新球季，不會因此退回。
 - 要更早處理只能另外取得需求方授權直接改正式庫，沒有現成工具。改 `orig_date` 時還要先暫停一軍賽程發布（步驟 6），
   否則下一輪 10:10 會用官方的延賽歷程把它寫回去。不要為此新增抓官網的路徑。
@@ -893,7 +894,7 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
 VPS 的賽季寫入 lane 不需要切回，第一場完賽列進庫後自動解除收官。
 
 **現行做法（Mac 排程停用之後）**：只用工具的 `remote` 內部入口寫正式庫。`apply`（整條）與 `revoke`（整條）會經過 `refresh-cpbl-prod.sh`，
-現在回 78；它的救援模式會呼叫 `migrate()`，在正式庫不得執行（理由見〈新球季冠軍自動補列（#469）〉）。
+在 Mac 上一律回 78，`CPBL_MAC_RESCUE=1` 也不放行（#517）。不要為此拿掉守衛：這支腳本會呼叫 `migrate()`，在正式庫不得執行（理由見〈新球季冠軍自動補列（#469）〉）。
 
 ```bash
 # 第一次要先建表：備份後，只對正式庫套這一支（CREATE TABLE IF NOT EXISTS，可重複執行）
@@ -908,7 +909,7 @@ python -m cpbl.season_reopen remote --action revoke --rows major:<上季>,farm:<
 | 原工具的步驟 | 現況 | 現在怎麼做 |
 |---|---|---|
 | 1 讀本機庫算計畫 | Mac 排程已停，本機資料過期 | 不用；直接指定 `--rows` |
-| 2 寫正式站（經 `refresh-cpbl-prod.sh`） | 回 78；救援模式會 `migrate()` | 改用 `remote` |
+| 2 寫正式站（經 `refresh-cpbl-prod.sh`） | 在 Mac 上一律回 78，救援變數也不放行 | 改用 `remote` |
 | 3 寫本機庫 | 沒有排程讀它 | 不做 |
 | 4 恢復兩個先發旗標 | Mac 晚間鏈已停，沒有執行者 | 不做 |
 | 5 驗證 | 正式站那一半仍適用 | 照做 |
@@ -1048,7 +1049,14 @@ vs 單場 API 100/100 不一致，且單場 API 全 105 列缺 `PitchTag`、軌�
 > 三方比對證據證明單場 API 較差——「兩邊不一樣」本身不是核入理由。
 > 兩向端對端測試見 `tests/test_refresh_pitch_ingest.py`（清單外照常寫、清單內任何路徑都不觸碰）。
 
-### 同步流程（本機 → 生產）
+### 同步流程（本機 → 生產；Mac 已停用）
+
+**Mac 不再同步正式站（#517）**。正式資料由 VPS／樹莓派寫入（#393），Mac 的本機庫是舊資料。
+在 Mac 上執行 `scripts/refresh-cpbl-prod.sh` 會在連線、備份、寫入之前回 78；不需要 `mac-jobs-disabled` 標記，`CPBL_MAC_RESCUE=1` 也不放行。
+唯一例外是季後 32 人名單 `ROSTER_ONLY=1`，每次都要需求方授權（見〈季後 32 人資格名單〉）。
+要恢復由 Mac 寫入，先看 [`ops/jobs/CUTOVER.md`](../ops/jobs/CUTOVER.md)〈生效、回復與未驗〉。
+
+以下是停用前的整條同步做法，保留供回復與對照；其中正式庫備份的還原方式仍適用。
 
 每日同步採逐表冪等 upsert，且只動 `cpbl` schema；禁止在 VPS 爬官網。標準入口已內建
 production 備份、gzip 完整性檢查、migration、upsert、模型重建，以及真實賽事指標與本機
@@ -1056,7 +1064,7 @@ production 備份、gzip 完整性檢查、migration、upsert、模型重建，�
 `prod-sync` refresh marker，最後再檢查 `/api/info.metrics.last_refresh` 的 15 分鐘 freshness gate：
 
 ```bash
-SKIP_SCRAPE=1 WITH_DETAIL=1 scripts/refresh-cpbl-prod.sh
+SKIP_SCRAPE=1 WITH_DETAIL=1 scripts/refresh-cpbl-prod.sh   # 在 Mac 上會回 78
 ```
 
 每次執行都會先在
@@ -1361,7 +1369,9 @@ gh pr merge <PR> --merge --match-head-commit <審過的 head SHA>
 gh pr view <PR> --json state,mergeCommit    # 看到 MERGED 才算，不看上一個指令的退出碼
 ```
 
-合併後把停在 `main` 的主 checkout 快進：`git -C ~/Dev/cpbl-analytics pull --ff-only`。舊的直推 main 做法要求 PR 上的 `api`、`web` 都是 success；現在純文件或純後端的 PR，`web` 會是 skipped，照舊步驟會卡住，所以不再使用。原文見 `git show 350310b3:docs/AI_RUNBOOK.md`。
+合併後把停在 `main` 的主 checkout 快轉：`git -C ~/Dev/cpbl-analytics pull --ff-only`。由合併那張卡的任務 PM 在結案前做，請求合併授權時一併問需求方；有未提交的差異或不能快轉就停下（規則見 [`.wf/cpbl-local.md`](../.wf/cpbl-local.md)〈工作樹與共用資源〉）。
+
+舊的直推 main 做法要求 PR 上的 `api`、`web` 都是 success；現在純文件或純後端的 PR，`web` 會是 skipped，照舊步驟會卡住，所以不再使用。原文見 `git show 350310b3:docs/AI_RUNBOOK.md`。
 
 ### 7.2.2 Dependabot 月更 PR 操作清單（#418）
 
@@ -1586,6 +1596,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
      只擋 A；E／C 與 stats 逐球重抓不受影響；沒有關閉開關。代價（需求方已接受）：同晚多場時先結束者延到最後一場終局後送達；手動或他卡在賽中抓 A 仍會寫入部分比分。
      晚間鏈內部的 A 完賽判定用每日鏈判準 `daily_chain_completed_games_sql`（官方 final 或證據；比分不作依據），E／C 不變。
   3. 本機有變化：`POSTSEASON_RESULTS_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<晚間專用> bash scripts/refresh-cpbl-prod.sh`
+     （在 Mac 上會回 78、不寫正式站，#517；以下是停用前的行為）
      ＝已驗證備份 → 只同步 `games`／`game_schedule_status_revisions`／`game_source_revisions`／`official_change_signals` → `/api/info` data-only 對帳。
      不訓練、不 build-features、不 migration、不同步 074 公告表、**不寫 prod refresh 標記**。
 - **每晚首次同步前備份一次**（#365，P-EVENING-BACKUP；需求方裁定 #343 6361011713 第 2 項、6361069621）：同一晚第一次寫 prod 的同步
