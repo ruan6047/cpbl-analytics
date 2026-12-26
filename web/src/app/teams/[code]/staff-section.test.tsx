@@ -39,6 +39,14 @@ test("歷年教練團：有球員頁連球員頁、有教練頁連教練頁，�
     ["/players/0000000001", `/people/coach/${encodeURIComponent("示意乙")}`]);
 });
 
+test("歷年教練團：同名的兩個人各自一張卡、各連自己的球員頁", () => {
+  const html = render([
+    person("示意甲", [["打擊教練", null, "2024年"]], { player_id: "0000000001" }),
+    person("示意甲", [["投手教練", null, "2024年"]], { player_id: "0000000002" }),
+  ]);
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/players/0000000001", "/players/0000000002"]);
+});
+
 test("歷年教練團：沒有資料與讀取失敗是兩種文字", () => {
   assert.match(plain(render([])), /沒有 2024 年的教練團資料。/);
   assert.match(renderToStaticMarkup(<TeamStaffSection year={2024} data={null} />), /data-source-unavailable="教練團"/);
