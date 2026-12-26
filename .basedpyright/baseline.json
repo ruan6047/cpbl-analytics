@@ -358,14 +358,6 @@
                 }
             },
             {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 20,
-                    "endColumn": 11,
-                    "lineCount": 11
-                }
-            },
-            {
                 "code": "reportOptionalIterable",
                 "range": {
                     "startColumn": 32,
@@ -387,14 +379,6 @@
                     "startColumn": 30,
                     "endColumn": 45,
                     "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 20,
-                    "endColumn": 11,
-                    "lineCount": 24
                 }
             },
             {

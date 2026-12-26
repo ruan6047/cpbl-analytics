@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import LiteralString
 
 from fastapi import APIRouter, Query
 
@@ -42,7 +43,7 @@ def _longest_title_streak(years: list[int]) -> tuple[int, int, int]:
     return best, best_from, best_to
 
 
-def _active_expr(alias: str) -> str:
+def _active_expr(alias: LiteralString) -> LiteralString:
     """現役＝**官方登錄名單**（team_roster）∪ 本季有成績。單用登錄名單會漏升降/離隊者，
     單用出賽會漏「登錄但整季未出賽」者（見記憶 player-name-authority）。
 
