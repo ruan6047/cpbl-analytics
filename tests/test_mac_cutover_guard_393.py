@@ -26,7 +26,11 @@ def shell_fixture(tmp_path, name):
     prefix = source.split('REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"', 1)[0]
     script = scripts / f"{name}.sh"
     script.write_text(prefix + "printf 'existing-flow\\n'\nexit 0\n")
-    env = {"HOME": str(fake_home), "PATH": "/usr/bin:/bin", "REFRESH_TRIGGER": "manual"}
+    # #517：refresh-cpbl-prod 在 Mac 上不看標記就拒絕（見 test_mac_sync_refusal_517.py）；
+    # 這裡假裝成 Linux，標記與救援變數這一層才照原樣驗得到。其他入口不看平台。
+    platform_bin = tmp_path / "platform-bin"; platform_bin.mkdir()
+    uname = platform_bin / "uname"; uname.write_text("#!/bin/sh\necho Linux\n"); uname.chmod(0o755)
+    env = {"HOME": str(fake_home), "PATH": f"{platform_bin}:/usr/bin:/bin", "REFRESH_TRIGGER": "manual"}
     return script, marker, env
 
 

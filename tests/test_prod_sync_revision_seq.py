@@ -181,6 +181,8 @@ def _build_harness(tmp_path: Path) -> dict:
     # 假樁自己用絕對路徑的解譯器，才不會被 PATH 上的 python3 樁吃掉。
     _write_exec(fake_bin / "docker", f"#!{sys.executable}\n{_DOCKER_STUB}")
     _write_exec(fake_bin / "ssh", f"#!{sys.executable}\n{_SSH_STUB}")
+    # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+    _write_exec(fake_bin / "uname", "#!/bin/sh\necho Linux\n")
     _write_exec(
         fake_bin / "uv",
         '#!/bin/sh\ncase "$*" in\n'

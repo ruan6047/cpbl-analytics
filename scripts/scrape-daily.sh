@@ -3,8 +3,8 @@
 # 每日本機自動爬取（由 launchd 觸發，免手動 CLI）。
 #
 # 為什麼在本機跑：CPBL 官網（HiNetCDN）封海外 IP，VPS 爬不到，只有台灣 IP（此 Mac）
-# 能爬（同 refresh-cpbl-prod.sh 的理由）。本機爬成功後預設呼叫 refresh-cpbl-prod.sh，
-# 先備份 production cpbl schema，再做非破壞性 upsert 與 API freshness 驗證。
+# 能爬（同 refresh-cpbl-prod.sh 的理由）。本機爬成功後預設呼叫 refresh-cpbl-prod.sh；
+# Mac 不再同步正式站（#517），那一步會被拒絕（78），不備份也不寫 production。只更新本機用 SYNC_PROD=0。
 #
 # 產物（供 AI 接手診斷）：
 #   logs/refresh-YYYYMMDD-HHMM.log  完整 stdout/stderr
@@ -30,7 +30,10 @@ set -uo pipefail
 # 環境變數沒設對而變成另一種拒絕。
 usage() {
   cat <<'EOF'
-scripts/scrape-daily.sh — 每日本機自動爬取，成功後同步 production（launchd 觸發）
+scripts/scrape-daily.sh — 每日本機自動爬取（launchd 觸發）
+
+Mac 不再同步正式站（#517）：下面寫到同步 production 的地方都是停用前的行為，現在那一步會被拒絕（78）。
+只更新本機庫請用 SYNC_PROD=0；不帶時的退出碼見 docs/AI_RUNBOOK.md §3〈本機每日爬取〉。
 
 在做什麼
   1. 取 refresh lock（同一把鎖與 weekly-* 排程互斥），確認本機 DB 容器在
