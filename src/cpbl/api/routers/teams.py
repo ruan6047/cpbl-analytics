@@ -312,7 +312,7 @@ def team_staff(code: str, season: int = Query(...)) -> dict:
 
     當季的教練團在 ``/teams/{code}/players`` 的 ``coaches``（官網名單），前端不拿本端點顯示當季。"""
     with conn() as c:
-        return coach_history.team_year_staff(c.cursor(), code, season)
+        return coach_history.past_staff(c.cursor(), code, season)
 
 
 _VENUES_DIM_SQL = f"""

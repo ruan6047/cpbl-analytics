@@ -149,8 +149,8 @@ def roster(rows: Iterable[Mapping[str, Any]], champion_staff: Iterable[Mapping[s
     return sorted(people.values(), key=_rank)
 
 
-def team_year_staff(cur, code: str, year: int) -> dict[str, Any]:
-    """某球團某年的教練團。沒有球員頁、教練頁也沒有內容的人，``coach_page`` 為 false（前端不連結）。"""
+def past_staff(cur, code: str, year: int) -> dict[str, Any]:
+    """某球團某年的教練團（不讀 ``cpbl.team_year_staff`` 表）。沒有球員頁、教練頁也沒有內容的人，``coach_page`` 為 false（前端不連結）。"""
     fc = franchise_of(code)
     cur.execute(
         "SELECT id, name, player_id, phase, pos, raw_text, from_year, to_year, needs_review, updated_at "
