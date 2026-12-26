@@ -3,7 +3,7 @@
 本文件說明本機 launchd 排程各自服務什麼事件、為什麼落在現在的時刻、占用哪些資源，以及任務什麼時候真的需要等排程。來源卡：[#400](https://github.com/ruan6047/cpbl-analytics/issues/400)。#393 把排程搬到 VPS 之後，改的也是這一份，不另開新檔。
 
 > **Mac 不再同步正式站（#517）**：下文 `com.cpbl.*` 各排程寫到「同步正式站」「寫正式站」「反映到正式站」的地方，都是停用前的行為。
-> 現在在 Mac 上執行每日鏈或晚間鏈，不論手動或 `launchctl kickstart`，最多只更新本機庫；走到同步那步會被拒絕（退出碼見 Runbook §3〈本機每日爬取〉、§10）。
+> 現在在 Mac 上執行每日鏈或晚間鏈，不論手動或 `launchctl kickstart`，資料最多只寫進本機庫；走到同步時會被拒絕。每日鏈的退出碼見 Runbook §3〈本機每日爬取〉；晚間鏈走到同步時會停機並需人工清除，不要在 Mac 上手動跑它來補正式站。
 > 正式站資料由 VPS／樹莓派寫入（1.7），不要等或觸發 Mac 排程來更新正式站。各排程的其他現況由 [#477](https://github.com/ruan6047/cpbl-analytics/issues/477) 更新。
 
 ## 0. 用途與單一來源規則
@@ -125,7 +125,7 @@ VPS 的賽季寫入 lane 休季時照常觸發，沒有可處理的場次就不�
 
 | 排程 | 休季行為 | 告警語意 |
 |---|---|---|
-| `com.cpbl.scrape-daily` | 兩軍都收官時日型不探 stats，依有無未同步寫入走 `sync_only` 或 `skip`；狀態照寫成功（R1 §4.1〔M2b〕） | skip 日照樣送 `daily` 成功 ping；skip 日的正式站可用性回報由 #398 處理 |
+| `com.cpbl.scrape-daily` | 兩軍都收官時日型不探 stats，依有無未同步寫入走 `sync_only` 或 `skip`；`skip` 日狀態照寫成功（R1 §4.1〔M2b〕） | skip 日照樣送 `daily` 成功 ping；skip 日的正式站可用性回報由 #398 處理 |
 | `com.cpbl.weekly-game-pitches` | 已收官的 kind 略過，狀態照寫成功（`scripts/weekly-game-pitches.sh`；依程式碼推論，尚無休季週期的實測，R1 §4.2、G1） | 照常寫歷史，watchdog 不會報缺席 |
 | `com.cpbl.weekly-box-revisions` | 同上；深抓窗在二軍結束後已經空了（R1 §4.3〔M9〕、G1） | 同上 |
 | `com.cpbl.schedule-watchdog` | 照常執行；skip 日照寫歷史，判定仍有意義（R1 §4.4） | 同賽季 |
@@ -168,7 +168,7 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 
 **手動等價入口**（只引用 Runbook 現有寫法，本文件不新增指令）：
 
-- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`；只更新本機庫）。`launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily` 需要排程已載入，而且不帶 `SYNC_PROD=0`，會多一次被拒絕的同步；兩者都不會更新正式站（#517）。
+- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`）與 `launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily`。兩者都不更新正式站（#517）；只更新本機庫用 `SYNC_PROD=0`。
 - 兩個週跑：Runbook §3 各節的 `launchctl kickstart -k`。
 - 晚間鏈、watchdog、alert-watch：Runbook 沒有列手動觸發入口，本文件不新增。
 
