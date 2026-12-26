@@ -1992,6 +1992,342 @@ def lock_game_for_build(cur: Any, year: int, kind: str, game: int) -> int:
     return key
 
 
+# ---------------------------------------------------------------------------
+# build_game 的階段函式（#417）。每一支都是 build_game 原本一段**連續**程式的原樣搬移，
+# 段內順序沒有動；階段之間的先後由 build_game 主流程一行一個階段地寫出來，承重的
+# 順序理由留在主流程的註解裡。⚠️ 一律以模組全域名稱呼叫其他函式與常數——測試以
+# monkeypatch 替換模組屬性，改成預設參數或區域別名會讓替換失效而測試照樣通過。
+# ---------------------------------------------------------------------------
+def _accept_precheck(cur: Any, year: int, kind: str, game: int) -> tuple[int, list[str]]:
+    """接受路徑前置：查鎖內的待收尾 build、彙整歷史不變式、過第一道閘門（全部唯讀）。
+
+    回傳 ``(outstanding_count, reviewed_build_ids)``；不通過拋
+    :class:`ReconciliationAcceptRejected`。必須在取鎖之後、任何寫入之前呼叫。
+    """
+    outstanding = outstanding_reconciliations(cur, year, kind, game)
+    outstanding_count = len(outstanding)
+    reviewed_build_ids = [str(b["build_id"]) for b in outstanding]
+    historical_violations: list[Any] = []
+    for b in outstanding:
+        historical_violations.extend(b["invariant_violations"] or [])
+    require_reconciliation_accepted(
+        year, kind, game,
+        invariant_violations=historical_violations,
+        outstanding_builds=outstanding_count,
+    )
+    return outstanding_count, reviewed_build_ids
+
+
+def _require_accept_pins(
+    cur: Any, year: int, kind: str, game: int, *, events: list[Event], pitches: list[Pitch],
+    ll_sha: str, ll_rows: int, ll_max: str | None, taxonomy: Taxonomy,
+    reviewed_build_ids: list[str],
+) -> None:
+    """接受路徑的三道 pin（來源 → PA → 同交易），全部唯讀；不通過拋例外。
+
+    必須在第一個寫入（:func:`_upsert_source_revisions`）之前呼叫。
+    """
+    meta = _published_build_meta(cur, year, kind, game)
+    require_reconciliation_source_pin(
+        year, kind, game, (ll_sha, ll_rows, ll_max), _tracking_manifest(pitches),
+        str(meta["build_id"]) if meta else None, reviewed_build_ids,
+    )
+    require_reconciliation_pa_pin(
+        cur, year, kind, game, plate_appearances(year, kind, game, events, taxonomy),
+    )
+    require_conditional_reconciliation_transaction(
+        cur, year, kind, game, reviewed_build_ids,
+    )
+
+
+def _upsert_source_revisions(
+    cur: Any, year: int, kind: str, game: int, *, ll_sha: str, ll_rows: int,
+    ll_max: str | None, pitches: list[Pitch], game_has_tracking: bool,
+) -> tuple[int, int | None]:
+    """寫入 livelog／tracking 來源修訂（**整個 build 的第一個寫入**）。
+
+    回傳 ``(livelog_rev, tracking_rev)``；沒有逐球時 ``tracking_rev`` 為 None、不寫 tracking 修訂。
+    """
+    livelog_rev = upsert_source_revision(
+        cur, year=year, kind=kind, game=game, source_kind="livelog",
+        sha256=ll_sha, row_count=ll_rows, max_source_key=ll_max,
+    )
+    tracking_rev: int | None = None
+    if game_has_tracking:
+        tk_sha, tk_rows, tk_max = _tracking_manifest(pitches)
+        tracking_rev = upsert_source_revision(
+            cur, year=year, kind=kind, game=game, source_kind="tracking",
+            sha256=tk_sha, row_count=tk_rows, max_source_key=tk_max,
+        )
+    return livelog_rev, tracking_rev
+
+
+def _noop_same_source(
+    cur: Any, year: int, kind: str, game: int, *, existing: dict[str, Any], livelog_rev: int,
+) -> GameBuildResult:
+    """等價 build 已存在時的短路回傳（``noop``）；必要時補做同源降級（唯一可能的寫入）。"""
+    repaired = _repair_same_source_demotion(cur, year=year, kind=kind, game=game,
+                                            existing=existing, livelog_rev=livelog_rev)
+    return GameBuildResult(
+        year, kind, game, str(existing["build_id"]), "noop", existing["state"],
+        summary={"repaired_demotion": True} if repaired else {},
+    )
+
+
+def _reconcile_against_published(
+    cur: Any, year: int, kind: str, game: int, *, pas: list[PlateAppearance],
+    livelog_rev: int, taxonomy: Taxonomy,
+) -> tuple[dict[str, Any] | None, dict[str, str], ReconcileResult]:
+    """讀既有 published、判定是否為同來源的 builder 進版，再跑 :func:`reconcile`（唯讀）。
+
+    回傳 ``(published_meta, published, rec)``。
+    """
+    published_meta = _published_build_meta(cur, year, kind, game)
+    published = _published_pa_fingerprints(cur, year, kind, game)
+    # livelog manifest（sha256 決定）完全相同、只有 builder/taxonomy 進版 → fingerprint
+    # 差異只可能來自解讀改變，非來源漂移；livelog 有任何變動則此旗標為 False（fail closed）。
+    # **只比對 livelog revision，刻意不比對 tracking revision**：pa_fingerprint 是
+    # livelog 列的純函式（成員指紋／打者／投手／事件號／result_action），tracking 從不
+    # 進入 fingerprint——tracking 漂移不可能造成 fingerprint 差異，卻常態發生
+    # （TrackMan 晚發布補資料，如 2026/A/215）。這與既有語意一致：builder 版本不變時，
+    # tracking-only 變動本就走「fingerprint 全等 → 乾淨 republish 帶新映射」路徑，
+    # 從不阻擋發布。
+    builder_upgrade = bool(
+        published_meta
+        and published_meta["livelog_revision_id"] == livelog_rev
+        and (published_meta["builder_version"] != BUILDER_VERSION
+             or published_meta["taxonomy_version"] != taxonomy.version)
+    )
+    rec = reconcile(pas, published, builder_upgrade_same_source=builder_upgrade)
+    return published_meta, published, rec
+
+
+def _enforce_invariants(
+    year: int, kind: str, game: int, *, pas: list[PlateAppearance], rec: ReconcileResult,
+    published_meta: dict[str, Any] | None, livelog_rev: int,
+) -> tuple[list[dict[str, Any]], ReconcileResult, bool]:
+    """半局出局不變式：違反時把 ``rec`` 強制成 reconcile，並決定是否同源降級（不碰 DB）。
+
+    會就地改 ``pas`` 的狀態。回傳 ``(violations, rec, demote_published)``。必須在
+    :func:`apply_reconciliation_states` 之前呼叫。
+    """
+    violations = half_inning_out_violations(pas)
+    apply_invariant_states(pas, violations)
+    demote_published = False
+    if violations:
+        rec = ReconcileResult(
+            action="reconcile", changed_pa_ids=rec.changed_pa_ids,
+            added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
+        )
+        # 同源降級：舊 published 與本次 build 的 livelog revision **相同**時，舊 build
+        # 是從同一份（已證損壞的）來源建的、必然帶有同一違反——留在 published 視圖等於
+        # 持續供應已知錯誤資料。fail closed 到「該場無 published」（列保留稽核，狀態轉
+        # superseded）。revision 不同則保留舊 published：那是「舊資料乾淨、新資料可疑」
+        # 的來源漂移情境（rehearsal v5 覆蓋該側）。實例：2019/A/173（同 revision 561）。
+        demote_published = bool(
+            published_meta and published_meta["livelog_revision_id"] == livelog_rev
+        )
+        log.error(
+            "invariant violated (half-inning out PA > %d), not publishing %s/%s/%s"
+            " (demote_same_source_published=%s): %s",
+            MAX_OUT_PA_PER_HALF_INNING, year, kind, game, demote_published, violations,
+        )
+    return violations, rec, demote_published
+
+
+def _accept_shape_restoration(
+    year: int, kind: str, game: int, *, pas: list[PlateAppearance], published: dict[str, str],
+    events: list[Event], rec: ReconcileResult, violations: list[dict[str, Any]],
+    accept_reconciliation: bool,
+) -> tuple[dict[str, Any] | None, ReconcileResult]:
+    """型態受控接受（結束標記還原／換人列黃金值）；人工清單路徑不評估（不碰 DB）。
+
+    回傳 ``(restored, rec)``；接受時 ``rec`` 轉為 publish。必須在不變式之後呼叫。
+    """
+    restored = None if accept_reconciliation else controlled_restoration(
+        pas, published, events, rec, invariant_violations=violations)
+    if restored:
+        rec = ReconcileResult(
+            action="publish", changed_pa_ids=rec.changed_pa_ids,
+            added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
+        )
+        log.warning("accepted end-marker restoration for %s/%s/%s: %s", year, kind, game, restored)
+    return restored, rec
+
+
+def _accept_listed_reconciliation(
+    year: int, kind: str, game: int, *, rec: ReconcileResult,
+    violations: list[dict[str, Any]], outstanding_count: int | None,
+    accept_reconciliation: bool,
+) -> tuple[bool, ReconcileResult]:
+    """接受路徑的第二道閘門：帶本次重算的不變式完整複查，通過才把 ``rec`` 轉為 publish（不碰 DB）。
+
+    回傳 ``(accepted, rec)``；不通過拋 :class:`ReconciliationAcceptRejected`。必須在不變式之後呼叫。
+    """
+    accepted = False
+    if accept_reconciliation and rec.action == "reconcile":
+        require_reconciliation_accepted(
+            year, kind, game,
+            invariant_violations=violations, outstanding_builds=outstanding_count,
+        )
+        rec = ReconcileResult(
+            action="publish", changed_pa_ids=rec.changed_pa_ids,
+            added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
+        )
+        accepted = True
+    return accepted, rec
+
+
+def _evaluate_official_revision(
+    cur: Any, year: int, kind: str, game: int, *, pas: list[PlateAppearance],
+    events: list[Event], rec: ReconcileResult, taxonomy: Taxonomy,
+    violations: list[dict[str, Any]], published_meta: dict[str, Any] | None,
+    published: dict[str, str], ll_sha: str, restored: dict[str, Any] | None,
+    accept_reconciliation: bool,
+) -> tuple[dict[str, Any] | None, list[str], ReconcileResult]:
+    """#383 官方改值閘門：條件成立才讀事實並評估；通過時取鎖內的待收尾清單（唯讀）。
+
+    回傳 ``(official, official_resolve, rec)``；未評估時 ``official`` 為 None。必須在型態受控
+    接受與人工清單閘門之後呼叫。
+    """
+    official: dict[str, Any] | None = None
+    official_resolve: list[str] = []
+    if (not accept_reconciliation and not restored and rec.action == "reconcile"
+            and published_meta and published):
+        facts = _official_revision_facts(
+            cur, year, kind, game, published_build_id=str(published_meta["build_id"]),
+            current_manifest=ll_sha)
+        official = official_revision_gate(pas, events, rec, facts, taxonomy,
+                                          invariant_violations=violations)
+        if official["accepted"]:
+            # 鎖內讀到的待收尾 build＝本次要收掉的那一組（以 build_id 列舉，同 R2-001）。
+            official_resolve = [str(b["build_id"])
+                                for b in outstanding_reconciliations(cur, year, kind, game)]
+            official["resolved_builds"] = official_resolve
+            rec = ReconcileResult(
+                action="publish", changed_pa_ids=rec.changed_pa_ids,
+                added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
+            )
+            log.warning("accepted official revision for %s/%s/%s: revision=%s changed=%d added=%d",
+                        year, kind, game, official["official_revision_id"],
+                        len(rec.changed_pa_ids), len(rec.added_pa_ids))
+        else:
+            log.warning("official revision gate rejected %s/%s/%s: %s",
+                        year, kind, game, official["failed"])
+    return official, official_resolve, rec
+
+
+def _build_summary(
+    *, pas: list[PlateAppearance], plan: PitchPlan, taxonomy: Taxonomy, rec: ReconcileResult,
+    accepted: bool, reviewed_build_ids: list[str], restored: dict[str, Any] | None,
+    official: dict[str, Any] | None, violations: list[dict[str, Any]],
+    demote_published: bool,
+) -> dict[str, Any]:
+    """組 ``validation_summary``（純資料，不碰 DB）。必須在 :func:`apply_reconciliation_states` 之後呼叫。"""
+    summary = _pa_summary(pas, plan, taxonomy)
+    summary["reconcile"] = {
+        "action": rec.action, "changed": rec.changed_pa_ids,
+        "added": rec.added_pa_ids, "removed": rec.removed_pa_ids,
+        "builder_upgrade": rec.builder_upgrade,
+        # 留痕：這筆 publish 是「乾淨等價」還是「有人按照清單決定接受漂移」，
+        # 兩者在 published 視圖裡長得一樣，只有這個旗標分得出來。
+        "accepted_reconciliation": accepted,
+        # 收尾對象逐筆入庫：事後要能回答「當初到底審了哪幾筆」，而不是重跑一次場次
+        # 級查詢去猜（那個查詢的答案會隨時間改變）。
+        "resolved_builds": reviewed_build_ids if accepted else [],
+        # #357：型態受控接受的留痕（None＝不是這個型態）。與 accepted_reconciliation
+        # （人工清單）分開，published 視圖裡兩者才分得出來。
+        "accepted_shape": restored or (
+            {"shape": ACCEPT_SHAPE_OFFICIAL_REVISION,
+             "official_revision_id": official["official_revision_id"]}
+            if official and official["accepted"] else None),
+        # #383：官方改值閘門的逐條結果（None＝未評估）。拒收時 failed 列條件號，供每日鏈 69 note。
+        "official_revision": official,
+    }
+    summary["invariant_violations"] = violations
+    summary["published_demoted_same_source"] = demote_published
+    return summary
+
+
+def _insert_build(
+    cur: Any, build_id: str, year: int, kind: str, game: int, *, livelog_rev: int,
+    tracking_rev: int | None, taxonomy: Taxonomy, summary: dict[str, Any],
+) -> None:
+    """INSERT build 列（state=``building``）；打席寫入與狀態收尾在這之後。"""
+    cur.execute(
+        """
+        INSERT INTO cpbl.game_recap_builds
+            (build_id, year, kind_code, game_sno, livelog_revision_id, tracking_revision_id,
+             builder_version, taxonomy_version, state, validation_summary)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'building',%s::jsonb)
+        """,
+        (build_id, year, kind, game, livelog_rev, tracking_rev, BUILDER_VERSION,
+         taxonomy.version, json.dumps(summary, ensure_ascii=False)),
+    )
+
+
+def _finalize_build_state(
+    cur: Any, build_id: str, year: int, kind: str, game: int, *, rec: ReconcileResult,
+    accepted: bool, reviewed_build_ids: list[str], official_resolve: list[str],
+    demote_published: bool, livelog_rev: int,
+) -> str:
+    """狀態收尾：發布（舊 published 降級 → 新 build 發布 → 收掉待收尾）或標待對帳（必要時同源降級）。
+
+    回傳 ``build_state``。收尾只動 ``official_resolve``／``reviewed_build_ids`` 列舉的 build。
+    """
+    if rec.action == "publish":
+        # atomic swap：同交易 demote 舊 published → 發布新 build（partial unique index 保證唯一）
+        cur.execute(
+            "UPDATE cpbl.game_recap_builds SET state='superseded' "
+            "WHERE year=%s AND kind_code=%s AND game_sno=%s AND state='published'",
+            (year, kind, game),
+        )
+        cur.execute("UPDATE cpbl.game_recap_builds SET state='published' WHERE build_id=%s",
+                    (build_id,))
+        build_state = "published"
+        if official_resolve:
+            # #383：官方改值通過後，鎖內查核過的待收尾 build 一併收尾（列保留供稽核，不刪），
+            # 否則 reconciliation_outstanding 不會歸零、每日鏈的 69 永遠亮著。
+            cur.execute(
+                "UPDATE cpbl.game_recap_builds SET state='superseded' "
+                "WHERE build_id = ANY(%s::uuid[]) AND state='reconciliation_required'",
+                (official_resolve,),
+            )
+        if accepted:
+            # 收尾：把**鎖內查核過的那一組** reconciliation_required 降級，否則
+            # `_pa_build_coverage` 的 reconciliation_outstanding 永遠不會歸零——
+            # 「重建了但沒收掉」正是本卡要消滅的狀態。列保留供稽核，不刪。
+            # ⚠️ 條件是 `build_id = ANY(:reviewed)` 而**不是** year/kind/game 場次級條件
+            # （R2-001）：場次級條件會連上「這個交易從未看過、更未經閘門審核」的列一起
+            # 收掉。鎖已讓另一條 `build_game` 不可能在這中間插入新列；這裡的列舉是第二道
+            # ——它連不走這把鎖的寫入端都擋得住，而鎖擋不住。
+            cur.execute(
+                "UPDATE cpbl.game_recap_builds SET state='superseded' "
+                "WHERE build_id = ANY(%s::uuid[]) AND state='reconciliation_required'",
+                (reviewed_build_ids,),
+            )
+            log.warning(
+                "accepted reconciliation for %s/%s/%s: build=%s livelog_rev=%s "
+                "(changed=%d added=%d removed=%d，resolved %d/%d reviewed build)",
+                year, kind, game, build_id, livelog_rev, len(rec.changed_pa_ids),
+                len(rec.added_pa_ids), len(rec.removed_pa_ids),
+                cur.rowcount, len(reviewed_build_ids),
+            )
+    else:
+        cur.execute(
+            "UPDATE cpbl.game_recap_builds SET state='reconciliation_required' WHERE build_id=%s",
+            (build_id,),
+        )
+        if demote_published:  # 同源不變式違反：舊 published 一併降級（該場轉為無 published）
+            cur.execute(
+                "UPDATE cpbl.game_recap_builds SET state='superseded' "
+                "WHERE year=%s AND kind_code=%s AND game_sno=%s AND state='published'",
+                (year, kind, game),
+            )
+        build_state = "reconciliation_required"
+    return build_state
+
+
 def build_game(
     cur: Any, year: int, kind: str, game: int, *, taxonomy: Taxonomy | None = None,
     accept_reconciliation: bool = False,
@@ -2044,17 +2380,7 @@ def build_game(
         # 的同一個形狀，只是把 CLI 換成 wrapper。
         # 這兩個 SELECT 刻意放在 `_fetch_events` 之前：讀無副作用，而它們的結果決定
         # 要不要往下走到第一個寫入（`upsert_source_revision`）。
-        outstanding = outstanding_reconciliations(cur, year, kind, game)
-        outstanding_count = len(outstanding)
-        reviewed_build_ids = [str(b["build_id"]) for b in outstanding]
-        historical_violations: list[Any] = []
-        for b in outstanding:
-            historical_violations.extend(b["invariant_violations"] or [])
-        require_reconciliation_accepted(
-            year, kind, game,
-            invariant_violations=historical_violations,
-            outstanding_builds=outstanding_count,
-        )
+        outstanding_count, reviewed_build_ids = _accept_precheck(cur, year, kind, game)
     taxonomy = taxonomy or load_taxonomy()
     events = _fetch_events(cur, year, kind, game)
     if not events:
@@ -2064,28 +2390,15 @@ def build_game(
 
     ll_sha, ll_rows, ll_max = _livelog_manifest(events)
     if accept_reconciliation:
-        meta = _published_build_meta(cur, year, kind, game)
-        require_reconciliation_source_pin(
-            year, kind, game, (ll_sha, ll_rows, ll_max), _tracking_manifest(pitches),
-            str(meta["build_id"]) if meta else None, reviewed_build_ids,
+        _require_accept_pins(
+            cur, year, kind, game, events=events, pitches=pitches, ll_sha=ll_sha,
+            ll_rows=ll_rows, ll_max=ll_max, taxonomy=taxonomy,
+            reviewed_build_ids=reviewed_build_ids,
         )
-        require_reconciliation_pa_pin(
-            cur, year, kind, game, plate_appearances(year, kind, game, events, taxonomy),
-        )
-        require_conditional_reconciliation_transaction(
-            cur, year, kind, game, reviewed_build_ids,
-        )
-    livelog_rev = upsert_source_revision(
-        cur, year=year, kind=kind, game=game, source_kind="livelog",
-        sha256=ll_sha, row_count=ll_rows, max_source_key=ll_max,
+    livelog_rev, tracking_rev = _upsert_source_revisions(
+        cur, year, kind, game, ll_sha=ll_sha, ll_rows=ll_rows, ll_max=ll_max,
+        pitches=pitches, game_has_tracking=game_has_tracking,
     )
-    tracking_rev: int | None = None
-    if game_has_tracking:
-        tk_sha, tk_rows, tk_max = _tracking_manifest(pitches)
-        tracking_rev = upsert_source_revision(
-            cur, year=year, kind=kind, game=game, source_kind="tracking",
-            sha256=tk_sha, row_count=tk_rows, max_source_key=tk_max,
-        )
 
     # 接受路徑必須跳過等價短路：待收尾的 reconciliation build 正是「同 livelog_rev、
     # 同 builder、同 taxonomy」的那一筆，不跳過就會 noop，門開了也永遠收不掉（機制事實 F）。
@@ -2095,112 +2408,40 @@ def build_game(
     # #383：官方改值閘門拒收過的等價 reconciliation build 要重評（見 _official_gate_reevaluable）。
     reevaluate = _official_gate_reevaluable(existing)
     if existing and not reevaluate:  # 同一來源重跑 → 完全相同，冪等 no-op（含不一致狀態的自癒修復）
-        repaired = _repair_same_source_demotion(cur, year=year, kind=kind, game=game,
-                                                existing=existing, livelog_rev=livelog_rev)
-        return GameBuildResult(
-            year, kind, game, str(existing["build_id"]), "noop", existing["state"],
-            summary={"repaired_demotion": True} if repaired else {},
-        )
+        return _noop_same_source(cur, year, kind, game, existing=existing, livelog_rev=livelog_rev)
 
     pas = plate_appearances(year, kind, game, events, taxonomy)
     plan = plan_pitch_mappings(pas, pitches)
     assign_tracking_availability(pas, plan, game_has_tracking)
 
-    published_meta = _published_build_meta(cur, year, kind, game)
-    published = _published_pa_fingerprints(cur, year, kind, game)
-    # livelog manifest（sha256 決定）完全相同、只有 builder/taxonomy 進版 → fingerprint
-    # 差異只可能來自解讀改變，非來源漂移；livelog 有任何變動則此旗標為 False（fail closed）。
-    # **只比對 livelog revision，刻意不比對 tracking revision**：pa_fingerprint 是
-    # livelog 列的純函式（成員指紋／打者／投手／事件號／result_action），tracking 從不
-    # 進入 fingerprint——tracking 漂移不可能造成 fingerprint 差異，卻常態發生
-    # （TrackMan 晚發布補資料，如 2026/A/215）。這與既有語意一致：builder 版本不變時，
-    # tracking-only 變動本就走「fingerprint 全等 → 乾淨 republish 帶新映射」路徑，
-    # 從不阻擋發布。
-    builder_upgrade = bool(
-        published_meta
-        and published_meta["livelog_revision_id"] == livelog_rev
-        and (published_meta["builder_version"] != BUILDER_VERSION
-             or published_meta["taxonomy_version"] != taxonomy.version)
-    )
-    rec = reconcile(pas, published, builder_upgrade_same_source=builder_upgrade)
+    published_meta, published, rec = _reconcile_against_published(
+        cur, year, kind, game, pas=pas, livelog_rev=livelog_rev, taxonomy=taxonomy)
 
     # 不變式 fail closed：任一半局出局 PA > 3 → 整場不 publish、保留舊 published 供稽核。
     # **必須在 reconciliation 標記之前評估**：不變式看的是分類結果本身，若先套用
     # reconciliation 會把 ready 改成 reconciliation_required，使不變式看不到違反而靜默放行。
-    violations = half_inning_out_violations(pas)
-    apply_invariant_states(pas, violations)
-    demote_published = False
-    if violations:
-        rec = ReconcileResult(
-            action="reconcile", changed_pa_ids=rec.changed_pa_ids,
-            added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
-        )
-        # 同源降級：舊 published 與本次 build 的 livelog revision **相同**時，舊 build
-        # 是從同一份（已證損壞的）來源建的、必然帶有同一違反——留在 published 視圖等於
-        # 持續供應已知錯誤資料。fail closed 到「該場無 published」（列保留稽核，狀態轉
-        # superseded）。revision 不同則保留舊 published：那是「舊資料乾淨、新資料可疑」
-        # 的來源漂移情境（rehearsal v5 覆蓋該側）。實例：2019/A/173（同 revision 561）。
-        demote_published = bool(
-            published_meta and published_meta["livelog_revision_id"] == livelog_rev
-        )
-        log.error(
-            "invariant violated (half-inning out PA > %d), not publishing %s/%s/%s"
-            " (demote_same_source_published=%s): %s",
-            MAX_OUT_PA_PER_HALF_INNING, year, kind, game, demote_published, violations,
-        )
+    violations, rec, demote_published = _enforce_invariants(
+        year, kind, game, pas=pas, rec=rec, published_meta=published_meta, livelog_rev=livelog_rev)
     # #357 結束標記還原（型態受控接受）：同樣在不變式區塊之後，違反時謂詞直接回 None。
     # 接受路徑（accept_reconciliation）有自己的清單閘門，不混用。
     # #357 WP2 第 5 項：黃金值清單內的 20 場只走逐場判定，其餘走型態謂詞（見 controlled_restoration）。
-    restored = None if accept_reconciliation else controlled_restoration(
-        pas, published, events, rec, invariant_violations=violations)
-    if restored:
-        rec = ReconcileResult(
-            action="publish", changed_pa_ids=rec.changed_pa_ids,
-            added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
-        )
-        log.warning("accepted end-marker restoration for %s/%s/%s: %s", year, kind, game, restored)
+    restored, rec = _accept_shape_restoration(
+        year, kind, game, pas=pas, published=published, events=events, rec=rec,
+        violations=violations, accept_reconciliation=accept_reconciliation)
     # 受控接受：**必須在不變式區塊之後**——違反時 rec 已被強制為 reconcile，
     # 此處的閘門帶著剛算出的 violations 再拒一次，接受清單覆寫不了它。
     # ⚠️ 三個輸入全帶：`violations` 是本次重算的（歷史的已在函式開頭那道擋過），
     # `outstanding_count` 沿用開頭同一交易內查到的值——第二道是完整複查，不是半道。
-    accepted = False
-    if accept_reconciliation and rec.action == "reconcile":
-        require_reconciliation_accepted(
-            year, kind, game,
-            invariant_violations=violations, outstanding_builds=outstanding_count,
-        )
-        rec = ReconcileResult(
-            action="publish", changed_pa_ids=rec.changed_pa_ids,
-            added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
-        )
-        accepted = True
+    accepted, rec = _accept_listed_reconciliation(
+        year, kind, game, rec=rec, violations=violations, outstanding_count=outstanding_count,
+        accept_reconciliation=accept_reconciliation)
 
     # #383 官方改值接受閘門：只在 reconcile()、受控接受（型態／黃金值）都判 reconcile、且非
     # 人工清單路徑時評估；不變式違反時條件 1 必拒（rec 已被強制 reconcile）。
-    official: dict[str, Any] | None = None
-    official_resolve: list[str] = []
-    if (not accept_reconciliation and not restored and rec.action == "reconcile"
-            and published_meta and published):
-        facts = _official_revision_facts(
-            cur, year, kind, game, published_build_id=str(published_meta["build_id"]),
-            current_manifest=ll_sha)
-        official = official_revision_gate(pas, events, rec, facts, taxonomy,
-                                          invariant_violations=violations)
-        if official["accepted"]:
-            # 鎖內讀到的待收尾 build＝本次要收掉的那一組（以 build_id 列舉，同 R2-001）。
-            official_resolve = [str(b["build_id"])
-                                for b in outstanding_reconciliations(cur, year, kind, game)]
-            official["resolved_builds"] = official_resolve
-            rec = ReconcileResult(
-                action="publish", changed_pa_ids=rec.changed_pa_ids,
-                added_pa_ids=rec.added_pa_ids, removed_pa_ids=rec.removed_pa_ids,
-            )
-            log.warning("accepted official revision for %s/%s/%s: revision=%s changed=%d added=%d",
-                        year, kind, game, official["official_revision_id"],
-                        len(rec.changed_pa_ids), len(rec.added_pa_ids))
-        else:
-            log.warning("official revision gate rejected %s/%s/%s: %s",
-                        year, kind, game, official["failed"])
+    official, official_resolve, rec = _evaluate_official_revision(
+        cur, year, kind, game, pas=pas, events=events, rec=rec, taxonomy=taxonomy,
+        violations=violations, published_meta=published_meta, published=published, ll_sha=ll_sha,
+        restored=restored, accept_reconciliation=accept_reconciliation)
     if reevaluate and rec.action != "publish":
         # 重評仍拒收：不寫新 build（等價的拒收 build 已在），只回報本次重評結果。
         return GameBuildResult(
@@ -2211,91 +2452,19 @@ def build_game(
     apply_reconciliation_states(pas, rec)
 
     build_id = str(uuid.uuid4())
-    summary = _pa_summary(pas, plan, taxonomy)
-    summary["reconcile"] = {
-        "action": rec.action, "changed": rec.changed_pa_ids,
-        "added": rec.added_pa_ids, "removed": rec.removed_pa_ids,
-        "builder_upgrade": rec.builder_upgrade,
-        # 留痕：這筆 publish 是「乾淨等價」還是「有人按照清單決定接受漂移」，
-        # 兩者在 published 視圖裡長得一樣，只有這個旗標分得出來。
-        "accepted_reconciliation": accepted,
-        # 收尾對象逐筆入庫：事後要能回答「當初到底審了哪幾筆」，而不是重跑一次場次
-        # 級查詢去猜（那個查詢的答案會隨時間改變）。
-        "resolved_builds": reviewed_build_ids if accepted else [],
-        # #357：型態受控接受的留痕（None＝不是這個型態）。與 accepted_reconciliation
-        # （人工清單）分開，published 視圖裡兩者才分得出來。
-        "accepted_shape": restored or (
-            {"shape": ACCEPT_SHAPE_OFFICIAL_REVISION,
-             "official_revision_id": official["official_revision_id"]}
-            if official and official["accepted"] else None),
-        # #383：官方改值閘門的逐條結果（None＝未評估）。拒收時 failed 列條件號，供每日鏈 69 note。
-        "official_revision": official,
-    }
-    summary["invariant_violations"] = violations
-    summary["published_demoted_same_source"] = demote_published
-    cur.execute(
-        """
-        INSERT INTO cpbl.game_recap_builds
-            (build_id, year, kind_code, game_sno, livelog_revision_id, tracking_revision_id,
-             builder_version, taxonomy_version, state, validation_summary)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'building',%s::jsonb)
-        """,
-        (build_id, year, kind, game, livelog_rev, tracking_rev, BUILDER_VERSION,
-         taxonomy.version, json.dumps(summary, ensure_ascii=False)),
-    )
+    summary = _build_summary(
+        pas=pas, plan=plan, taxonomy=taxonomy, rec=rec, accepted=accepted,
+        reviewed_build_ids=reviewed_build_ids, restored=restored, official=official,
+        violations=violations, demote_published=demote_published)
+    _insert_build(cur, build_id, year, kind, game, livelog_rev=livelog_rev,
+                  tracking_rev=tracking_rev, taxonomy=taxonomy, summary=summary)
 
     _write_pas(cur, build_id, pas, plan, tracking_rev)
 
-    if rec.action == "publish":
-        # atomic swap：同交易 demote 舊 published → 發布新 build（partial unique index 保證唯一）
-        cur.execute(
-            "UPDATE cpbl.game_recap_builds SET state='superseded' "
-            "WHERE year=%s AND kind_code=%s AND game_sno=%s AND state='published'",
-            (year, kind, game),
-        )
-        cur.execute("UPDATE cpbl.game_recap_builds SET state='published' WHERE build_id=%s",
-                    (build_id,))
-        build_state = "published"
-        if official_resolve:
-            # #383：官方改值通過後，鎖內查核過的待收尾 build 一併收尾（列保留供稽核，不刪），
-            # 否則 reconciliation_outstanding 不會歸零、每日鏈的 69 永遠亮著。
-            cur.execute(
-                "UPDATE cpbl.game_recap_builds SET state='superseded' "
-                "WHERE build_id = ANY(%s::uuid[]) AND state='reconciliation_required'",
-                (official_resolve,),
-            )
-        if accepted:
-            # 收尾：把**鎖內查核過的那一組** reconciliation_required 降級，否則
-            # `_pa_build_coverage` 的 reconciliation_outstanding 永遠不會歸零——
-            # 「重建了但沒收掉」正是本卡要消滅的狀態。列保留供稽核，不刪。
-            # ⚠️ 條件是 `build_id = ANY(:reviewed)` 而**不是** year/kind/game 場次級條件
-            # （R2-001）：場次級條件會連上「這個交易從未看過、更未經閘門審核」的列一起
-            # 收掉。鎖已讓另一條 `build_game` 不可能在這中間插入新列；這裡的列舉是第二道
-            # ——它連不走這把鎖的寫入端都擋得住，而鎖擋不住。
-            cur.execute(
-                "UPDATE cpbl.game_recap_builds SET state='superseded' "
-                "WHERE build_id = ANY(%s::uuid[]) AND state='reconciliation_required'",
-                (reviewed_build_ids,),
-            )
-            log.warning(
-                "accepted reconciliation for %s/%s/%s: build=%s livelog_rev=%s "
-                "(changed=%d added=%d removed=%d，resolved %d/%d reviewed build)",
-                year, kind, game, build_id, livelog_rev, len(rec.changed_pa_ids),
-                len(rec.added_pa_ids), len(rec.removed_pa_ids),
-                cur.rowcount, len(reviewed_build_ids),
-            )
-    else:
-        cur.execute(
-            "UPDATE cpbl.game_recap_builds SET state='reconciliation_required' WHERE build_id=%s",
-            (build_id,),
-        )
-        if demote_published:  # 同源不變式違反：舊 published 一併降級（該場轉為無 published）
-            cur.execute(
-                "UPDATE cpbl.game_recap_builds SET state='superseded' "
-                "WHERE year=%s AND kind_code=%s AND game_sno=%s AND state='published'",
-                (year, kind, game),
-            )
-        build_state = "reconciliation_required"
+    build_state = _finalize_build_state(
+        cur, build_id, year, kind, game, rec=rec, accepted=accepted,
+        reviewed_build_ids=reviewed_build_ids, official_resolve=official_resolve,
+        demote_published=demote_published, livelog_rev=livelog_rev)
 
     # action 自描述：published 視圖看不出「乾淨等價」與「受控接受」的差別，回傳值要看得出。
     return GameBuildResult(
