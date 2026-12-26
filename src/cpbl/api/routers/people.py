@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from cpbl import farm_championships, head_managers
-from cpbl.api import staff_championships
+from cpbl.api import coach_history, staff_championships
 from cpbl.api.helpers import _dicts
 from cpbl.api.routers.umpires import _CALLED, HALF_W, Z_BOT, Z_TOP
 from cpbl.api.season import current_season
@@ -30,22 +30,9 @@ def coach_profile(name: str) -> dict:
     若名字唯一對應到球員 acnt，附 player_id 供前端連回球員頁（多對應＝歧義，不附）。"""
     with conn() as c:
         cur = c.cursor()
-        cur.execute(
-            "SELECT c.year, c.team_code, t.short AS team_name, c.pos, c.uniform_no "
-            "FROM cpbl.coaches c LEFT JOIN cpbl.team_dim t ON t.team_code = c.team_code "
-            "WHERE c.name = %s ORDER BY c.year DESC, c.team_code",
-            (name,),
-        )
-        roles = _dicts(cur)
+        roles = coach_history.coach_roles(cur, name)
         manager_eras = head_managers.eras_for_name(cur, name)
-        cur.execute(
-            "SELECT phase, league, team_raw, team_code, pos, from_year, to_year, needs_review "
-            "FROM cpbl.person_history "
-            "WHERE name = %s AND phase != 'note' "
-            "ORDER BY from_year DESC NULLS LAST, to_year DESC NULLS LAST, id DESC",
-            (name,),
-        )
-        history = _dicts(cur)
+        history = coach_history.history_for_name(cur, name)
         # 同名守門：唯一對應才附 player_id（嚴禁腦補歸戶）
         cur.execute("SELECT id FROM cpbl.players WHERE name = %s", (name,))
         ids = [r[0] for r in cur.fetchall()]
@@ -63,6 +50,8 @@ def coach_profile(name: str) -> dict:
         "staff_championships": staff_champs,
         # 二軍總冠軍（#471）：以二軍冠軍隊總教練身分奪冠的年份，與一軍 manager_eras 分開
         "farm_championships": farm_champs,
+        # 前端照這個顯示或回「查無此教練」；球隊頁的連結用同一個條件（#472）
+        "has_page": coach_history.page_available(roles, manager_eras, staff_champs, farm_champs),
     }
 
 

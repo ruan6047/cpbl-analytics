@@ -14,3 +14,8 @@ export function teamSeasonYears(eras: { from: number; to: number }[], season: nu
   return Array.from({ length: Math.max(0, season - minYear + 1) }, (_, i) => season - i)
     .filter((y) => (active && y === season) || eras.some((e) => y >= e.from && y <= e.to));
 }
+
+/** 要顯示歷年教練團的年份（#472）：當季已知、且所選年度早於當季才有；當季看「現役陣容」，不重複。 */
+export function pastStaffYear(year: number | null, season: number | null): number | null {
+  return year != null && season != null && year < season ? year : null;
+}

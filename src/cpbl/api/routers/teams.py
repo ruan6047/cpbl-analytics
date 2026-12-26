@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from cpbl import head_managers
+from cpbl.api import coach_history
 from cpbl.api.helpers import _dicts
 from cpbl.api.response_cache import cached
 from cpbl.api.routers.venues import _NORM_VENUE
@@ -302,6 +303,16 @@ def team_players(code: str) -> dict:
                    for num, ht, pid, hn, st, note in cur.fetchall()]
     return {"code": fc, "batters": batters, "pitchers": pitchers, "coaches": coaches,
             "roster": roster, "managers": managers, "retired": retired}
+
+
+@router.get("/api/v1/teams/{code}/staff")
+@cached
+def team_staff(code: str, season: int = Query(...)) -> dict:
+    """某球團某年的教練團（#472）：個人經歷＋人工整理的冠軍隊名單，名單不保證完整。
+
+    當季的教練團在 ``/teams/{code}/players`` 的 ``coaches``（官網名單），前端不拿本端點顯示當季。"""
+    with conn() as c:
+        return coach_history.team_year_staff(c.cursor(), code, season)
 
 
 _VENUES_DIM_SQL = f"""

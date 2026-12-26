@@ -8,12 +8,13 @@ import type { Metadata } from "next";
 import { RosterBoard, type RosterGroup } from "@/components/roster-board";
 import { api } from "@/lib/api";
 import { dataOf, notFoundResult, settle, unavailableCopy } from "@/lib/fetch-result";
-import { isActiveTeam, teamSeasonYears } from "@/lib/team-season";
+import { isActiveTeam, pastStaffYear, teamSeasonYears } from "@/lib/team-season";
 import { nameMeta, teamColor, teamName3 } from "@/lib/teams";
 import { streakZh } from "@/lib/team-streak";
 import { CoachGrid, GROUPS, ManagersTable, RetiredNumbers, RosterChips, RosterTable, f2, f3 } from "./parts";
 import { TeamFocusSection } from "./focus-section";
 import { TeamRecordsSection } from "./records-section";
+import { TeamStaffSection } from "./staff-section";
 import { TeamStyleSection } from "./style-section";
 import { SEASON_GROUP, TeamTabs, type TeamGroup } from "./team-tabs";
 
@@ -49,8 +50,9 @@ export default async function TeamPage({ params, searchParams }: {
     ? (rawYear && rawYear >= MIN_SPLIT_YEAR && rawYear <= season ? rawYear : season)
     : (rawYear && rawYear >= MIN_SPLIT_YEAR ? rawYear : null);
   const yearArg = year ?? undefined;
+  const staffYear = pastStaffYear(year, season);
 
-  const [splitR, specialR, gamesR, calR, batR, pitR, fieldR, erasR, rosterR, derR, yearStdR, styleR, hotZoneR, pregameR, upcomingRecordsR] = await Promise.all([
+  const [splitR, specialR, gamesR, calR, batR, pitR, fieldR, erasR, rosterR, derR, yearStdR, styleR, hotZoneR, pregameR, upcomingRecordsR, staffR] = await Promise.all([
     settle(api.teamSplit(yearArg)),
     settle(api.specialRecords(yearArg)),
     settle(api.gamesRecent(200)),         // 近日焦點：當季近期賽事
@@ -69,6 +71,7 @@ export default async function TeamPage({ params, searchParams }: {
     settle(api.outcomePregame(60)),  // 失敗時 NextGameCard 走 resolvePregameCard 的 fetchFailed 分支
     // 近日焦點・即將挑戰的紀錄（UX-TEAM-RECORDS1）：一律當季。
     settle(api.teamUpcomingRecords(code)),
+    staffYear != null ? settle(api.teamStaff(code, staffYear)) : Promise.resolve(null),
   ]);
   const eras = dataOf(erasR);
   const roster = dataOf(rosterR);
@@ -248,6 +251,8 @@ export default async function TeamPage({ params, searchParams }: {
           </>
         )}
       </section>
+
+      {staffYear != null && staffR && <TeamStaffSection key="staff" data={dataOf(staffR)} year={staffYear} />}
 
       <section key="h2h">
         <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">對戰各隊<YearScope /></h2>

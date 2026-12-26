@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { isActiveTeam, teamSeasonYears } from "./team-season.ts";
+import { isActiveTeam, pastStaffYear, teamSeasonYears } from "./team-season.ts";
 
 const SIX = ["AAA011", "ACN011", "ADD011", "AEO011", "AJL011", "AKP011"];
 
@@ -26,4 +26,11 @@ test("年份選單：現役隊補上還沒有隊史列的本季；空窗年與�
   assert.deepEqual(teamSeasonYears(eras, 2026, 2018, true), [2026, 2025, 2024, 2023, 2022, 2021]);
   assert.deepEqual(teamSeasonYears(eras, 2027, 2018, true), [2027, 2026, 2025, 2024, 2023, 2022, 2021]);
   assert.deepEqual(teamSeasonYears([{ from: 1990, to: 1999 }], 2027, 2018, false), []);
+});
+
+test("歷年教練團只在所選年度早於當季時顯示；年度或當季未知、等於當季都不顯示（#472）", () => {
+  assert.equal(pastStaffYear(2024, 2026), 2024);
+  assert.equal(pastStaffYear(2026, 2026), null);
+  assert.equal(pastStaffYear(null, 2026), null);
+  assert.equal(pastStaffYear(2024, null), null);
 });

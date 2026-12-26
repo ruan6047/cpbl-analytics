@@ -26,6 +26,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from cpbl.franchises import franchise_of
+
 RESOURCE = Path(__file__).resolve().parent.parent / "resources" / "championship_staff.v1.json"
 
 LEVELS = frozenset({"一軍", "二軍", "未分層", "巡迴"})
@@ -205,6 +207,10 @@ def _owners(cur, data: dict[str, Any], key: str) -> Owners:
             ns = _names(p)
             if key and key in ns:
                 names |= ns
+    return _owners_of(cur, names)
+
+
+def _owners_of(cur, names: set[str]) -> Owners:
     if not names:
         return {}
     cur.execute(_OWNERS_SQL, (NAME_NOISE_CLASS, NAME_NOISE_CLASS, sorted(names)))
@@ -225,3 +231,19 @@ def fetch_for_player(cur, player_id: str) -> dict[str, Any] | None:
 def fetch_for_coach(cur, name: str) -> dict[str, Any] | None:
     data = load()
     return staff_for_name(data, _verified(cur), name, _owners(cur, data, norm_name(name)))
+
+
+def champion_staff(cur, franchise: str, year: int) -> list[dict[str, Any]]:
+    """球隊頁（#472）：該球團該年奪冠時的教練團名單；不是（已確認的）冠軍就是空的。歸戶規則同球員頁。"""
+    data = load()
+    ty = next((t for t in data.get("team_years", []) if t.get("year") == year), None)
+    if ty is None or franchise_of(ty["champion_team_code"]) != franchise \
+            or _verified(cur).get(year) != ty["champion_team_code"]:
+        return []
+    staff = ty.get("staff", [])
+    owners = _owners_of(cur, {n for p in staff for n in _names(p)})
+    out = []
+    for p in staff:
+        ids = {p["player_id"]} if p.get("player_id") else _owner_ids(p, owners)
+        out.append({**p, "player_id": next(iter(ids)) if len(ids) == 1 else None})
+    return out

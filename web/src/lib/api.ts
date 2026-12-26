@@ -383,6 +383,22 @@ export type PostseasonSummaryResponse = {
   series_context?: PostseasonSeriesContextV2 | null;
 };
 
+export type TeamStaffResponse = {
+  code: string;
+  season: number;
+  /** 個人經歷的抓取日期；沒有任何列時為 null。 */
+  as_of: string | null;
+  items: {
+    name: string;
+    player_id: string | null;
+    /** 沒有球員頁時，教練頁有沒有內容可看。 */
+    coach_page: boolean;
+    needs_review: boolean;
+    /** title＝職稱原文；level＝來源寫明的層級，沒寫為 null；period＝任期原文，人工名單補的人沒有。 */
+    roles: { title: string | null; level: string | null; period: string | null }[];
+  }[];
+};
+
 // —— 球場數據特色（VENUE-PARK1 契約；方法論見 docs/VENUE_PARK1_CONTRACT.md）——
 // PF>1＝該球場放大該事件。games＝實際完成場次；估計基礎是 eligible_team_games（隊-場），
 // low_sample 依估計基礎判定 —— UI 有義務同時揭露樣本與 low_sample，不得只列數字。
@@ -553,6 +569,9 @@ export const api = {
         player_id: string | null; holder: string; status: "active" | "revoked"; note: string | null;
       }[];
     }>(`/api/v1/teams/${code}/players`, 600),
+  /** 某年的教練團（#472）；當季用 teamPlayers 的 coaches（官網名單）。 */
+  teamStaff: (code: string, season: number) =>
+    get<TeamStaffResponse>(`/api/v1/teams/${code}/staff?season=${season}`, 600),
   specialRecords: (season?: number) =>
     get<SpecialRecordsResponse>(`/api/v1/special-records${season ? `?season=${season}` : ""}`, 120),
   standingsTrend: (season?: number, kind = "A", seasonCode = 0) =>
