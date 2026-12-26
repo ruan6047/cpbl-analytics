@@ -536,9 +536,38 @@ def test_game_lock_is_the_very_first_statement_on_both_paths(accept: bool) -> No
     )
 
 
+# 接受路徑走得完的最小現場：清單內場次、一筆無不變式的待收尾、一筆既有 published 打席。
+REVIEWED_BUILD_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def _accept_cursor() -> _WriteCountingCursor:
+    return _WriteCountingCursor(
+        outstanding=[{"build_id": REVIEWED_BUILD_ID, "livelog_revision_id": 9001,
+                      "built_at": None, "invariant_violations": []}],
+        published_pas=[PUBLISHED_PA_ROW],
+    )
+
+
 def test_accept_closeout_is_scoped_to_build_ids_not_to_the_game() -> None:
-    """收尾 UPDATE 不得再用 year/kind/game 場次級條件——那會收掉沒審過的列。"""
-    src = inspect.getsource(pb.build_game)
+    """收尾 UPDATE 不得再用 year/kind/game 場次級條件——那會收掉沒審過的列。
+
+    ⭐ 看**實際執行的語句**（#417）：`build_game` 拆成階段函式之後，只讀某一支函式的原始碼
+    文字守不住「收尾語句被寫在別的函式裡」。所以先讓接受路徑真的走完，檢查每一句以
+    `state='reconciliation_required'` 為條件的 UPDATE；原本的三個文字斷言保留，對象改成
+    含有 `if accepted:` 的那支階段函式。
+    """
+    cur = _accept_cursor()
+    result = pb.build_game(cur, 2026, "D", 119, accept_reconciliation=True)
+    assert result.action == "accept_publish", f"接受路徑沒走完：{result.action}"
+
+    closeouts = [m for m in cur.mutations if m.startswith("UPDATE ")
+                 and "state='reconciliation_required'" in m.split(" WHERE ", 1)[1]]
+    assert closeouts, "沒有任何一句收尾 UPDATE → 待收尾的 build 不會被收掉"
+    for statement in closeouts:
+        assert "build_id = ANY(%s::uuid[])" in statement, f"收尾沒有以 build_id 列舉：{statement}"
+        assert "game_sno=%s" not in statement, f"收尾條件裡不得再出現場次級欄位：{statement}"
+
+    src = inspect.getsource(pb._finalize_build_state)
     closeout = src[src.index("if accepted:"):]
     assert "build_id = ANY(%s::uuid[])" in closeout
     assert "AND state='reconciliation_required'" in closeout
@@ -886,11 +915,37 @@ def test_cpbl236_pin_rejects_source_and_old_build_drift() -> None:
             pb.require_reconciliation_source_pin(*args)
 
 
-def test_cpbl236_source_pin_is_inside_write_primitive_before_first_write() -> None:
-    source = inspect.getsource(pb.build_game)
-    assert source.index("lock_game_for_build") < source.index("require_reconciliation_source_pin")
-    assert source.index("require_reconciliation_source_pin") < source.index("    livelog_rev = upsert_source_revision")
-    assert source.index("require_reconciliation_pa_pin") < source.index("    livelog_rev = upsert_source_revision")
+def test_cpbl236_source_pin_is_inside_write_primitive_before_first_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """三道 pin 都在寫入原語內、取鎖之後、第一個寫入之前，先後為來源 → PA → 同交易。
+
+    ⭐ 看**實際執行順序**（#417），不比原始碼字串的位置：把三道 pin 換成記錄用的替身，
+    各自記下被呼叫當下已經發出的語句。同交易檢查的位置原本沒有守衛，這裡一併釘住。
+    """
+    cur = _accept_cursor()
+    calls: list[tuple[str, list[str], list[str]]] = []
+    pins = ("require_reconciliation_source_pin", "require_reconciliation_pa_pin",
+            "require_conditional_reconciliation_transaction")
+    for name in pins:
+        monkeypatch.setattr(
+            pb, name,
+            lambda *_a, _name=name, **_k: calls.append(
+                (_name, list(cur.statements), list(cur.mutations))),
+        )
+
+    result = pb.build_game(cur, 2026, "D", 119, accept_reconciliation=True)
+
+    assert result.action == "accept_publish", f"接受路徑沒走完：{result.action}"
+    assert [name for name, _, _ in calls] == list(pins), "三道 pin 各一次，先後為來源 → PA → 同交易"
+    for name, statements, mutations in calls:
+        assert statements and statements[0] == "SELECT pg_advisory_xact_lock(%s)", (
+            f"{name} 被呼叫時第一句不是取鎖"
+        )
+        assert mutations == [], f"{name} 被呼叫時已經有寫入：{mutations}"
+    # 探針不是空的：pin 之後確實有寫入，而且第一個寫入就是來源修訂。
+    assert cur.mutations and cur.mutations[0].startswith(
+        "INSERT INTO cpbl.game_recap_source_revisions")
 
 
 def test_cpbl236_direct_write_rejects_unpinned_source_before_mutation() -> None:
