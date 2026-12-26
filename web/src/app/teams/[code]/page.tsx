@@ -8,12 +8,13 @@ import type { Metadata } from "next";
 import { RosterBoard, type RosterGroup } from "@/components/roster-board";
 import { api } from "@/lib/api";
 import { dataOf, notFoundResult, settle, unavailableCopy } from "@/lib/fetch-result";
-import { isActiveTeam, teamSeasonYears } from "@/lib/team-season";
+import { isActiveTeam, pastStaffYear, teamSeasonYears } from "@/lib/team-season";
 import { nameMeta, teamColor, teamName3 } from "@/lib/teams";
 import { streakZh } from "@/lib/team-streak";
 import { CoachGrid, GROUPS, ManagersTable, RetiredNumbers, RosterChips, RosterTable, f2, f3 } from "./parts";
 import { TeamFocusSection } from "./focus-section";
 import { TeamRecordsSection } from "./records-section";
+import { TeamStaffSection } from "./staff-section";
 import { TeamStyleSection } from "./style-section";
 import { SEASON_GROUP, TeamTabs, type TeamGroup } from "./team-tabs";
 
@@ -49,8 +50,12 @@ export default async function TeamPage({ params, searchParams }: {
     ? (rawYear && rawYear >= MIN_SPLIT_YEAR && rawYear <= season ? rawYear : season)
     : (rawYear && rawYear >= MIN_SPLIT_YEAR ? rawYear : null);
   const yearArg = year ?? undefined;
+  const team = currentStd?.items.find((t) => t.team_code === code);
+  // 現役與否：開幕日當天本季戰績榜是空的，不在榜上不等於已解散（#490，判準見 team-season.ts；不據此推任何戰績）。
+  const isActive = isActiveTeam(code, { inStandings: !!team, standingsOk: currentStdR.ok });
+  const staffYear = isActive ? pastStaffYear(year, season) : null;
 
-  const [splitR, specialR, gamesR, calR, batR, pitR, fieldR, erasR, rosterR, derR, yearStdR, styleR, hotZoneR, pregameR, upcomingRecordsR] = await Promise.all([
+  const [splitR, specialR, gamesR, calR, batR, pitR, fieldR, erasR, rosterR, derR, yearStdR, styleR, hotZoneR, pregameR, upcomingRecordsR, staffR] = await Promise.all([
     settle(api.teamSplit(yearArg)),
     settle(api.specialRecords(yearArg)),
     settle(api.gamesRecent(200)),         // 近日焦點：當季近期賽事
@@ -69,6 +74,7 @@ export default async function TeamPage({ params, searchParams }: {
     settle(api.outcomePregame(60)),  // 失敗時 NextGameCard 走 resolvePregameCard 的 fetchFailed 分支
     // 近日焦點・即將挑戰的紀錄（UX-TEAM-RECORDS1）：一律當季。
     settle(api.teamUpcomingRecords(code)),
+    staffYear != null ? settle(api.teamStaff(code, staffYear)) : Promise.resolve(null),
   ]);
   const eras = dataOf(erasR);
   const roster = dataOf(rosterR);
@@ -86,12 +92,9 @@ export default async function TeamPage({ params, searchParams }: {
   const pregame = dataOf(pregameR);
   const upcomingRecords = dataOf(upcomingRecordsR);
 
-  const team = currentStd?.items.find((t) => t.team_code === code);
   // 已解散球隊不在現役 standings，但仍有 franchise 隊史；只有「當季戰績成功且查無此隊」加上
   // 「隊史成功且為空（或明確 404）」才是不存在的證據（D2）。⛔ API 故障不轉 404。
   if (currentStdR.ok && !team && (erasR.ok ? erasR.data.eras.length === 0 : notFoundResult(erasR))) notFound();
-  // 現役與否：開幕日當天本季戰績榜是空的，不在榜上不等於已解散（#490，判準見 team-season.ts；不據此推任何戰績）。
-  const isActive = isActiveTeam(code, { inStandings: !!team, standingsOk: currentStdR.ok });
 
   const yearTeam = yearStd?.items.find((t) => t.team_code === code);   // 賽季 tab 該年度隊資料
   const coaches = roster?.coaches ?? [];
@@ -248,6 +251,8 @@ export default async function TeamPage({ params, searchParams }: {
           </>
         )}
       </section>
+
+      {staffYear != null && staffR && <TeamStaffSection key="staff" data={dataOf(staffR)} year={staffYear} />}
 
       <section key="h2h">
         <h2 className="mb-3 text-xl font-bold tracking-[0.04em]">對戰各隊<YearScope /></h2>

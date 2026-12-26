@@ -11,6 +11,7 @@ import { clientGet } from "@/lib/client";
 import { Card, EmptyState, Eyebrow, InfoDot, StatTile, TeamLogo, dotNotes } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { managerGamesText, managerPostseasonText, managerRecordText } from "@/lib/manager-record";
+import { coachPageAvailable } from "@/lib/coach-page";
 import { CoachFarmChampionshipsSection, type CoachFarmChampionships } from "@/components/farm-championships";
 import { StaffChampionshipsSection, type StaffChampionships } from "@/components/staff-championships";
 
@@ -27,6 +28,7 @@ type CoachData = {
   staff_championships?: StaffChampionships | null;
   /** #471 二軍冠軍隊總教練身分的奪冠年份（與一軍 manager_eras 分開）。 */
   farm_championships?: CoachFarmChampionships | null;
+  has_page?: boolean;
 };
 type UmpData = {
   name: string; season: number;
@@ -234,10 +236,7 @@ export default function PersonPage() {
   if (kind === "coach" && coach) {
     // #470：有教練團奪冠紀錄者（含退役純教練）也顯示個人頁；入口維持不變（D1）。
     // API 只回不屬於任何球員頁的列（已歸到球員頁者在此為 null），故此條件不會開啟有球員頁者的教練頁。
-    if (!coach.roles.length && !coach.manager_eras.length && !coach.staff_championships?.items.length
-      && !coach.farm_championships?.items.length) {
-      return <EmptyState>查無此教練。</EmptyState>;
-    }
+    if (!coachPageAvailable(coach)) return <EmptyState>查無此教練。</EmptyState>;
     return <CoachView d={coach} />;
   }
   if (kind === "umpire" && ump) {
