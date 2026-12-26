@@ -48,6 +48,9 @@ def harness(tmp_path: Path, **extra: str) -> tuple[Path, dict, Path]:
     for name in ("docker", "ssh", "uv", "curl", "psql", "pg_dump"):
         (bins / name).write_text(SHIM)
         (bins / name).chmod(0o755)
+    # #517：同步腳本在 Mac 上會拒絕；假裝成 Linux 才驗得到後面的流程。
+    (bins / "uname").write_text("#!/bin/sh\necho Linux\n")
+    (bins / "uname").chmod(0o755)
     calls = tmp_path / "calls.jsonl"
     calls.touch()
     home = tmp_path / "home"

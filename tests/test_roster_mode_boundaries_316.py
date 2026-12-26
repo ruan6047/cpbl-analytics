@@ -100,8 +100,11 @@ def _outside_roster(data):
 # 純新增（72 行、刪除 0 行）。區塊之後 84894 bytes 未變、ROSTER_ONLY 區塊未動。
 # 舊值：區塊之前 4cf7b059d22bdf4efdab4b09c5a2fea8dd613890dd2e837c6adb240511c3a876（24717 bytes，origin/main 5c8d725c）。
 # #393 P1A 原席審核通過兩段 Mac 交接差異；#316 本體仍獨立逐位元組比對。
+# #517（需求方裁定 #517 issuecomment-8084194573：Mac 手動同步預設拒絕、只留名單例外；只改「區塊之前」基準、保護不減）：
+# 檔頭註解與 --help 補拒絕說明、停用標記檢查之前新增平台守衛（33893 → 34869 bytes）；區塊之後與 ROSTER_ONLY 區塊未動。
+# 舊值：區塊之前 c618a084b27ea51d3aa82b3dc225dda1cf38d98958de039a3436d5c0473471f4（33893 bytes，origin/main c8dd3a43）。
 OUTSIDE_ROSTER_SHA256 = (
-    "c618a084b27ea51d3aa82b3dc225dda1cf38d98958de039a3436d5c0473471f4",   # 區塊之前（33893 bytes）
+    "44c555444bf6342f00e085adf93f819f2f1973a0d40d9469e03656efa905535a",   # 區塊之前（34869 bytes）
     "0b983ca684dd10ce6c5fe53e74a8bb2b71cc4c20d4fcfb09dd8f852c460237ef",   # 區塊之後（86580 bytes）
 )
 # #316 的成果（ROSTER_ONLY 區塊本身）以 main 上合併後的版本為準：#293 不得改動它。

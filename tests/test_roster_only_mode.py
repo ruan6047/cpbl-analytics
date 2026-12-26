@@ -34,7 +34,8 @@ else: raise SystemExit(99)
 """
 
 
-def harness(tmp_path, mode="insert", **extra):
+def harness(tmp_path, mode="insert", platform="Darwin", **extra):
+    # #517：名單是 Mac 上唯一放行的模式，故整檔預設以假 `uname`＝Darwin 執行。
     scripts = tmp_path / "repo/scripts"
     scripts.mkdir(parents=True)
     script = scripts / "refresh-cpbl-prod.sh"
@@ -49,6 +50,8 @@ def harness(tmp_path, mode="insert", **extra):
     for name in ["docker", "ssh", "uv", "curl"]:
         (bins / name).write_text(SHIM)
         (bins / name).chmod(0o755)
+    (bins / "uname").write_text(f"#!/bin/sh\necho {platform}\n")
+    (bins / "uname").chmod(0o755)
     env = {**os.environ, "PATH": f"{bins}{os.pathsep}{os.environ['PATH']}",
            "LOCAL_DB": "r-fixture-db.invalid", "VPS": "r-fixture.invalid",
            "DEPLOY_PATH": "/not-a-deploy-path", "API_INFO_URL": "https://r-fixture.invalid/info",
@@ -103,7 +106,7 @@ def test_backup_failure_stops_before_write(tmp_path):
 
 
 @pytest.mark.parametrize("extra", [
-    {"SKIP_SCRAPE": ""}, {"ROSTER_ONLY": "yes"}, {"WITH_DETAIL": "1"}, {"LINEUP_ONLY": "1"},
+    {"SKIP_SCRAPE": ""}, {"ROSTER_ONLY": "yes", "platform": "Linux"}, {"WITH_DETAIL": "1"}, {"LINEUP_ONLY": "1"},
     {"POSTSEASON_RESULTS_ONLY": "1"}, {"BACKUP_DIR": ""},
 ])
 def test_guards_exit_64_without_side_effects(tmp_path, extra):
@@ -165,9 +168,11 @@ def test_bad_scope_allowlist_stops_before_any_external_action(tmp_path, scopes):
 
 
 def test_roster_scope_does_not_change_non_roster_mode(tmp_path):
-    r, actions = harness(tmp_path / "scoped", ROSTER_ONLY="", ROSTER_SCOPES="2026:C:AAA011,2026:C:ACN011")
-    baseline, original = harness(tmp_path / "baseline", ROSTER_ONLY="", ROSTER_SCOPES="")
-    assert r.returncode == baseline.returncode and actions == original
+    # 要在 Linux 比：Mac 兩邊都會先被 #517 拒絕，相等就沒有意義。
+    r, actions = harness(tmp_path / "scoped", platform="Linux", ROSTER_ONLY="",
+                         ROSTER_SCOPES="2026:C:AAA011,2026:C:ACN011")
+    baseline, original = harness(tmp_path / "baseline", platform="Linux", ROSTER_ONLY="", ROSTER_SCOPES="")
+    assert r.returncode == baseline.returncode and actions == original and original
 
 
 @pytest.mark.parametrize("mode", ["nochange", "notable"])
