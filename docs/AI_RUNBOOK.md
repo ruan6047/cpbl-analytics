@@ -1152,6 +1152,13 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 | 賽況 | `/games/recent`、`/games/{sno}/live`（含 records/batter_avg/has_tracking/tracking） |
 | 紀錄室 | `/records`、`/records/championships`、`/records/postseason`、`/records/team` |
 
+**資料有沒有跟上，看這幾欄（#477）**
+
+- `/api/info` 的 `prod_sync_stalled`：有一軍場次（例行賽與季後）過了隔天中午還沒有賽果時為 `true`；`results_pending_games` 是場數。延賽、保留、系列分勝負後取消的場次不算。查不到時兩欄都不出現，端點仍回 200。
+- `/api/info` 的 `prod_sync_last_at`、`prod_sync_age_hours`、`last_refresh`，以及 `/api/v1/daily/summary` 的 `freshness.last_refresh`：都來自 `prod-sync` 標記，2026-10-30 起沒有人寫，不能拿來判斷新舊。首頁不顯示。
+- `/api/v1/daily/summary` 的 `freshness.coverage`：首頁用這一格，沒有中午的寬限，當晚打完還沒入庫就會提示。
+- 這些欄位只看得到缺賽果。逐球、打席、分項、進階數據、SABR、二軍停更都看不出來。
+
 ### 本季 [current season]（#490）
 
 - **唯一規則在 `src/cpbl/api/season.py`**：一軍例行賽（`kind_code='A'`）某年的首場日到了（台北日期）才換到那一年；首場日＝該年

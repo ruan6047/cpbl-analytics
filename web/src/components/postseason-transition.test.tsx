@@ -8,14 +8,14 @@ import DailyHub from "./daily-hub.tsx";
 import { PostseasonOverview } from "./postseason-overview.tsx";
 import { NEXT_ANNOUNCED_STATUS, PostseasonNextCard, postseasonGameLabels, postseasonPointer } from "./postseason-next.tsx";
 import {
-  freshnessAxes, gameHref, hasScheduleChange, scheduleChangeCopy, scheduleChanges, summaryWithTeamNames, withScheduleChanges,
+  coverageNotice, gameHref, hasScheduleChange, scheduleChangeCopy, scheduleChanges, summaryWithTeamNames, withScheduleChanges,
   type Coverage, type DailyGame, type DailySummary,
 } from "@/lib/daily-summary.ts";
 import { gameTeamName, teamNamesFromGames, withGameTeamNames } from "@/lib/teams.ts";
 import { POSTSEASON_2026 } from "@/lib/postseason-announcement.ts";
 import { buildPostseasonJourney, type JourneyRow, type SeriesGame } from "@/lib/postseason-journey.ts";
 
-// #268 挑戰賽 → 台灣大賽的首頁轉換與雙軸 freshness。全部是 SYNTHETIC fixture（形狀取自 #268 反例：
+// #268 挑戰賽 → 台灣大賽的首頁轉換與新鮮度。全部是 SYNTHETIC fixture（形狀取自 #268 反例：
 // E4 統一 2:8 兄弟，兄弟實際 2 勝＋規則 1 勝＝3；C1 10/17 17:05 兄弟@味全・大巨蛋），不是公站證據。
 
 const router = { back() {}, forward() {}, push() {}, replace() {}, refresh() {}, hmrRefresh() {}, prefetch() {}, bfcacheId: "test" };
@@ -191,16 +191,13 @@ test("輪詢與 SSR 同一個入口：summaryWithTeamNames 補齊每個區塊且
   assert.deepEqual(s.freshness.coverage, COVERED);
 });
 
-// —— 雙軸 freshness：刷新成功 × 已涵蓋最新完賽 ——
+// —— 首頁新鮮度：只看是否涵蓋最新完賽（#268、#477）——
 
-test("缺 10/12 E4：刷新成功也不得標「資料為最新」，改明示 E4 待更新", () => {
+test("缺 10/12 E4：明示 E4 待更新", () => {
   const s = summary({ coverage: E4_PENDING, lastDone: "2026-10-11" });
-  const axes = freshnessAxes(s.freshness);
-  assert.equal(axes.refresh.label, "最近一次刷新成功");
-  assert.equal(axes.coverage?.label, "1 場賽果待更新");
+  assert.equal(coverageNotice(s.freshness)?.label, "1 場賽果待更新");
   const j = journeyAt("2026-10-13T10:30:00+08:00", E_GAMES.slice(0, 3));
   const t = text(<DailyHub summary={s} calendar={null} postseason={postseasonPointer(j)} />);
-  assert.doesNotMatch(t, /資料為最新/);
   assert.match(t, /1 場賽果待更新 10\/12 季後挑戰賽 No\.4/);
   assert.match(t, /資料更新至 10\/11/);
   assert.doesNotMatch(t, /本季賽程已全部結束/);
@@ -212,48 +209,41 @@ test("沒有季後公告但仍有場次待更新：不得說「本季賽程已�
   assert.match(t, /最新賽果待更新，後續賽程待確認/);
 });
 
-test("刷新成功且已涵蓋：才說「資料為最新」", () => {
-  const axes = freshnessAxes(summary({ coverage: COVERED }).freshness);
-  assert.equal(axes.refresh.label, "資料為最新");
-  assert.equal(axes.coverage, null);
+test("已涵蓋：沒有提示", () => {
+  assert.equal(coverageNotice(summary({ coverage: COVERED }).freshness), null);
 });
 
-test("舊 API 沒有 coverage：視為未確認，不說「資料為最新」", () => {
-  const axes = freshnessAxes(summary({}).freshness);
-  assert.notEqual(axes.refresh.label, "資料為最新");
-  assert.equal(axes.coverage?.label, "最新賽果涵蓋待確認");
+test("舊 API 沒有 coverage：視為未確認", () => {
+  assert.equal(coverageNotice(summary({}).freshness)?.label, "最新賽果涵蓋待確認");
 });
 
-test("同晚即時來源中斷（live_status_unavailable）：不說「資料為最新」，也不灌進待更新場數", () => {
+test("同晚即時來源中斷（live_status_unavailable）：說待確認，不灌進待更新場數", () => {
   const unobserved = { year: 2026, kind_code: "E", game_sno: 4, game_date: "2026-10-12",
                        official_status: "scheduled", reason: "live_status_unavailable" as const };
-  const axes = freshnessAxes(summary({ coverage: {
+  const notice = coverageNotice(summary({ coverage: {
     status: "unknown", taipei_date: "2026-10-12", pending_games: [unobserved] } }).freshness);
-  assert.equal(axes.refresh.label, "最近一次刷新成功");
-  assert.equal(axes.coverage?.label, "最新賽果涵蓋待確認");
+  assert.equal(notice?.label, "最新賽果涵蓋待確認");
   // 與確定待更新的場次並存：只計確定者
-  const mixed = freshnessAxes(summary({ coverage: {
+  const mixed = coverageNotice(summary({ coverage: {
     ...E4_PENDING, pending_games: [...E4_PENDING.pending_games, { ...unobserved, game_sno: 5 }] } }).freshness);
-  assert.equal(mixed.coverage?.label, "1 場賽果待更新");
-  assert.equal(mixed.coverage?.detail, "10/12 季後挑戰賽 No.4");
+  assert.equal(mixed?.label, "1 場賽果待更新");
+  assert.equal(mixed?.detail, "10/12 季後挑戰賽 No.4");
 });
 
-test("官方賽程異動未入庫（official_change_not_ingested，#268 D1）：明示賽程待更新，不說「資料為最新」", () => {
+test("官方賽程異動未入庫（official_change_not_ingested，#268 D1）：明示賽程待更新", () => {
   const change = { year: 2026, kind_code: "C", game_sno: 1, game_date: "2026-10-18",
                    official_status: "unknown", reason: "official_change_not_ingested" as const };
   const s = summary({ coverage: { status: "pending_update", taipei_date: "2026-10-13", pending_games: [change] } });
-  const axes = freshnessAxes(s.freshness);
-  assert.equal(axes.refresh.label, "最近一次刷新成功");
-  assert.equal(axes.coverage?.label, "1 場賽程待更新");
-  assert.equal(axes.coverage?.detail, "10/18 台灣大賽 No.1 賽程異動");
+  const notice = coverageNotice(s.freshness);
+  assert.equal(notice?.label, "1 場賽程待更新");
+  assert.equal(notice?.detail, "10/18 台灣大賽 No.1 賽程異動");
   const t = text(<DailyHub summary={s} calendar={null} postseason={null} />);
-  assert.doesNotMatch(t, /資料為最新/);
   assert.match(t, /1 場賽程待更新 10\/18 台灣大賽 No\.1 賽程異動/);
   // 與完賽待更新並存：計入同一個數字，標籤不把賽程異動說成賽果；日期未知照實顯示「—」。
-  const mixed = freshnessAxes(summary({ coverage: {
+  const mixed = coverageNotice(summary({ coverage: {
     ...E4_PENDING, pending_games: [...E4_PENDING.pending_games, { ...change, game_date: null }] } }).freshness);
-  assert.equal(mixed.coverage?.label, "2 場賽果／賽程待更新");
-  assert.equal(mixed.coverage?.detail, "10/12 季後挑戰賽 No.4、— 台灣大賽 No.1 賽程異動");
+  assert.equal(mixed?.label, "2 場賽果／賽程待更新");
+  assert.equal(mixed?.detail, "10/12 季後挑戰賽 No.4、— 台灣大賽 No.1 賽程異動");
 });
 
 // —— #268 B2：季後頁／日曆讀同一份 daily summary coverage 的官方賽程異動（需求方裁定 6142744045）——
@@ -275,7 +265,7 @@ test("兩頁共用：只取該季 E／C 的 official_change_not_ingested，文�
   const changes = scheduleChanges(s, 2026);
   assert.deepEqual(changes, [{ year: 2026, kind_code: "C", game_sno: 1, game_date: "2026-10-17" }]);
   assert.deepEqual(scheduleChangeCopy(changes), { label: "1 場賽程待更新", detail: "10/17 台灣大賽 No.1 賽程異動" });
-  const home = freshnessAxes(changeSummary([C1_CHANGE]).freshness).coverage!;
+  const home = coverageNotice(changeSummary([C1_CHANGE]).freshness)!;
   assert.equal(`${home.label} ${home.detail}`, "1 場賽程待更新 10/17 台灣大賽 No.1 賽程異動", "與首頁字串一致");
   assert.deepEqual(scheduleChanges(null, 2026), [], "summary 取不到＝不顯示");
   assert.equal(scheduleChangeCopy([]), null);
@@ -311,12 +301,4 @@ test("季後頁：已有 C1 正式列時該列另標賽程待更新；拿掉兩�
   assert.match(after, /賽程待更新/);
   assert.equal(after.replace(HEADER_NOTE, "").replace(ROW_NOTE, ""), before);
   assert.match(before, /下一場詳情/, "前提：#238 下一場入口有渲染且未被改動");
-});
-
-test("刷新失敗與涵蓋分立：已涵蓋但刷新失敗仍照實說刷新失敗", () => {
-  const s = summary({ coverage: COVERED });
-  s.freshness.last_refresh = { ...s.freshness.last_refresh, ok: false, status: "failed" };
-  const axes = freshnessAxes(s.freshness);
-  assert.equal(axes.refresh.label, "最近一次刷新失敗");
-  assert.equal(axes.coverage, null);
 });

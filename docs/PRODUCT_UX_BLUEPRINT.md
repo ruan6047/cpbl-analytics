@@ -420,8 +420,9 @@ ML 使用：UMP 模型不進公開 UI；count-aware run-value 只保留研究元
 - 基本賽事、官方進階、逐球 tracking、模型 artifact 各有自己的日期與 availability。
 - `unknown`、`pending`、`no_equipment`、`source_missing`、`source_error` 不得共用同一句文案。
 - 每個模型結果同區顯示 trained-through／model span；不要求使用者到頁尾找限制。
-- 營運目標是恢復 launchd 白天自動排程；手動 `scrape-daily.sh`／refresh 是故障 fallback，不是長期主要流程。
-- 首頁 freshness 是安全網而非排程替代品：必須讓使用者辨識資料日期，也必須讓維護者能 fail fast 發現排程未跑、爬取失敗或同步未完成。
+- 每日更新由 VPS 與樹莓派執行（#393），Mac 不再寫正式庫。
+- 首頁平常只寫「資料更新至 M/D」；有比賽打完卻缺賽果時，才加「N 場賽果待更新」與場次。不顯示刷新狀態與刷新時間，那是維護資訊（需求方 2026-12-26 裁定，#477）。
+- 缺賽果的通知由維護端檢查負責，不靠首頁文字。首頁與檢查都只看得到缺賽果，看不出逐球、分項、進階數據停更。
 
 ### 8.2 數據語言
 

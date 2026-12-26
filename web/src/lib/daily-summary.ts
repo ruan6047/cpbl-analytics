@@ -53,7 +53,8 @@ export type DailyGame = {
 
 export type AxisStatus = { status: string; reason: string | null };
 
-export type RefreshStatus = "fresh" | "stale" | "failed" | "unknown" | "source_error";
+/** 刷新標記的狀態。標記自 2026-10-30 起沒有人寫（#477），畫面不讀它；資料有沒有跟上看 `coverage`。 */
+export type RefreshStatus = "fresh" | "failed" | "unknown" | "source_error";
 
 export type LastRefresh = {
   at: string | null;
@@ -143,7 +144,7 @@ export type DailySummary = {
     as_of: string;
     last_completed_game_date: string | null;
     last_refresh: LastRefresh;
-    /** 舊版 API 沒有這一格：缺席一律視為 unknown（不得因此說「資料為最新」）。 */
+    /** 舊版 API 沒有這一格：缺席一律視為 unknown。 */
     coverage?: Coverage;
     unresolved_games: (DailyGame & { status: string })[];
   };
@@ -302,31 +303,13 @@ export function resolvePregameFromDaily(
   }
 }
 
-// —— freshness 文案（各 status 分立；tone 對映 StatusBadge）——
+// —— freshness 文案（tone 對映 StatusBadge）——
 
 export type FreshnessTone = "done" | "warn" | "scheduled";
 
-export const REFRESH_COPY: Record<RefreshStatus, { label: string; tone: FreshnessTone }> = {
-  fresh: { label: "資料為最新", tone: "done" },
-  stale: { label: "資料可能落後排程", tone: "warn" },
-  failed: { label: "最近一次刷新失敗", tone: "warn" },
-  unknown: { label: "尚無刷新紀錄", tone: "scheduled" },
-  source_error: { label: "刷新來源異常", tone: "warn" },
-};
-
-export function refreshCopy(status: RefreshStatus): { label: string; tone: FreshnessTone } {
-  return REFRESH_COPY[status] ?? REFRESH_COPY.unknown;
-}
-
-// —— #268 雙軸 freshness：刷新成功 × 已涵蓋最新完賽 ——
-//
-// 反例：10/12 E4 已完賽、正式資料仍停在 E3，刷新紀錄卻是成功——舊版徽章只看刷新紀錄，於是
-// 「資料為最新」印在缺一場的畫面上。修法是把兩件事拆成兩個徽章，且**只有兩軸都綠**才可用
-// 「資料為最新」這句話；任一軸未達就各自照實說，不互相掩蓋。
-
+// 首頁只說「資料更新至哪一天」與「缺哪幾場」（#268、#477）。刷新成功與否、幾點刷新都不是資料有沒有跟上：
+// 10/12 E4 已完賽而正式資料停在 E3 時，刷新紀錄照樣是成功。
 export const COVERAGE_COPY = {
-  /** 刷新成功但未涵蓋（或無法確認涵蓋）時，刷新軸改用這句——它只陳述刷新本身。 */
-  refreshOk: "最近一次刷新成功",
   unknown: "最新賽果涵蓋待確認",
   pendingPrefix: "賽果待更新",
   /** 待更新者全是官方賽程異動時（#268 D1），不得說成「賽果」。 */
@@ -347,12 +330,6 @@ export function postseasonKindLabel(kind: string): string | null {
   return kind === "E" || kind === "C" ? KIND_LABEL[kind] : null;
 }
 
-export type FreshnessAxes = {
-  refresh: { label: string; tone: FreshnessTone };
-  /** covered 時為 null（刷新軸那一句「資料為最新」已涵蓋兩軸）。 */
-  coverage: { label: string; tone: FreshnessTone; detail: string | null } | null;
-};
-
 /** 待更新場次一句話：「10/12 季後挑戰賽 No.4」；多場以「、」相接。 */
 const UNKNOWN_REASONS: ReadonlySet<CoveragePendingReason> = new Set([
   "official_status_unknown", "live_status_unavailable"]);
@@ -369,26 +346,19 @@ export function coveragePendingText(coverage: Coverage | undefined): string | nu
     + (g.reason === "official_change_not_ingested" ? ` ${COVERAGE_COPY.changeSuffix}` : "")).join("、");
 }
 
-export function freshnessAxes(freshness: DailySummary["freshness"]): FreshnessAxes {
+/** 首頁「資料更新至」旁的提示；已涵蓋最新完賽時回 null，什麼都不說。 */
+export function coverageNotice(freshness: DailySummary["freshness"]):
+    { label: string; tone: FreshnessTone; detail: string | null } | null {
   const status: CoverageStatus = freshness.coverage?.status ?? "unknown";
-  const base = refreshCopy(freshness.last_refresh.status);
-  const refresh = freshness.last_refresh.status === "fresh" && status !== "covered"
-    ? { label: COVERAGE_COPY.refreshOk, tone: "done" as const }
-    : base;
-  if (status === "covered") return { refresh, coverage: null };
-  if (status === "pending_update") {
-    const detail = coveragePendingText(freshness.coverage);
-    const pending = pendingOnly(freshness.coverage);
-    const count = pending.length;
-    const changes = pending.filter((g) => g.reason === "official_change_not_ingested").length;
-    const prefix = changes === 0 ? COVERAGE_COPY.pendingPrefix
-      : changes === count ? COVERAGE_COPY.schedulePendingPrefix : COVERAGE_COPY.mixedPendingPrefix;
-    return {
-      refresh,
-      coverage: { label: `${count > 0 ? `${count} 場` : ""}${prefix}`, tone: "warn", detail },
-    };
-  }
-  return { refresh, coverage: { label: COVERAGE_COPY.unknown, tone: "scheduled", detail: null } };
+  if (status === "covered") return null;
+  if (status !== "pending_update") return { label: COVERAGE_COPY.unknown, tone: "scheduled", detail: null };
+  const pending = pendingOnly(freshness.coverage);
+  const count = pending.length;
+  const changes = pending.filter((g) => g.reason === "official_change_not_ingested").length;
+  const prefix = changes === 0 ? COVERAGE_COPY.pendingPrefix
+    : changes === count ? COVERAGE_COPY.schedulePendingPrefix : COVERAGE_COPY.mixedPendingPrefix;
+  return { label: `${count > 0 ? `${count} 場` : ""}${prefix}`, tone: "warn",
+           detail: coveragePendingText(freshness.coverage) };
 }
 
 // —— #268 B2：季後頁與日曆讀同一份 coverage 的「官方賽程異動」（需求方裁定 6142744045）——
@@ -464,31 +434,6 @@ export function taipeiParts(iso: string | null): { date: string; time: string } 
 
 /** 台北時刻 `HH:mm`（賽中卡的「最後更新」共用）。 */
 export const taipeiTime = (iso: string | null): string | null => taipeiParts(iso)?.time ?? null;
-
-/** `YYYY-MM-DD` 的前一天。純字串／UTC 算術，不碰執行環境時區。 */
-function previousDay(ymd: string): string | null {
-  const ms = Date.parse(`${ymd}T00:00:00Z`);
-  return Number.isFinite(ms) ? new Date(ms - 86_400_000).toISOString().slice(0, 10) : null;
-}
-
-/** 最近一次刷新 → 「今日 10:12 刷新」／「昨日 10:12 刷新」／「08/05 10:12 刷新」。
- *
- *  **刻意不用「N 小時前」**：排程是每日 10:10 一班，所以隔天清晨顯示「20 小時前」是完全
- *  正常的狀態，卻與旁邊「資料為最新」的徽章讀起來互相矛盾；而那個數字幾乎永遠很大，
- *  大到多少都不代表任何事。維護者要回答的是「今天那班跑了沒」——是非題，不是時數。
- *
- *  落後與否仍由 `refreshCopy` 的 status 徽章承載（後端 `STALE_AFTER_HOURS = 24`），
- *  這一句永遠是中性灰字，只陳述時刻。
- *
- *  今日／昨日以 `freshness.as_of` 為基準（同一份 response 裡的日期），不用瀏覽器時鐘：
- *  一來 SSR 與 hydration 必然一致，二來與頁面其他地方的日期推導同源。 */
-export function refreshAtText(at: string | null, asOf: string): string | null {
-  const parts = taipeiParts(at);
-  if (!parts) return null;
-  if (parts.date === asOf) return `今日 ${parts.time} 刷新`;
-  if (parts.date === previousDay(asOf)) return `昨日 ${parts.time} 刷新`;
-  return `${shortDate(parts.date)} ${parts.time} 刷新`;
-}
 
 // —— 一般顯示 helper ——
 

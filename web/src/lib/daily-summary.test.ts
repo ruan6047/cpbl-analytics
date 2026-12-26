@@ -5,14 +5,11 @@ import {
   resolvePregameFromDaily,
   pregameServingNotice,
   homePregameNotice,
-  refreshCopy,
-  refreshAtText,
   taipeiParts,
   taipeiTime,
   shortDate,
   slateDistanceText,
   gameHref,
-  REFRESH_COPY,
   dailySummaryQuery,
   liveAgeSeconds,
   liveInterrupt,
@@ -38,7 +35,6 @@ import {
   type DailyGame,
   type DailyGamePregame,
   type DailySummary,
-  type RefreshStatus,
   type TodayGame,
   type TodayLive,
   type TodaySlate,
@@ -88,31 +84,7 @@ test("缺 pregame 欄位（latest 場次或二軍）→ unsupported，不擲錯"
   assert.equal(resolvePregameFromDaily(null, 2025).status, "unsupported");
 });
 
-// —— freshness 文案：各 status 分立（§8.1 不得共用同一句）——
-
-test("五個 refresh status 的文案兩兩不同", () => {
-  const statuses: RefreshStatus[] = ["fresh", "stale", "failed", "unknown", "source_error"];
-  const labels = statuses.map((s) => refreshCopy(s).label);
-  assert.equal(new Set(labels).size, labels.length, "freshness 文案不得共用");
-});
-
-test("refreshCopy 未知值退回 unknown 文案", () => {
-  assert.equal(refreshCopy("bogus" as RefreshStatus).label, REFRESH_COPY.unknown.label);
-});
-
-test("刷新時刻用絕對時間，不用「N 小時前」", () => {
-  // 排程是每日 10:10 一班，所以隔天清晨「20 小時前」是完全正常的狀態，卻與旁邊
-  // 「資料為最新」讀起來互相矛盾；而那個數字幾乎永遠很大，大到多少都不代表任何事。
-  // 維護者要回答的是「今天那班跑了沒」——是非題，不是時數。
-  assert.equal(refreshAtText("2026-08-07T02:12:00+00:00", "2026-08-07"), "今日 10:12 刷新");
-  assert.equal(refreshAtText("2026-08-06T02:12:00+00:00", "2026-08-07"), "昨日 10:12 刷新");
-  // 更早的日期不再用「N 天前」，直接給日期——落後多久由旁邊的 status 徽章負責表達。
-  assert.equal(refreshAtText("2026-08-05T02:12:00+00:00", "2026-08-07"), "08/05 10:12 刷新");
-  assert.equal(refreshAtText(null, "2026-08-07"), null);
-  assert.equal(refreshAtText("garbage", "2026-08-07"), null);
-});
-
-test("**紅線**：刷新時刻釘死台北時區，不吃執行環境時區", () => {
+test("**紅線**：時刻釘死台北時區，不吃執行環境時區", () => {
   // 本專案容器沒設 TZ（python:slim 與 node 皆預設 UTC），瀏覽器是台北。用預設時區
   // 格式化會讓 SSR 與 hydration 印出不同字串——LiveCard 曾為此改成掛載後才渲染。
   const iso = "2026-08-07T02:12:00+00:00";     // ＝台北 10:12
@@ -123,8 +95,8 @@ test("**紅線**：刷新時刻釘死台北時區，不吃執行環境時區", (
   assert.equal(taipeiTime("2026-08-07T10:12:00+08:00"), "10:12");
   assert.equal(taipeiTime("2026-08-06T22:12:00-04:00"), "10:12");
 
-  // 跨日界：UTC 前一天的深夜＝台北的隔天清晨，今日／昨日必須依台北曆日判定。
-  assert.equal(refreshAtText("2026-08-06T20:30:00+00:00", "2026-08-07"), "今日 04:30 刷新");
+  // 跨日界：UTC 前一天的深夜＝台北的隔天清晨。
+  assert.deepEqual(taipeiParts("2026-08-06T20:30:00+00:00"), { date: "2026-08-07", time: "04:30" });
   assert.equal(taipeiTime(null), null);
   assert.equal(taipeiParts("garbage"), null);
 });

@@ -44,7 +44,7 @@ class _FakeDb:
                 return self.last_sync
             if "max(game_date)" in sql or "max(refreshed_at)" in sql:
                 return None
-            if "cv_metrics" in sql:
+            if "cv_metrics" in sql or "json_agg" in sql:
                 return None
             if sql == "SELECT count(*) FROM cpbl.games":
                 return self.games
@@ -99,7 +99,9 @@ def test_metrics_names_unchanged_by_cache(fake_db) -> None:
 
 
 def test_prod_sync_age_is_recomputed_at_request_time(fake_db, monkeypatch) -> None:
-    """``prod_sync_age_hours``／``stalled`` 的語意是「現在距上次同步」：不得隨快取凍結。"""
+    """``prod_sync_age_hours`` 的語意是「現在距上次同步」：不得隨快取凍結。
+
+    #477：``stalled`` 只看缺賽果，標記變舊不得讓它翻成 True。"""
     fake_db.last_sync = datetime.now(UTC) - timedelta(hours=35, minutes=59)
     info.start_cache()
     first = info.info()["metrics"]
@@ -107,7 +109,8 @@ def test_prod_sync_age_is_recomputed_at_request_time(fake_db, monkeypatch) -> No
     later = datetime.now(UTC) + timedelta(minutes=2)
     monkeypatch.setattr(info, "_utcnow", lambda: later)
     second = info.info()["metrics"]
-    assert second["prod_sync_stalled"] is True
+    assert second["prod_sync_age_hours"] > info.PROD_SYNC_STALL_AFTER_HOURS
+    assert second["prod_sync_stalled"] is False
     assert second["prod_sync_age_hours"] > first["prod_sync_age_hours"]
     assert second["prod_sync_last_at"] == first["prod_sync_last_at"]
 
