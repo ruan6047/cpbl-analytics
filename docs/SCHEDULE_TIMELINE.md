@@ -1,15 +1,18 @@
-# 排程時間線（launchd）
+# 排程時間線（Mac launchd、VPS、GitHub）
 
-本文件說明本機 launchd 排程各自服務什麼事件、為什麼落在現在的時刻、占用哪些資源，以及任務什麼時候真的需要等排程。來源卡：[#400](https://github.com/ruan6047/cpbl-analytics/issues/400)。#393 把排程搬到 VPS 之後，改的也是這一份，不另開新檔。
+本文件說明各排程服務什麼事件、為什麼落在現在的時刻、占用哪些資源，以及任務什麼時候真的需要等排程。來源卡：[#400](https://github.com/ruan6047/cpbl-analytics/issues/400)。#393 把排程搬到 VPS 之後，改的也是這一份，不另開新檔。
 
 > **Mac 不再同步正式站（#517）**：下文 `com.cpbl.*` 各排程寫到「同步正式站」「寫正式站」「反映到正式站」的地方，都是停用前的行為。
 > 現在在 Mac 上執行每日鏈或晚間鏈，不論手動或 `launchctl kickstart`，資料最多只寫進本機庫；走到同步時會被拒絕。每日鏈的退出碼見 Runbook §3〈本機每日爬取〉；晚間鏈走到同步時會停機並需人工清除，不要在 Mac 上手動跑它來補正式站。
-> 正式站資料由 VPS／樹莓派寫入（1.7），不要等或觸發 Mac 排程來更新正式站。各排程的其他現況由 [#477](https://github.com/ruan6047/cpbl-analytics/issues/477) 更新。
+> 正式站資料由 VPS／樹莓派寫入（1.7），不要等或觸發 Mac 排程來更新正式站。
+>
+> **Mac 上還在跑的只有 `schedule-watchdog`（1.4）與 `alert-watch`（1.6）。** 每日鏈、兩個週跑與晚間鏈（1.1、1.2、1.3、1.5）已停用（#393），registry 登記為 `expected_installed: false`；那四節保留停用前的行為，供回復與對照。
+> 正式站沒更新時誰會知道，見 Runbook §11〈正式站沒更新時，誰會知道〉。
 
 ## 0. 用途與單一來源規則
 
 - **時刻只住一處**：launchd 的觸發時刻、間隔與 healthchecks 期限，一律以 `scripts/schedule-registry.json`（下稱 registry）為準；registry 以外的程式內時窗，以程式常數為準。
-- **VPS 與 GitHub 的時刻**：賽季寫入 lane 以 `ops/vps/season-lane/*.timer` 的 `OnCalendar` 為準，日期提醒以 `.github/workflows/season-reminders.yml` 的 `cron` 為準；兩者都不登記在 registry（見 1.7、1.8）。
+- **VPS 與 GitHub 的時刻**：賽季寫入 lane 以 `ops/vps/season-lane/*.timer` 的 `OnCalendar` 為準，GitHub 的檢查與提醒以 `.github/workflows/season-reminders.yml`、`results-check.yml` 的 `cron` 為準；都不登記在 registry（見 1.7–1.9）。
 - **本文件不寫數值**：每個排程只寫 registry 欄位路徑（例：`jobs[label=com.cpbl.scrape-daily].cadence`）或常數名稱（例：`src/cpbl/ingest/postseason_evening.py::DAILY_GUARD`）。可以出現的數字只有研究量到的觀測值，而且必須附 R1／R2 的固定版本連結；那些是歷史證據，不是排程設定。
 - **其他文件只引用本文件**：`docs/AI_RUNBOOK.md` 的排程段、`.wf/cpbl-local.md`、Claude 記憶都不再自己寫排程時刻。Runbook 中的程式內時窗屬於行為規格，保留原文（[#400 裁定 D3](https://github.com/ruan6047/cpbl-analytics/issues/400#issuecomment-6543888486)）。
 - **證據來源**（固定版本）：
@@ -39,7 +42,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 
 每個排程固定五欄：registry 欄位路徑、服務的事件、選這個時刻的理由、資源足跡、失敗或缺席時誰會看見。事件代號 E1–E6 見 R1 §3。
 
-### 1.1 `com.cpbl.scrape-daily`（每日鏈）
+### 1.1 `com.cpbl.scrape-daily`（每日鏈；已停用）
 
 - **registry 欄位**：`jobs[label=com.cpbl.scrape-daily].cadence`；外部期限 `.alert.schedule`、`.alert.grace_minutes`、`.alert.deadline`。
 - **服務的事件**：前一晚的完賽、box／livelog、stats 累計與逐球入庫，並同步正式站（E1–E3；同步已停用，見檔首）。開頭依日型閘門（`src/cpbl/ingest/daily_gate.py`，#364）分流 full／light／sync_only／skip；聯盟收官後略過已收官軍別的爬蟲（#391，`src/cpbl/season_close.py`）。
@@ -50,7 +53,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
   - 正在忙的訊號：refresh lock 存在；`logs/last-launchd-status.json`（只由 launchd 更新）或 `logs/last-status.json` 的 `state=running`。
 - **誰會看見失敗**：healthchecks check `daily`（registry `.alert`；失敗立即、缺席或延後在 `.alert.deadline`）；`schedule-watchdog` 依 `logs/schedule-history/com.cpbl.scrape-daily.jsonl` 判週期缺席。手動 fallback 不送 `daily` ping（Runbook §11.1）。
 
-### 1.2 `com.cpbl.weekly-game-pitches`（逐球週跑）
+### 1.2 `com.cpbl.weekly-game-pitches`（逐球週跑；已停用）
 
 - **registry 欄位**：`jobs[label=com.cpbl.weekly-game-pitches].cadence`。
 - **服務的事件**：stats 逐球的晚發布與賽後修正（E4）；每週全季重跑一次，使修正最遲在一個週期內收斂（腳本檔頭）。
@@ -59,7 +62,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
   - 正在忙的訊號：refresh lock；`logs/last-weekly-pitches.json`。
 - **誰會看見失敗**：`schedule-watchdog`（`logs/schedule-history/com.cpbl.weekly-game-pitches.jsonl`）。registry 沒有 healthchecks 段。
 
-### 1.3 `com.cpbl.weekly-box-revisions`（box 週跑）
+### 1.3 `com.cpbl.weekly-box-revisions`（box 週跑；已停用）
 
 - **registry 欄位**：`jobs[label=com.cpbl.weekly-box-revisions].cadence`。
 - **服務的事件**：www box 在賽後數天以上才出現的官方修正，也是 box、livelog、scoreboard 晚期修訂的主要觀測者（E5〔M6〕〔M7〕）。深抓窗的長度見 `run_refresh_box_deep` 模組 docstring。
@@ -71,13 +74,13 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 ### 1.4 `com.cpbl.schedule-watchdog`（缺席偵測）
 
 - **registry 欄位**：`jobs[label=com.cpbl.schedule-watchdog].cadence`；plist 另有 RunAtLoad（registry `effective_from_evidence`）。
-- **服務的事件**：判定其他登記 job「上一個週期跑了沒」。它判的是週期，不是時刻（`scripts/schedule_watch.py` 檔頭）。
+- **服務的事件**：判定登記為要安裝的 job「上一個週期跑了沒」，並核對停用的四支沒有被載回來（載回來報 `REGISTRY_CONFLICT`）；另讀正式站 `/api/info` 有沒有缺賽果（報 `B_STALLED`）。它判的是週期，不是時刻（`scripts/schedule_watch.py` 檔頭）。
 - **選這個時刻的理由**：時刻不影響判定正確性，只決定「異常當天多久被看見」（R1 §4.4〔M10〕）。它不是用來等前面的排程跑完；若目標 job 仍在 running，依設計不指控，隔天再判。
 - **資源足跡**：不取 refresh lock、不連 www、不連本機 DB（R1 §8）；讀 registry、plist、`launchctl`、狀態檔與歷史，送 macOS 通知。
   - 執行紀錄：`logs/schedule-watchdog/last-run.json`、`logs/schedule-history/com.cpbl.schedule-watchdog.jsonl`。
 - **誰會看見失敗**：自己寫歷史供「開機了但偵測器沒跑」的自證；通知被專注模式擋下時，`logs/schedule-alert.json` 會印在每次 pytest header（registry `expected_installed_reason`）。
 
-### 1.5 `com.cpbl.postseason-evening`（晚間鏈）
+### 1.5 `com.cpbl.postseason-evening`（晚間鏈；已停用）
 
 - **registry 欄位**：`jobs[label=com.cpbl.postseason-evening].cadence`（`kind=interval`，不做週期缺席判定）。
 - **服務的事件**：A／E／C 有排定場的夜晚，官方完賽或新賽程要在同一晚反映到正式站（Runbook §10；同步已停用，見檔首）。「一晚」的界線由 `postseason_evening.night_of` 決定，沿用 `DAILY_GUARD` 起點與 `BLOCK_RELEASE_AT`。
@@ -95,7 +98,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 - **選這個時刻的理由**：固定間隔觀測；`services` 只有在 Mac 完全醒著、兩次觀測之間沒睡、連續確認時才送 `/fail`，所以 Mac 睡著不誤報（registry `.alert.note`）。
 - **資源足跡**：不取 refresh lock、不連 DB、不動容器、不改晚間鏈檔（Runbook §11.2）；讀 `pmset`、`sysctl`、`docker inspect`，對 healthchecks 送 ping 與 Management API 請求。
   - 狀態：`logs/alert-watch/state.json`；`logs/launchd-alert-watch.out.log`。
-- **誰會看見失敗**：watcher 本身沒裝或壞掉時沒有遠端訊號；`schedule-watchdog` 報 `JOB_NOT_INSTALLED`，Mac 整天沒醒則由 `daily` 的沉默告警涵蓋（Runbook §11.2 殘餘風險）。
+- **誰會看見失敗**：watcher 本身沒裝或壞掉時沒有遠端訊號；`schedule-watchdog` 報 `JOB_NOT_INSTALLED`，Mac 整天沒醒原本由 `daily` 的沉默告警涵蓋，每日鏈停用後沒有替代（Runbook §11.2 殘餘風險）。
 
 ### 1.7 `cpbl393-vps-season-daily`、`cpbl393-vps-weekly-pitches`（VPS 賽季寫入 lane，#393／#478）
 
@@ -115,6 +118,15 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 - **資源足跡**：只讀正式站公開 API；到期時開一張 Issue，同一件事只開一次。
 - **誰會看見失敗**：查不到資料時工作流程變紅，由 GitHub 通知。repo 連續 60 天沒有活動時，GitHub 會停用排程，要人手動恢復。
 
+### 1.9 `results-check`（GitHub Actions 缺賽果檢查，#477）
+
+- **時刻欄位**：`.github/workflows/results-check.yml` 的 `cron`。判準在 `scripts/results_check.py`。
+- **服務的事件**：一軍比賽（例行賽與季後）過了隔天中午，正式站還沒有賽果。延賽、保留、系列分勝負後取消的場次不算。
+- **選這個時刻的理由**：在 VPS 每日更新與中午的寬限之後，並與日期提醒錯開。
+- **資源足跡**：只讀正式站公開 API。缺賽果時開一張 Issue 指派給 repo 擁有者，同一場只通知一次；補齊後自動留言並關閉，只動自己開的 Issue。
+- **誰會看見失敗**：查不到資料時工作流程變紅，由 GitHub 通知。60 天停用的限制同 1.8。
+- **看不到的**：逐球、打席、分項、進階數據、SABR、二軍與賽程停更。
+
 ---
 
 ## 2. 休季
@@ -122,6 +134,9 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 休季的行為都來自動作條件與收官判定，不靠 bootout（registry `_readme`；#365）。收官判定只在 `src/cpbl/season_close.py`（#391），會一直維持到新球季第一場比賽完賽，或需求方先執行開季切回（#392，做法見 Runbook §3〈開季切回〉）。
 
 VPS 的賽季寫入 lane 休季時照常觸發，沒有可處理的場次就不寫、退出碼 0；沒有當年授權則回 `held_no_policy`。
+GitHub 的缺賽果檢查休季時照常執行，沒有未定案的場次就不開 Issue。
+
+下表的每日鏈、兩個週跑與晚間鏈是停用前的行為；現在只有 `schedule-watchdog` 與 `alert-watch` 會跑。
 
 | 排程 | 休季行為 | 告警語意 |
 |---|---|---|
@@ -138,7 +153,7 @@ VPS 的賽季寫入 lane 休季時照常觸發，沒有可處理的場次就不�
 
 ## 3. 隱含耦合（改時刻或搬遷時必須一起改）
 
-每日鏈的時刻至少和以下幾處耦合，改其中一處就要在同一個變更裡改其他處（PLAN O5）：
+每日鏈已停用；要恢復或改時刻時仍照本節。每日鏈的時刻至少和以下幾處耦合，改其中一處就要在同一個變更裡改其他處（PLAN O5）：
 
 - plist `scripts/com.cpbl.scrape-daily.plist` 的 `StartCalendarInterval`（`schedule_watch.py` 會逐欄比對，不一致即 `REGISTRY_INVALID`）。
 - registry `jobs[label=com.cpbl.scrape-daily].cadence`、`.alert.schedule`、`.alert.grace_minutes`、`.alert.deadline`。
@@ -171,6 +186,7 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 - 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`）與 `launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily`。兩者都不更新正式站（#517）；只更新本機庫用 `SYNC_PROD=0`。
 - 兩個週跑：Runbook §3 各節的 `launchctl kickstart -k`。
 - 晚間鏈、watchdog、alert-watch：Runbook 沒有列手動觸發入口，本文件不新增。
+- 缺賽果檢查：`python3 scripts/results_check.py`，或在 GitHub 手動執行 `Results check`；兩者都只試跑，不動 Issue。
 
 **手動觸發仍要遵守**：
 
@@ -204,5 +220,5 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 
 ## 7. 最後核對
 
-- 日期：2026-10-31（#400 執行階段）。
-- registry git blob：`47762ab8c5c91f09f97d90f61ed340cc05b5651a`（`git rev-parse HEAD:scripts/schedule-registry.json`）。registry 改版後，請重新核對 §1 的欄位路徑仍存在，並更新本節。
+- 日期：2026-12-26（#477）。核對範圍：§0、§1 的安裝狀態、§1.4、§1.9 與 §2；其餘沿用 2026-10-31（#400）的核對。
+- registry 改版後，請重新核對 §1 的欄位路徑仍存在，並更新本節。核對當下的版本用 `git log -1 --format=%h -- scripts/schedule-registry.json` 查。

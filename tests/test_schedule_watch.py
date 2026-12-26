@@ -440,14 +440,25 @@ def _api_fixture(tmp_path: Path, metrics: dict) -> str:
 def test_mutation_production_stall_is_reported(tmp_path: Path) -> None:
     job = _job("com.cpbl.daily", DAILY, history_from="2026-08-15")
     repo, registry = _build_repo(tmp_path, [job])
-    api = _api_fixture(tmp_path, {"prod_sync_stalled": True, "prod_sync_age_hours": 51.2,
-                                  "prod_sync_last_at": "2026-08-13T10:40:00+08:00",
-                                  "prod_sync_stall_after_h": 36})
+    api = _api_fixture(tmp_path, {"prod_sync_stalled": True, "results_pending_games": 2,
+                                  "prod_sync_age_hours": 1371.4,
+                                  "prod_sync_last_at": "2026-10-30T10:16:58+08:00"})
     report = _evaluate(repo, registry, "2026-08-15T21:10:00+0800", api_url=api)
 
     assert "B_STALLED" in _verdicts(report)
+    assert report["exit_code"] == sw.EXIT_B_STALLED == 8
+    assert "正式站缺賽果" in report["message"] and "2 場" in report["message"]
+    assert "1371.4" not in report["message"], "停用的標記不得再出現在訊息裡（#477）"
+
+
+def test_production_stall_without_a_count_is_still_reported(tmp_path: Path) -> None:
+    """正式站還是舊版時沒有場數：照報，但說明可能只是舊標記。"""
+    job = _job("com.cpbl.daily", DAILY, history_from="2026-08-15")
+    repo, registry = _build_repo(tmp_path, [job])
+    report = _evaluate(repo, registry, "2026-08-15T21:10:00+0800",
+                       api_url=_api_fixture(tmp_path, {"prod_sync_stalled": True}))
     assert report["exit_code"] == sw.EXIT_B_STALLED
-    assert "51.2" in report["message"]
+    assert "None" not in report["message"] and "舊標記" in report["message"]
 
 
 def test_production_healthy_is_silent(tmp_path: Path) -> None:
@@ -1254,16 +1265,19 @@ def test_interval_cadence_drift_and_unregistered_ops_plist_alarm_the_registry(tm
 
 
 MAKING_RULING = "6160858879"   # 「製作啟用包」的裁定，不是啟用授權本身
+STOP_EVIDENCE = "7210934512"   # #393 結案留言：每日與晚間更新改由 VPS／樹莓派執行，Mac 排程停用
 
 
 def _evening_registration_problems(job: dict) -> list[str]:
-    """晚間 job 登記只有兩種合法形狀（#268 審核二 F1）：
+    """晚間 job 登記只有三種合法形狀（#268 審核二 F1；#477 加第三種）：
 
     * **休眠**（授權前）：`expected_installed=false` 且 `effective_from=null`。未授權卻被安裝由偵測器
       執行期報 REGISTRY_CONFLICT（見 test_dormant_interval_job_is_silent_and_unauthorised_install_is_a_conflict）。
     * **已授權啟用**（操作包 §1.3 的 PR）：`expected_installed=true`、`effective_from` 為不早於
       `history_from` 的日期，且 `expected_installed_reason` 引用需求方**啟用授權**留言
       `issuecomment-<id>`（不得只引製作裁定 6160858879）。
+    * **已停用**（#477）：`expected_installed=false`、保留 `effective_from`（`scripts/jobs.py` 的 Linux 模式仍讀它），
+      且 `expected_installed_reason` 引用停用依據 STOP_EVIDENCE。
 
     其他（半翻轉、無授權來源的翻轉、非 bool）一律是問題——CI 擋的是「沒有授權來源的翻轉」，
     不是「翻轉本身」，所以核定的啟用 PR 能綠。"""
@@ -1275,16 +1289,16 @@ def _evening_registration_problems(job: dict) -> list[str]:
     if job.get("status_path") != "logs/last-postseason-evening.json":
         problems.append("status_path 必須是晚間鏈的最終狀態檔")
     installed, effective = job.get("expected_installed"), job.get("effective_from")
+    refs = set(re.findall(r"issuecomment-(\d+)", job.get("expected_installed_reason") or ""))
     if installed is False:
-        if effective is not None:
-            problems.append("休眠宣告不得帶 effective_from（半翻轉）")
+        if effective is not None and STOP_EVIDENCE not in refs:
+            problems.append("不安裝卻帶 effective_from：不是休眠，也沒有引用停用依據")
     elif installed is True:
         if not effective:
             problems.append("啟用須填 effective_from（實際 bootstrap 日）")
         elif datetime.fromisoformat(effective).date() < datetime.fromisoformat(job["history_from"]).date():
             problems.append("effective_from 不得早於 history_from")
-        refs = set(re.findall(r"issuecomment-(\d+)", job.get("expected_installed_reason") or ""))
-        if not refs - {MAKING_RULING}:
+        if not refs - {MAKING_RULING, STOP_EVIDENCE}:
             problems.append("啟用須引用需求方啟用授權留言 issuecomment-<id>（不是製作裁定）")
     else:
         problems.append("expected_installed 必須是 bool")
@@ -1326,22 +1340,22 @@ def test_unauthorised_or_half_flips_are_caught(overrides: dict) -> None:
     assert _evening_registration_problems(_activation_pr(_shipped_evening_job(), **overrides))
 
 
-def test_dormant_registration_must_not_carry_an_effective_date() -> None:
-    assert _evening_registration_problems({**_shipped_evening_job(), "expected_installed": False,
-                                           "effective_from": "2026-10-16"})
+@pytest.mark.parametrize("reason", [None, "先關掉", f"依 issuecomment-{MAKING_RULING}"])
+def test_an_uninstalled_registration_with_a_date_needs_the_stop_evidence(reason) -> None:
+    assert _evening_registration_problems({**_shipped_evening_job(), "expected_installed_reason": reason})
 
 
-# —— #365 S6：晚間鏈常設化（registry 長期 expected_installed=true；休賽季靠動作條件靜默）——
+def test_the_stop_evidence_does_not_authorise_an_installation() -> None:
+    assert _evening_registration_problems({**_shipped_evening_job(), "expected_installed": True})
 
-STANDING_RULING = "6361271444"   # #365 需求完成卡：晚間鏈常設化、合併時即安裝
 
+# —— #365 S6 常設化，#477 改為已停用 ——
 
-def test_shipped_evening_registration_is_standing() -> None:
-    """常設化後登記表只剩「已授權啟用」一種形狀，且不再寫「系列結束 bootout 後改回 false」的例行步驟。"""
+def test_shipped_evening_registration_is_stopped() -> None:
+    """晚間鏈曾是常設安裝（#365），#393 後停用：不安裝，但保留生效日與其他欄位。"""
     job = _shipped_evening_job()
-    assert job["expected_installed"] is True and _evening_registration_problems(job) == []
-    assert f"issuecomment-{STANDING_RULING}" in job["expected_installed_reason"]
-    assert "系列結束 bootout 後改回 false" not in job["expected_installed_reason"]
+    assert job["expected_installed"] is False and job["effective_from"] == "2026-10-14"
+    assert _evening_registration_problems(job) == []
 
 
 @pytest.mark.parametrize("overrides", [
@@ -1350,7 +1364,7 @@ def test_shipped_evening_registration_is_standing() -> None:
     {"effective_from": ""},
 ])
 def test_standing_registration_without_authorisation_or_date_is_caught(overrides: dict) -> None:
-    assert _evening_registration_problems({**_shipped_evening_job(), **overrides})
+    assert _evening_registration_problems(_activation_pr(_shipped_evening_job(), **overrides))
 
 
 def test_standing_evening_job_with_no_status_file_is_silent(tmp_path: Path) -> None:
@@ -1368,3 +1382,47 @@ def test_standing_evening_job_with_no_status_file_is_silent(tmp_path: Path) -> N
     assert stale["exit_code"] == 0, stale["message"]
     evening = next(j for j in stale["jobs"] if j["label"] == EVENING)
     assert evening["findings"] == [] and evening["cycles"] == []
+
+
+# —— #477：Mac 停用四支排程後，watchdog 對真實登記表的判定 ——
+
+MAC_STOPPED = {"com.cpbl.scrape-daily", "com.cpbl.weekly-box-revisions", "com.cpbl.weekly-game-pitches", EVENING}
+MAC_ACTIVE = {"com.cpbl.schedule-watchdog", "com.cpbl.alert-watch"}
+
+
+def test_shipped_registry_marks_the_stopped_mac_jobs() -> None:
+    jobs = {j["label"]: j for j in json.loads(REAL_REGISTRY.read_text(encoding="utf-8"))["jobs"]}
+    assert {label for label, job in jobs.items() if not job["expected_installed"]} == MAC_STOPPED
+    assert {label for label, job in jobs.items() if job["expected_installed"]} == MAC_ACTIVE
+    for label in MAC_STOPPED:
+        assert STOP_EVIDENCE in jobs[label]["expected_installed_reason"], label
+        assert jobs[label]["effective_from"], f"{label}：Linux 模式要用生效日，不得清空"
+
+
+@pytest.mark.parametrize(("name", "installed", "production", "verdict", "exit_code"), [
+    ("休季正常", MAC_ACTIVE, {"state": "ok"}, "OK", 0),
+    ("alert-watch 沒載入", {"com.cpbl.schedule-watchdog"}, {"state": "ok"}, "JOB_NOT_INSTALLED", 2),
+    ("停用的排程被載回", MAC_ACTIVE | {"com.cpbl.scrape-daily"}, {"state": "ok"}, "REGISTRY_CONFLICT", 6),
+    ("缺賽果", MAC_ACTIVE, {"state": "stalled", "pending_games": 1}, "B_STALLED", 8),
+    ("正式站連不上", MAC_ACTIVE, {"state": "unreachable", "error": "x"}, "B_UNREACHABLE", 7),
+])
+def test_shipped_registry_only_reports_real_problems(tmp_path, monkeypatch, name, installed, production,
+                                                     verdict, exit_code) -> None:
+    import shutil
+
+    registry = json.loads(REAL_REGISTRY.read_text(encoding="utf-8"))
+    for job in registry["jobs"]:
+        (tmp_path / job["plist"]).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / job["plist"], tmp_path / job["plist"])
+    now = "2026-12-26T21:10:00+0800"
+    anchor = tmp_path / sw.ANCHOR_PATH
+    anchor.parent.mkdir(parents=True, exist_ok=True)
+    anchor.write_text(json.dumps({"anchor_date": "2026-08-16", "anchor_at": "2026-08-16T00:00:00+08:00"}), encoding="utf-8")
+    _write_history(tmp_path, "com.cpbl.schedule-watchdog", [
+        _record(f"2026-{day:%m-%d}T21:10:00+0800", "succeeded", exit_code=0)
+        for day in (datetime(2026, 8, 16) + timedelta(days=n) for n in range(133))])
+    monkeypatch.setattr(sw, "probe_production", lambda *_: production)
+    report = sw.evaluate(registry, tmp_path, sw.parse_timestamp(now), "x", 1.0, 60,
+                         installed_probe=lambda label: label in installed, listing_probe=lambda: sorted(installed),
+                         boot_probe=list, alert_probe=lambda *_: [])
+    assert (report["verdict"], report["exit_code"]) == (verdict, exit_code), (name, report["message"])

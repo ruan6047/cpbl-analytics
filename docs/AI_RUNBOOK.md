@@ -278,6 +278,7 @@ jobs 接線介面（#393 當時的約定；現在的部署見 §7.3，排程見 
 ### 本機每日爬取（launchd 每日觸發，時刻見 `docs/SCHEDULE_TIMELINE.md`；手動為 fallback）
 
 **Mac 不再同步正式站（#517）**：本節提到的 production 備份與同步，在 Mac 上會被拒絕，以下是停用前的行為；退出碼見本節末。
+**本排程已停用（#393）**：登記表是 `expected_installed: false`，載回來會被 schedule-watchdog 報 `REGISTRY_CONFLICT`。下面的安裝指令只供回復。
 要在本機更新資料，用 `SYNC_PROD=0`（見本節末的手動 fallback）。
 
 launchd 在使用者登入態每日觸發 `scripts/scrape-daily.sh`（時刻以 `scripts/schedule-registry.json` 為準，說明見 `docs/SCHEDULE_TIMELINE.md` §1.1）；腳本先寫
@@ -943,6 +944,8 @@ box 重抓一次，讓 30 天內的修正收斂進快照。**30 天是保守選�
 道官方改判的延遲分布（那正是本卡要累積出來的資料），累積出第一批 `days_since_game`
 分布後應回頭檢視這個窗要不要調整（見 `run_refresh_box_deep` 模組 docstring）。
 
+**本排程已停用（#393）**：登記表是 `expected_installed: false`，以下是停用前的做法。
+
 與每日窗完全分開，不改 `_incremental_detail` 的 2 天窗邏輯；獨立 CLI
 （`cpbl-refresh-box-deep`）+ 獨立 launchd job + 獨立狀態檔，落地方式比照上一節的
 逐球每週全季重跑：共用 refresh lock 且**忙碌即跳過**、失敗**不自動重試**（下週用同一個
@@ -1033,11 +1036,9 @@ refresh 鏈的逐球抓取維度由 `CPBL_PITCH_INGEST` 控制（pydantic-settin
 排程失敗**不得中斷每日 refresh**，落地方式三層：獨立 launchd job 與狀態檔（每日鏈不讀）、
 共用 refresh lock 且**忙碌即跳過**（不等待不搶佔）、排在休兵日且遠離每日鏈。
 
-**安裝現況**（2026-09-23）：**已安裝並運行**——2026-09-20 裝上、09-21 首次排程觸發；需求方
-09-23 決定保留，`scripts/schedule-registry.json` 的 `expected_installed` 已改為 `true`（原本是
-#53 Phase A「交付碼與 plist 但不安裝」的刻意邊界）。忙碌跳過時 **exit 75**（不是 0，launchd
-才分得出跳過與成功）；每次執行寫 `logs/schedule-history/com.cpbl.weekly-game-pitches.jsonl`，
-供 `schedule_watch.py` 判缺席。
+**安裝現況**：已停用（#393），`scripts/schedule-registry.json` 是 `expected_installed: false`；正式站的逐球週跑改由 VPS 的
+`cpbl393-vps-weekly-pitches.timer` 執行。下面的安裝指令只供回復。忙碌跳過時 **exit 75**（不是 0，launchd 才分得出跳過與成功）；
+每次執行寫 `logs/schedule-history/com.cpbl.weekly-game-pitches.jsonl`。
 
 ```bash
 ln -sf "$PWD/scripts/com.cpbl.weekly-game-pitches.plist" ~/Library/LaunchAgents/com.cpbl.weekly-game-pitches.plist
@@ -1570,13 +1571,14 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 #365（#343 WP2）起涵蓋一軍 A（例行賽也同晚送達；⛔ 不含 D，D 隔日由每日鏈處理），全年安裝，休賽季與無賽日靠**動作條件**靜默。
 **Mac 不再同步正式站（#517）**：本節寫到的正式站同步都是停用前的行為。
 在 Mac 上走到同步時會被拒絕，本鏈會停機並需人工清除 `halted`；不要在 Mac 上手動跑它來補正式站。
+**本排程已停用（#393）**：登記表是 `expected_installed: false`（#477）。本節寫「常設」「全年安裝」的地方是停用前的做法，保留供回復。
 名稱仍是 `postseason_*`（job、腳本、狀態檔）：已不準確，但改名會連坐登記表、plist、本節與 #358 的 check 名，刻意保留。
 重新安裝（bootstrap）、清 `halted`、晚間 prod 資料還原仍屬共享操作，須需求方授權。
 
 - 入口：`bash scripts/postseason-evening.sh --help`（只印用法）；邏輯在 `src/cpbl/ingest/postseason_evening.py`。
 - launchd 樣板：`ops/launchd/com.cpbl.postseason-evening.plist`（`StartInterval` 見 `docs/SCHEDULE_TIMELINE.md` §1.5；留在 `ops/` 不改變清冊對 `scripts/` 排程的分類）。
   已登記於 `scripts/schedule-registry.json`（cadence `interval`）：偵測器只對帳 plist、安裝狀態與狀態檔 `halted`，不做週期缺席判定。
-  #365 起登記為**長期** `expected_installed=true`（授權：#365 需求完成卡 6361271444、Q4 裁定 6361900121）；不再有「系列結束 bootout、改回 `false`」的例行步驟。
+  #365 到 #477 之間登記為**長期** `expected_installed=true`（授權：#365 需求完成卡 6361271444、Q4 裁定 6361900121）；不再有「系列結束 bootout、改回 `false`」的例行步驟。
   與 #293 A7 的先後（#365 規劃 4 §5.4）：**分支 A**（#365 先於 A7 合併）＝不 bootout、不重新 bootstrap，`effective_from` 維持 2026-10-14，A7 不翻回休眠、只收尾；
   **分支 B**（A7 先於 #365 合併）＝A7 照原授權 bootout 並翻回休眠，#365 合併後在授權窗口重新 bootstrap，登記翻回 `true`、`effective_from`＝重新安裝日。
   休賽季狀態檔可能很久不更新（plan 回 `quiet` 不寫檔），偵測器不因此告警。
@@ -1638,7 +1640,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
   程式＝revert 本卡 PR（主 checkout fast-forward 後下一次喚醒即回舊碼；舊碼載入新狀態檔時多出的 `night_backup`／`gate`／`a_fetch_gate`／`backup_uses`／`tm_recheck` 原樣保留不讀；
   A7 之後才 revert 時，bootout 與 revert 授權一起向需求方請示，⛔ 不預先執行）；
   只退備份規則＝per-sync 旗標（見上）；資料＝見上方備份範圍（晚間出錯時先複製保全該晚 `night_backup` 再做任何操作）。
-- 常設前提：Mac 晚間保持喚醒且登入（不改個人電源設定，只記錄）、登記表 `expected_installed=true` 且主 checkout 在含它的 main；
+- 常設前提（恢復安裝時才適用）：Mac 晚間保持喚醒且登入（不改個人電源設定，只記錄）、登記表 `expected_installed=true` 且主 checkout 在含它的 main；
   因停止條件停用前先處置本機未解決的 `official_change_signals`（否則每日鏈會持續把它鏡像成公站「賽程待更新」）。
 
 ### 先發 23:00 時點（#342；旗標預設關，啟用另需授權）
@@ -1696,8 +1698,26 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 - **check 名**：`daily`、`evening`、`services`、`test`（故障注入專用）。故障注入時以行程環境 `CPBL_ALERT_SLUG_OVERRIDE=test`
   把所有 ping／API 改道到 `test`，⛔ 不碰正式 check。
 
+### 正式站沒更新時，誰會知道（#477）
+
+會收到通知：
+
+- **一軍缺賽果**：隔天下午 GitHub 的 `Results check` 開一張 Issue 指派給需求方，補齊後自動關閉（`docs/SCHEDULE_TIMELINE.md` §1.9）。Mac 開著並登入時，schedule-watchdog 也會報「正式站缺賽果」。
+- **正式站連不上，或 API 欄位不對**：`Results check` 變紅，GitHub 通知；schedule-watchdog 報 `B_UNREACHABLE` 或 `B_UNAVAILABLE`。
+- **Mac 上的資料庫或 redis 停了**：alert-watch 送 healthchecks `services`。這不影響正式站。
+
+收不到通知：
+
+- **打席、逐球、分項、進階數據、SABR 停更**。VPS 每日更新停擺時，只要賽果還有進來，就沒有任何通知。要查就看 VPS 的 `cpbl393-vps-season-daily` journal。
+- **二軍停更、賽程沒進站**。例外是 3 月還沒有新球季一軍賽程時，日期提醒會開 Issue。
+- **休季停擺**。沒有比賽就沒有缺賽果，要到開季後才看得出來。
+- **檢查自己沒跑**。repo 連續 60 天沒有活動時 GitHub 會停用排程，不會另外開 Issue。
+
+限制：GitHub 的信件或推播要看需求方的通知設定，沒有核對過。
+
 ### 11.1 每日鏈（check `daily`）
 
+- **現況**：Mac 每日鏈停用後，沒有程式會送這個 check。healthchecks 端目前是暫停還是逾期，沒有查過。以下是停用前的設定。
 - 服務端（需求方設定）：cron、時區、grace 與完成期限見 `docs/SCHEDULE_TIMELINE.md` §1.1；預期值登記在 `scripts/schedule-registry.json` 的 `alert` 段（`.alert.schedule`、`.alert.tz`、`.alert.grace_minutes`、`.alert.deadline`；裁定 6348735853 第 4 項）。
 - 接線：`scripts/refresh_status.py` 的 `start` 送 `/start?rid=`，`finish` 送 `/<exit code>?rid=`（同一個 rid，由 `started_at` 決定）；**只在 `--trigger launchd` 且 label 是 `com.cpbl.scrape-daily`** 時送，手動 fallback 不送。
   狀態檔與歷史**先寫完才 ping**；`scripts/scrape-daily.sh` 本身不送 `daily` 的 ping。甲型略過日照樣是 `succeeded`，送 `/0`。
@@ -1712,6 +1732,8 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
   ping 的結果只寫一行到 launchd stderr（`alert ping:<訊號> check=daily ok|failed|skipped`），金鑰與 URL 已遮罩。
 
 ### 11.2 本機服務（check `services`）與晚間鏈（check `evening`）
+
+**現況**：晚間鏈與每日鏈停用後，今日賽程檔不再更新，`evening` 不會被武裝；`services` 照常。
 
 兩者都由本機 watcher `scripts/alert_watch.py`（launchd job `com.cpbl.alert-watch`，`StartInterval` 見 `docs/SCHEDULE_TIMELINE.md` §1.6，樣板 `ops/launchd/com.cpbl.alert-watch.plist`）處理；
 走系統 `/usr/bin/python3`，⛔ 不取 refresh lock、不連 DB、不動容器、⛔ 不改晚間鏈檔。本機狀態只寫 `logs/alert-watch/state.json`，ping／武裝結果一行一筆寫 `logs/launchd-alert-watch.out.log`（遮罩過）。
@@ -1739,7 +1761,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
   （容器以 `docker create` 建、不啟動；daemon 無回應以只對該行程設 `DOCKER_HOST=unix:///nonexistent` 模擬）。
 - **watchdog**：`scripts/schedule_watch.py` 對登記了 `alert`／`evening_alert` 段的 job 做兩件事——段落與 cadence 不一致報 `REGISTRY_INVALID`；
   主 checkout `.env` 缺金鑰報 `ALERT_NOT_CONFIGURED`（退出碼 10；「沒設定」不當成健康）。watchdog 核對不到 healthchecks 端的設定（殘餘風險）。
-- 殘餘風險：watcher 沒裝或壞掉時沒有遠端訊號（本機 schedule-watchdog 報 `JOB_NOT_INSTALLED`；Mac 整天沒醒則由 `daily` 的沉默告警涵蓋）；
+- 殘餘風險：watcher 沒裝或壞掉時沒有遠端訊號（本機 schedule-watchdog 報 `JOB_NOT_INSTALLED`；Mac 整天沒醒原本由 `daily` 的沉默告警涵蓋，每日鏈停用後沒有替代）；
   `pmset` 判準已以 FI-S4 一夜取樣驗證（#358 exec-2c）：落在 DarkWake 的 18 筆取樣 systemstate 都是 `CPU Network`、判 not_awake、零 ping；限制是取樣由使用者程序觸發、非 launchd，且單夜／單機／AC。
 
 ### 11.3 輪換、止血與回復
