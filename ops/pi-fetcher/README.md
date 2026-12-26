@@ -1,5 +1,7 @@
 # WP3：沿原爬蟲的私有原文代取器
 
+改完樹莓派上的程式、設定、排程或金鑰，要在 Mac 跑一次 `bash scripts/pi_image.sh`；沒跑，隔天會收到 `pi-image` 通知（[`ops/backup/README.md`](../backup/README.md)）。
+
 Pi只依VPS清單代取www，產出原文與索引；直送候選見下方。解析、DB、計算、發布、接收端部署及正式排程由其他工作包承接。
 目前版本不含舊guard／CDP／Worker限制／API代送，亦不修改`src/cpbl/ingest/_browser.py`。
 

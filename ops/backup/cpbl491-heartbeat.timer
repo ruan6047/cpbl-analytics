@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the CPBL host heartbeat hourly (#491)
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* *:40:00
+AccuracySec=1min
+Unit=cpbl491-heartbeat.service
+
+[Install]
+WantedBy=timers.target
