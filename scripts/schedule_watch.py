@@ -660,7 +660,7 @@ def alert_findings(registry: dict, repo: Path, probe=None) -> list[dict]:
 # ------------------------------------------------------------- 偵測器 B（生產側）
 
 def probe_production(api_url: str, timeout: float) -> dict:
-    """讀生產 `/api/info` 的停擺訊號。**這不是即時告警**——讀者是本偵測器，訊號會遲到
+    """讀生產 `/api/info` 的缺賽果訊號（#477：欄位名沿用 `prod_sync_stalled`）。**這不是即時告警**——讀者是本偵測器，訊號會遲到
     到下次開機／下次排程執行（需求方 2026-08-15 裁定二，明確接受此代價）。"""
     if api_url in ("", "none"):
         return {"state": "disabled"}
@@ -680,9 +680,7 @@ def probe_production(api_url: str, timeout: float) -> dict:
                 "error": "/api/info 沒有 prod_sync_stalled 欄位（偵測器 B 尚未部署？）"}
     return {
         "state": "stalled" if metrics.get("prod_sync_stalled") else "ok",
-        "last_at": metrics.get("prod_sync_last_at"),
-        "age_hours": metrics.get("prod_sync_age_hours"),
-        "stall_after_hours": metrics.get("prod_sync_stall_after_h"),
+        "pending_games": metrics.get("results_pending_games"),
     }
 
 
@@ -765,7 +763,7 @@ _VERDICT_TEXT = {
     "REGISTRY_INCOMPLETE": "登記表不完整",
     "REGISTRY_CONFLICT": "登記表與實況衝突",
     "RUNATLOAD_NOT_HONORED": "RunAtLoad 未兌現",
-    "B_STALLED": "生產同步停擺",
+    "B_STALLED": "正式站缺賽果",
     "B_UNREACHABLE": "取不到生產訊號",
     "B_UNAVAILABLE": "生產訊號欄位缺失",
     "ALERT_NOT_CONFIGURED": "外部告警未設定",
@@ -1157,9 +1155,9 @@ def evaluate(registry: dict, repo: Path, now: datetime, api_url: str, api_timeou
     elif production["state"] == "stalled":
         report["global_findings"].append({
             "verdict": "B_STALLED",
-            "detail": f"生產最後一次 prod-sync 是 {production.get('last_at')}"
-                      f"（{production.get('age_hours')}h 前，門檻 "
-                      f"{production.get('stall_after_hours')}h）",
+            # 沒有場數＝正式站後端還是舊版，那時 `prod_sync_stalled` 只代表停用的標記太舊。
+            "detail": "沒有回報場數，後端若還沒換版就是舊標記造成的" if production.get("pending_games") is None
+                      else f"{production['pending_games']} 場過了隔天中午還沒有賽果",
         })
 
     all_verdicts = [f["verdict"] for f in registry_findings]
@@ -1441,7 +1439,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "在做什麼：依 scripts/schedule-registry.json 宣告的節奏，判定每個 launchd job 的"
             "『上一個已封閉週期』（以及已是終態的當前週期）跑了沒、跑成怎樣；"
-            "另讀生產 /api/info 的停擺訊號。\n"
+            "另讀生產 /api/info 的缺賽果訊號。\n"
             "會寫什麼：--notify 時才寫 logs/schedule-alert.json、logs/schedule-watchdog/"
             "last-run.json 與 logs/schedule-history/com.cpbl.schedule-watchdog.jsonl；"
             "否則只印 JSON 到 stdout。不碰 refresh lock、不連 DB、不觸發任何爬蟲。\n"
