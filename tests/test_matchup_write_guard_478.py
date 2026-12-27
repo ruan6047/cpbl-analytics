@@ -20,6 +20,7 @@ from cpbl.ingest import cpbl_fighting as fighting
 from cpbl.ingest import matchup_correction as correction
 from cpbl.ingest import matchup_store as store
 from cpbl.ingest import run_scrape_fighting as entry
+from tests import test_prod_sync_revision_seq as chain
 from tests import test_sync_table_column_guard as shell
 from tests.matchups_478 import matchup, player, rows
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
@@ -164,7 +165,7 @@ def test_the_matchup_scraper_refuses_before_doing_anything(table, site, monkeypa
     assert site.asked == [] and _pa("A") == 1
 
 
-def _sync_payload(tmp_path, monkeypatch, dsn):
+def _sync_payload(tmp_path, monkeypatch, dsn, **extra_env):
     """用真腳本的 ``sync_table`` 與真的欄位清單，產生送往正式庫的整段 SQL；本機庫的內容是 A、C、E、D 各一列舊值。"""
     script = shell.SCRIPT.read_text(encoding="utf-8")
     call = re.search(r"^  sync_table (batter_pitcher_matchups (?:.*\\\n)*.*)\n", script, re.M)
@@ -178,6 +179,9 @@ def _sync_payload(tmp_path, monkeypatch, dsn):
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'cpbl' AND table_name = 'local_copy' ORDER BY ordinal_position"))
         with c.cursor().copy(f"COPY cpbl.local_copy ({names}) TO STDOUT") as copy:
             data = b"".join(copy).decode()
+        exact = ", ".join([*key.split(","), *columns])      # 「與本機一致」那條路徑自己排欄位順序
+        with c.cursor().copy(f"COPY (SELECT {exact} FROM cpbl.local_copy) TO STDOUT") as copy:
+            (tmp_path / "exact.txt").write_bytes(b"".join(copy))
         c.execute("DROP TABLE cpbl.local_copy")
     dump = tmp_path / "dump.sql"
     dump.write_text(f"COPY {store.TABLE} ({names}) FROM stdin;\n{data}\\.\n", encoding="utf-8")
@@ -185,9 +189,11 @@ def _sync_payload(tmp_path, monkeypatch, dsn):
 case "$*" in
   *information_schema.columns*) printf '%s\\n' $STUB_COLUMNS ;;
   *pg_dump*) cat '{dump}' ;;
+  *"SELECT count("*) echo 4 ;;
+  *" -X"*) cat '{tmp_path / "exact.txt"}' ;;
 esac
 """)
-    result, payload = shell._run(tmp_path, [*key.split(","), *columns], table_name, key, columns)
+    result, payload = shell._run(tmp_path, [*key.split(","), *columns], table_name, key, columns, extra_env=extra_env)
     assert result.returncode == 0 and payload, result.stderr
     return payload
 
@@ -221,6 +227,55 @@ def test_the_sync_script_decides_from_the_production_side(table, tmp_path, monke
         _do(f"DELETE FROM {store.BASE}")          # restore 會清空基底
         assert _run_on_production(table, payload) == []
     assert [_pa(kind) for kind in "ACED"] == [99] * 4
+
+
+def _own_pairs():
+    """正式庫自算才有、本機沒有的配對：一軍與二軍各一組。"""
+    with db.conn() as c:
+        for kind in "AD":
+            matchup(c, store.TABLE, 2, 12, {"一安": 1}, year=CAREER, kind_code=kind)
+
+
+def _all_rows(kinds):
+    with db.conn() as c:
+        return c.execute(f"SELECT to_jsonb(m) FROM {store.TABLE} m WHERE kind_code = ANY(%s) ORDER BY 1", (list(kinds),)).fetchall()
+
+
+def test_a_leftover_exact_setting_cannot_bypass_the_guard(table, tmp_path, monkeypatch):
+    """``SYNC_TABLE_EXACT`` 是 game_features 專用的；就算這個變數一路帶到函式裡，對戰表仍走有保護的那條。"""
+    payload = _sync_payload(tmp_path, monkeypatch, table, SYNC_TABLE_EXACT="1")
+    _correct()
+    _own_pairs()
+    first_team = _all_rows("ACE")
+    notices = _run_on_production(table, payload)
+    assert _all_rows("ACE") == first_team                               # 一軍一列都沒變，自算才有的配對也還在
+    assert rows(CAREER, "D").keys() == {(1, 11), (2, 12)} and _pa("D") == 99     # 二軍照寫，正式庫獨有的不刪
+    assert notices == ["正式庫已做過投打對戰補正：略過本機 3 列一軍對戰，只同步二軍"]
+
+
+@pytest.fixture(scope="module")
+def full_chain(tmp_path_factory):
+    return chain._run_refresh(tmp_path_factory.mktemp("chain"))
+
+
+def _sent(run):
+    """整條同步送出的內容；每次執行都不同的批次編號與時間遮掉。"""
+    result, calls = run
+    assert result.returncode == 0, result.stderr[-2000:]
+    return [re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}|\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d\S*", "…", call["stdin"]) for call in calls]
+
+
+@pytest.mark.parametrize("name", ["SYNC_TABLE_EXACT", "SYNC_SCOPE_KEYS_SQL"])
+def test_settings_from_outside_change_nothing_in_the_full_chain(full_chain, tmp_path, name):
+    """跑整支真腳本：外部帶進來的兩個內部變數，不改變任何一張表送出的內容。"""
+    value = {"SYNC_TABLE_EXACT": "1", "SYNC_SCOPE_KEYS_SQL": "(year,kind_code,game_sno) IN ((2026,'A',1))"}[name]
+    normal, leaked = _sent(full_chain), _sent(chain._run_refresh(tmp_path, **{name: value}))
+    assert leaked == normal
+    [matchups] = [sent for sent in leaked if "INSERT INTO cpbl.batter_pitcher_matchups " in sent]
+    assert "DELETE FROM _stg WHERE kind_code IN ('A', 'C', 'E')" in matchups
+    assert "DELETE FROM cpbl.batter_pitcher_matchups" not in matchups
+    [features] = [sent for sent in leaked if "INSERT INTO cpbl.game_features " in sent]
+    assert "DELETE FROM cpbl.game_features AS tgt WHERE NOT EXISTS" in features      # 原本的用法照舊
 
 
 def test_the_guard_is_only_sent_for_the_matchup_table(tmp_path):

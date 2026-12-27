@@ -148,7 +148,8 @@ fi
 
 # SYNC_SCOPE_KEYS_SQL 是本腳本的內部變數（只由 POSTSEASON_BOXPA_ONLY 段從自檢結果設定）。⛔ 不接受外部
 # 環境帶進來：否則整鏈的 sync_table 會被悄悄縮成目標場鍵（#293 審核席 2 O5）。故在任何模式之前清掉。
-unset SYNC_SCOPE_KEYS_SQL
+# SYNC_TABLE_EXACT 同理（只在 game_features 那一次呼叫前設定）：帶進來會讓每張表都改走刪列路徑（#510）。
+unset SYNC_SCOPE_KEYS_SQL SYNC_TABLE_EXACT
 
 LOCAL_DB="${LOCAL_DB:-cpbl-analytics-db-1}"
 VPS="${VPS:-root@45.76.100.29}"
@@ -717,7 +718,8 @@ sync_table() {
     _sync_table_scoped "$t" "$pk" "$set_clause" "${tgt_row%,}" "${new_row%,}"
     return
   fi
-  if [ "${SYNC_TABLE_EXACT:-}" = 1 ]; then
+  # 只認 game_features：這條路徑沒有下面的投打對戰保護，還會刪掉正式庫獨有的列（#510）。
+  if [ "${SYNC_TABLE_EXACT:-}" = 1 ] && [ "$t" = game_features ]; then
     _sync_table_exact "$t" "$pk" "$set_clause" "${tgt_row%,}" "${new_row%,}" "$@"
     return
   fi

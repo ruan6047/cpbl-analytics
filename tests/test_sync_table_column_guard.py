@@ -35,13 +35,13 @@ cat > "$STUB_SSH_OUT"
 
 def _function_body(name: str = "sync_table") -> str:
     text = SCRIPT.read_text(encoding="utf-8")
-    m = re.search(rf"^{re.escape(name)}\(\) \{{\n.*?^\}}\n", text, re.S | re.M)
+    m = re.search(rf"^{re.escape(name)}\(\) \{{[^\n]*\n.*?^\}}\n", text, re.S | re.M)
     assert m, f"找不到 {name} 函式本體"
     return m.group(0)
 
 
 def _run(tmp_path: Path, columns: list[str], table: str, pk: str, cols: list[str], *,
-         trigger: str = "manual", boxpa_marker: bool = False):
+         trigger: str = "manual", boxpa_marker: bool = False, extra_env: dict[str, str] | None = None):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     for name, body in (("docker", _DOCKER), ("ssh", _SSH)):
@@ -56,11 +56,11 @@ def _run(tmp_path: Path, columns: list[str], table: str, pk: str, cols: list[str
         "LOCAL_DB": "stub-nonexistent-container", "VPS": "stub@harness.invalid",
         "DEPLOY_PATH": "/nonexistent/stub-deploy",
     }
-    env.update(REFRESH_TRIGGER=trigger, MAC_A_SCOPE_SQL="", MAC_CUTOVER_MARKER=str(tmp_path / "cutover"))
+    env.update(REFRESH_TRIGGER=trigger, MAC_A_SCOPE_SQL="", MAC_CUTOVER_MARKER=str(tmp_path / "cutover"), **(extra_env or {}))
     if boxpa_marker:
         (tmp_path / "mac-boxpa-chain-external").touch()
     functions = ("schedule_sync_filter", "sabr_sync_filter", "mac_boxpa_chain_handed_off",
-                 "boxpa_chain_sync_filter", "handoff_sync_filter", "sync_table")
+                 "boxpa_chain_sync_filter", "handoff_sync_filter", "sync_table", "_sync_table_exact")
     script = "set -euo pipefail\n" + "".join(map(_function_body, functions)) + 'sync_table "$@"\n'
     result = subprocess.run(["/bin/bash", "-c", script, "harness", table, pk, *cols],
                             env=env, text=True, capture_output=True, check=False)
