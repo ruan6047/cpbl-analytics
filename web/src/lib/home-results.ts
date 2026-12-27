@@ -13,8 +13,8 @@
 // - summary 路徑沿用後端 `completed`（證據感知：0:0 真和局也算完賽）。
 // - calendar 路徑沿用 /games 頁的判定（`hasFinalResult`；日期已由「嚴格早於切點」限定，
 //   改期到未來日期的保留賽自然排除）：一般看比分 > 0，2026 起的 E／C 只讀 calendar 的
-//   `completed`（#237），2026 年以前的 0:0 和局靠 `completed` 納入（#90）。已知限制：2026 起
-//   例行賽的 0:0 和局在這條路徑仍會被當成無賽果；只在「今天已有完成場」時才走這條路。
+//   `completed`（#237），2026 年以前一軍例行賽的 0:0 和局靠 `completed` 納入（#90）。已知限制：
+//   2026 起例行賽的 0:0 和局在這條路徑仍會被當成無賽果；只在「今天已有完成場」時才走這條路。
 
 import type { CalendarGame } from "./api.ts";
 import type { DailyGame, DailySummary } from "./daily-summary.ts";

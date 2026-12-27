@@ -145,16 +145,15 @@ export const requiresOfficialCompletion = (kind: unknown, year: unknown): boolea
 /** 受官方判準管轄的場次回後端 `completed`（官方 final／完賽證據）；舊 API 沒有該欄＝
  *  未完賽（寧可少顯示一場賽果，也不把賽中比分畫成終場）。不受管轄者回 `undefined`＝
  *  呼叫端沿用比分判斷。
- *  例外（#90）：2026 年以前的非季後場次，後端說完賽就算完賽，讓有證據的 0:0 和局顯示得出來；
- *  刻意只加不減，`false`／缺欄仍看比分。季後 E／C 刻意不含：單場頁以 `=== true` 決定要不要
- *  載入「下一場觀戰報告」，納入會讓所有舊季後賽都去載入。 */
+ *  例外（#90）：2026 年以前的一軍例行賽 A，後端說完賽就算完賽，讓有證據的 0:0 和局顯示得出來；
+ *  刻意只加不減，`false`／缺欄仍看比分。其他賽別刻意不含：二軍 0:0 不在 #90 範圍；季後 E／C 若
+ *  納入，單場頁（以 `=== true` 判斷）會讓所有舊季後賽都去載入「下一場觀戰報告」。 */
 export const officialCompletionOf = (
   g: { kind_code?: unknown; year?: unknown; completed?: unknown },
 ): boolean | undefined => {
   if (requiresOfficialCompletion(g.kind_code, g.year)) return g.completed === true;
-  const historical = Number(g.year) < OFFICIAL_COMPLETION_FROM_YEAR
-    && !OFFICIAL_COMPLETION_KINDS.has(String(g.kind_code ?? ""));
-  return historical && g.completed === true ? true : undefined;
+  const historicalRegular = g.kind_code === "A" && Number(g.year) < OFFICIAL_COMPLETION_FROM_YEAR;
+  return historicalRegular && g.completed === true ? true : undefined;
 };
 
 /** 列表類（月曆／首頁右欄／季後資訊截至）的「有賽果」判定：先看 `officialCompletionOf`，
