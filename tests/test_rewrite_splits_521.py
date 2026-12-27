@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from cpbl import db
@@ -121,3 +122,30 @@ def test_an_unexpected_write_rolls_everything_back(before, capsys, monkeypatch, 
     monkeypatch.setattr(splits_calc, "build_career", broken)
     code, refused = _apply(capsys, planned, approved)
     assert (code, refused["reason"]) == (1, reason) and _all() == before
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["response-lost", "never-committed"])
+def test_a_connection_lost_at_commit_is_reported_as_unknown(before, capsys, monkeypatch, saved):
+    """斷線當下分不出有沒有寫進去：不得回報成功或失敗，並留下前後指紋，讓操作者用 ``plan`` 對照出是哪一種。"""
+    _, planned = _cli(capsys, "plan")
+    approved = _apply(capsys, planned)[1]["diff"]
+    commit, lost = psycopg.Connection.commit, []
+
+    def drop(connection):
+        if lost or not connection.execute("SELECT to_regclass('pg_temp.cpbl521_before')").fetchone()[0]:
+            return commit(connection)                       # 其他連線，或斷線之後的對照
+        lost.append(connection)
+        if saved:
+            commit(connection)
+            connection.close()
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+        with db.conn() as other:
+            other.execute("SELECT pg_terminate_backend(%s)", (connection.info.backend_pid,))
+        return commit(connection)
+
+    monkeypatch.setattr(psycopg.Connection, "commit", drop)
+    code, unknown = _apply(capsys, planned, approved)
+    assert (code, unknown["state"], unknown["diff"], len(lost)) == (3, "commit_unknown", approved, 1)
+    assert unknown["before"] == planned["kinds"]["A"]["rows"] and unknown["before"] != unknown["after"]
+    assert _cli(capsys, "plan")[1]["kinds"]["A"]["rows"] == unknown["after" if saved else "before"]
+    assert (_all() == before) is not saved
