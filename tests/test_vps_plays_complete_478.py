@@ -22,7 +22,7 @@ from cpbl.ingest import vps_season_splits as lane
 from cpbl.ingest import vps_www_residual as www
 from cpbl.ingest.game_source_revisions import record_source_revision
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
-from tests.test_vps_splits_correction_478 import HELD, LINE, YEAR, _insert
+from tests.test_vps_splits_correction_478 import HELD, LINE, YEAR, _insert, key_guard_alone  # noqa: F401
 
 SNO = 7
 OFFICIAL = {"InningSeq": 1, "VisitingHomeType": "2", "BattingOrder": 1, "OutCnt": 0, "BallCnt": 0, "StrikeCnt": 0, "PitchCnt": 0,
@@ -179,6 +179,7 @@ def test_the_reviewed_case_a_late_event_without_a_score(plays):
 
 @pytest.mark.parametrize("make", [_changed, _inserted], ids=["blanked", "inserted"])
 @pytest.mark.parametrize("field", FIELDS)
+@pytest.mark.usefixtures("key_guard_alone")
 def test_no_blank_value_is_ever_released(plays, field, make):
     """每一列、每一欄：官方沒給（或給空字串）時，只要有鍵消失就擋。壘包的空字串是官方明說沒有人，不算缺。"""
     for at in range(len(_events())):
@@ -189,6 +190,7 @@ def test_no_blank_value_is_ever_released(plays, field, make):
 
 @pytest.mark.parametrize("make", [_changed, _inserted], ids=["blanked", "inserted"])
 @pytest.mark.parametrize("field", FIELDS)
+@pytest.mark.usefixtures("key_guard_alone")
 def test_a_blank_value_elsewhere_stops_a_real_correction_too(plays, field, make):
     """同一場真的有更正，但有任何一格官方沒給：整場都不能當作證明。"""
     for at in range(len(_events())):
@@ -197,6 +199,7 @@ def test_a_blank_value_elsewhere_stops_a_real_correction_too(plays, field, make)
 
 
 @pytest.mark.parametrize("field", [name for name in FIELDS if name not in BASES])
+@pytest.mark.usefixtures("key_guard_alone")
 def test_the_stored_rows_are_checked_as_well(plays, field):
     """來源紀錄說都有給值，但表裡那一格是空的：以表裡的為準，因為重算讀的是表。"""
     for at in range(len(_events())):

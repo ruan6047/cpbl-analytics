@@ -220,6 +220,32 @@ def test_base_holding_the_same_key_does_not_matter(isolated_db, monkeypatch):  #
     assert _names("A", "H1", "8") == ["八月"] and _names("A", "H1", "8", year=9999) == ["七月", "八月"]
 
 
+# ── 掉資料時的兩道守衛 ───────────────────────────────────────────────────────
+
+@pytest.fixture
+def key_guard_alone(monkeypatch):
+    """關掉寫表前的官方打席核對（#521），才測得到它後面那一道「分項鍵不得無故消失」。
+
+    這些案例掉的資料會讓逐打席與官方打席數不同，正常情形下先被核對擋住；核對本身由
+    :func:`test_plays_that_differ_from_the_box_are_held_before_the_key_guard` 與 test_zero_pitch_pa_521 檢查。
+    """
+    monkeypatch.setattr(splits_calc, "_check_official_seats", lambda *_: None)
+
+
+@pytest.mark.parametrize("loss", ["box", "plays"])
+def test_plays_that_differ_from_the_box_are_held_before_the_key_guard(season, loss):
+    memory, before = json.loads(json.dumps(season.ledger["splits"]["A"])), _names("A", "H1", "8")
+    _do("DELETE FROM cpbl.batting_gamelog WHERE (year, kind_code, game_sno, hitter_acnt) = (%s, 'A', 1, 'H1')" if loss == "box" else
+        "DELETE FROM cpbl.game_livelog WHERE (year, kind_code, game_sno, hitter_acnt) = (%s, 'A', 1, 'H1')", YEAR)
+    season.new_game()
+    season.new_game(kind="D")
+    for _ in range(2):                                                       # 每次都擋，不會因為擋過一次就放行
+        code, result = season.run()
+        assert code == 69 and result["A"].endswith("共 1 筆）：場次 1 打者 H1 官方 " + ("沒有這位打者 自算 1" if loss == "box" else "1 自算 0"))
+        assert season.ledger["splits"]["A"] == memory and _names("A", "H1", "8") == before
+    assert _names("D", "H9", "8") == ["八月"]
+
+
 # ── 沒有原因的消失：照擋 ─────────────────────────────────────────────────────
 
 def _held(season, kind="A"):
@@ -235,18 +261,21 @@ def _clear_box(sno=1, player="H1"):
     _do("DELETE FROM cpbl.batting_gamelog WHERE (year, kind_code, game_sno, hitter_acnt) = (%s, 'A', %s, %s)", YEAR, sno, player)
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_cleared_box_row_is_held_on_every_run(season):
     _clear_box()
     _held(season)
     _held(season)
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_cleared_box_row_is_held_even_if_that_game_was_also_corrected(season):
     _clear_box()
     _set_game(game_date=date(YEAR, 8, 1))
     _held(season)
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_cleared_box_row_elsewhere_blocks_every_release(season):
     # 兩場同月同球場：1 號場延期說得通，但 H1 在 4 號場的列同時不見，分不出鍵是因為哪一邊消失
     with db.conn() as c:
@@ -257,6 +286,7 @@ def test_cleared_box_row_elsewhere_blocks_every_release(season):
     _held(season)
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_cleared_plays_without_a_new_source_are_held(season):
     _do("DELETE FROM cpbl.game_livelog WHERE (year, kind_code, game_sno) = (%s, 'A', 1)", YEAR)
     _set_game(venue="洲際")                                                   # 球場更正解釋不了局數、出局數的鍵
@@ -301,6 +331,7 @@ def _replace_box_row(sno, table, column, old, new):
     _do(f"UPDATE cpbl.{table} SET {column} = %s WHERE (year, kind_code, game_sno, {column}) = (%s, 'A', %s, %s)", new, YEAR, sno, old)
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_a_replaced_batter_elsewhere_is_not_covered_by_a_postponement(season):
     # 兩場同月：1 號場延期說得通，4 號場的 H1 卻被換成別人，列數一樣多
     with db.conn() as c:
@@ -313,6 +344,7 @@ def test_a_replaced_batter_elsewhere_is_not_covered_by_a_postponement(season):
 
 @pytest.mark.parametrize("change", [_correct_plays, lambda: _set_game(game_date=date(YEAR, 8, 1)), lambda: _set_game(game_date=FUTURE)],
                          ids=["plays", "month", "postponed"])
+@pytest.mark.usefixtures("key_guard_alone")
 def test_a_replaced_batter_in_the_corrected_game_is_held(season, change):
     _replace_box_row(1, "batting_gamelog", "hitter_acnt", "H1", "H7")
     change()
@@ -350,6 +382,7 @@ def test_older_memory_format_is_replaced_once_when_no_key_is_lost(season):
 # ── 兩個賽別互不拖累 ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("broken", "healthy"), [("A", "D"), ("D", "A")], ids=["S9", "S9-reversed"])
+@pytest.mark.usefixtures("key_guard_alone")
 def test_one_league_held_does_not_stop_the_other(season, broken, healthy):
     _do("DELETE FROM cpbl.batting_gamelog WHERE (year, kind_code, game_sno, hitter_acnt) = (%s, %s, 1, 'H1')", YEAR, broken)
     season.new_game(kind=healthy)
@@ -626,6 +659,7 @@ CORRECTIONS = {
 
 @pytest.mark.parametrize("loss", LOSSES)
 @pytest.mark.parametrize("correction", CORRECTIONS)
+@pytest.mark.usefixtures("key_guard_alone")
 def test_no_correction_covers_a_loss_in_the_same_game(known, correction, loss):
     """任何一種更正配任何一種資料掉失：掉失讓鍵不見，就不能靠更正放行。"""
     CORRECTIONS[correction]()
@@ -648,6 +682,7 @@ def test_the_same_corrections_pass_without_a_loss(known, correction):
     _assert_current()
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_another_players_missing_play_does_not_explain_a_moved_batting_order(season):
     """H1 的打席不見，H2 就從第二棒變成第一棒：H2 自己的打席一個都沒少，但那不是更正。"""
     with db.conn() as c:
@@ -704,6 +739,7 @@ def test_plays_and_box_that_disagree_on_the_pitcher_prove_nothing(known):
     assert (code, result["A"]) == (69, HELD)
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_a_teammates_missing_row_makes_the_whole_game_unproven(season):
     """H2 在 1 號場的列不見（他的鍵都有別場支撐，自己不會觸發）；同一場的月份更正不能因此照樣放行。"""
     with db.conn() as c:
@@ -728,6 +764,7 @@ def test_keys_from_a_game_that_is_not_final_yet_are_remembered(season):
     assert season.run() == (0, {"A": "verified"}) and _names("A", "H6", "8") == ["五月"]
 
 
+@pytest.mark.usefixtures("key_guard_alone")
 def test_a_player_seen_only_in_the_plays_is_remembered_but_not_released(season):
     """逐場表沒有這位球員，鍵由逐打席產生：紀錄裡要有，但他的資料不完整，不能放行。"""
     with db.conn() as c:

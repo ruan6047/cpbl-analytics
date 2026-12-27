@@ -117,9 +117,12 @@ livelog 逐事件切候選 PA 的分組單位：**連續同 `(game, inning, half
 
 ### 幽靈島
 
-換人公告列掛「即將上場打者」的 acnt＋傳播的結果字串**自成一島（無投球）**——不是真打席。splits／PA 計算必須排除（以 `distinct_pitches`／無投球特徵識別）。
+換人公告、牽制、教練暫停等列掛「即將上場打者」的 acnt＋傳播的結果字串**自成一島**，既沒有投球列、也沒有打擊結果敘述（或敘述只出現在換人列）——不是真打席，splits／PA 計算必須排除。
 
-- SSoT：`src/cpbl/ingest/splits_calc.py`（「幽靈島」註解處）；審計輸出見 `src/cpbl/ingest/run_verify_splits.py`。
+> **沒有投球不等於幽靈島**：零投球的真打席（多為手勢故意四壞）官方照計，它有自己的結果敘述（「故意四壞球上壘」等），必須計入（#521；修正前 splits 會漏掉這些席次，連帶使同場後續打者的棒次前移）。
+> 判準是列舉已知敘述，遇到沒見過的句子會當成幽靈島；因此 `build_splits` 寫表前逐（場, 打者）與官方單場打席核對，多一席或少一席都停止該賽別並列出場次與打者。
+
+- SSoT：`src/cpbl/ingest/splits_calc.py` 的 `_RESULT`、「幽靈島」註解處與 `_check_official_seats`；審計輸出見 `src/cpbl/ingest/run_verify_splits.py`。
 
 ### canonical PA／`pa_id`
 
