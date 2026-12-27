@@ -749,13 +749,14 @@ def runatload_findings(repo: Path, watchdog_job: dict | None, now: datetime,
     boots = [b for b in (boot_probe or last_boot_times)() if b.date() >= floor_day and b <= now]
     logins = (login_probe or last_login_times)() if boots else []
     for boot in boots:
-        until = min((b for b in boots if b > boot), default=now + timedelta(minutes=1))   # 後一次開機的登入不算這次的
+        until = min((b for b in boots if b > boot), default=now + timedelta(minutes=1))
         login = min((t for t in logins if boot <= t < until), default=None)
         start = login or boot
         deadline = start + timedelta(minutes=RUNATLOAD_GRACE_MINUTES)
         if now < deadline:
             continue  # 登入（或開機）不久，還在寬限期內
-        if not any(start <= run <= deadline for run in runs):
+        # 只認這一次開機期間的紀錄：重開之後的執行是後一次的，不能抵前一次的缺跑。
+        if not any(start <= run <= deadline and run < until for run in runs):
             since = (f"{boot.isoformat()} 開機、{login.isoformat()} 登入後" if login
                      else f"{boot.isoformat()} 開機後（查不到這次開機後的登入時間，從開機起算）")
             findings.append({

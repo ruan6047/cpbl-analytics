@@ -75,7 +75,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 
 - **registry 欄位**：`jobs[label=com.cpbl.schedule-watchdog].cadence`；plist 另有 RunAtLoad（registry `effective_from_evidence`）。
 - **服務的事件**：判定登記為要安裝的 job「上一個週期跑了沒」，並核對停用的四支沒有被載回來（載回來報 `REGISTRY_CONFLICT`）；另讀正式站 `/api/info` 有沒有缺賽果（報 `B_STALLED`）。它判的是週期，不是時刻（`scripts/schedule_watch.py` 檔頭）。
-- **開機後有沒有自動跑**（`RUNATLOAD_NOT_HONORED`，結束碼 9）：從開機後第一次登入起算 30 分鐘，因為 LaunchAgent 登入後才載入。查不到登入時間時從開機起算並照樣回報。
+- **開機後有沒有自動跑**（`RUNATLOAD_NOT_HONORED`，結束碼 9）：從開機後第一次登入起算 30 分鐘，因為 LaunchAgent 登入後才載入。下一次開機後的執行不能抵前一次的缺跑。查不到登入時間時從開機起算並照樣回報。
 - **選這個時刻的理由**：時刻不影響判定正確性，只決定「異常當天多久被看見」（R1 §4.4〔M10〕）。它不是用來等前面的排程跑完；若目標 job 仍在 running，依設計不指控，隔天再判。
 - **資源足跡**：不取 refresh lock、不連 www、不連本機 DB（R1 §8）；讀 registry、plist、`launchctl`、狀態檔與歷史，送 macOS 通知。
   - 執行紀錄：`logs/schedule-watchdog/last-run.json`、`logs/schedule-history/com.cpbl.schedule-watchdog.jsonl`。
@@ -124,7 +124,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 - **時刻欄位**：`.github/workflows/results-check.yml` 的 `cron`。判準在 `scripts/results_check.py`。
 - **服務的事件**：一軍比賽（例行賽與季後）過了隔天中午，正式站還沒有賽果。延賽、保留、系列分勝負後取消的場次不算。
 - **選這個時刻的理由**：在 VPS 每日更新與中午的寬限之後，並與日期提醒錯開。
-- **資源足跡**：只讀正式站公開 API。缺賽果時開一張 Issue 指派給 repo 擁有者，同一場只通知一次；補齊後自動留言並關閉，只動自己開的 Issue。
+- **資源足跡**：只讀正式站公開 API。缺賽果時開一張 Issue 指派給 repo 擁有者，同一場同一個比賽日只通知一次；每一場都確認有賽果，或確認改期、延賽、保留、取消後，才自動留言並關閉。移出首頁 API 的 30 天範圍不算補齊。只動自己開的 Issue。
 - **誰會看見失敗**：查不到資料時工作流程變紅，由 GitHub 通知。60 天停用的限制同 1.8。
 - **看不到的**：逐球、打席、分項、進階數據、SABR、二軍與賽程停更。
 

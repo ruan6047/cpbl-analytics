@@ -569,6 +569,43 @@ def test_login_of_a_later_boot_does_not_excuse_an_earlier_boot(tmp_path: Path, l
     assert len(found) == 1 and earlier.isoformat() in found[0]
 
 
+def test_a_run_after_the_next_boot_does_not_excuse_the_earlier_boot(tmp_path: Path) -> None:
+    """登入後沒跑、30 分鐘內又重開：重開之後的執行只算後一次的（#477 審核第 1 輪）。"""
+    job = _job("com.cpbl.schedule-watchdog", {"kind": "daily", "hour": 21, "minute": 10})
+    repo, registry = _build_repo(tmp_path, [job])
+    first, second = (datetime(2026, 12, 1, 16, m, tzinfo=TAIPEI) for m in (30, 50))
+    _write_history(repo, "com.cpbl.schedule-watchdog", [_record("2026-12-01T16:51:00+0800", "succeeded", exit_code=0)])
+
+    def missed(logins):
+        report = _evaluate(repo, registry, "2026-12-26T21:10:00+0800", boots=[second, first], logins=logins)
+        return [f["detail"][:16] for f in report["global_findings"] if f["verdict"] == "RUNATLOAD_NOT_HONORED"]
+    assert missed([second, first + timedelta(minutes=1)]) == ["2026-12-01T16:30"]
+    assert missed([second]) == ["2026-12-01T16:30"]                  # 前一次查不到登入時間也一樣
+    # 兩次都有自己的紀錄就都不報
+    _write_history(repo, "com.cpbl.schedule-watchdog", [_record("2026-12-01T16:32:00+0800", "succeeded", exit_code=0),
+                                                         _record("2026-12-01T16:51:00+0800", "succeeded", exit_code=0)])
+    assert missed([second, first + timedelta(minutes=1)]) == []
+
+
+@pytest.mark.parametrize(("label", "kept"), [
+    ("com.cpbl.scrape-daily", ["OPS-REFRESH1 已部署", "src/cpbl/ingest/daily_gate.py", "沒有紀錄照樣是 MISSING，不是刻意略過。"]),
+    ("com.cpbl.weekly-box-revisions", ["DATA-BOX-REVISION-SNAPSHOT1 深度層已部署"]),
+    ("com.cpbl.weekly-game-pitches", ["需求方 2026-09-23 決定保留安裝。", "已於同一 PR 修掉。"]),
+    ("com.cpbl.postseason-evening", [
+        f"https://github.com/ruan6047/cpbl-analytics/issues/{ref}" for ref in (
+            "365#issuecomment-6361271444", "365#issuecomment-6361794329", "365#issuecomment-6361900121",
+            "268#issuecomment-6162203207", "268#issuecomment-6162265836")] + ["⛔ 不再於系列結束後改回 false。"]),
+])
+def test_stopped_jobs_keep_their_original_install_reason(label, kept) -> None:
+    """停用說明加在前面；當初為什麼安裝、誰裁定的，原文與連結都要留著（#477）。"""
+    job = next(j for j in json.loads((ROOT / "scripts/schedule-registry.json").read_text(encoding="utf-8"))["jobs"]
+               if j["label"] == label)
+    stopped, original = job["expected_installed_reason"].split("停用前的原文：")
+    assert job["expected_installed"] is False
+    assert stopped.startswith("已停用：") and "issues/393#issuecomment-" in stopped
+    assert [text for text in kept if text not in original] == []
+
+
 def test_boot_and_login_times_are_read_from_last_output(monkeypatch) -> None:
     """本機 `last` 的真實輸出格式（帳號改名）；不記年份，未來的日期算去年。"""
     out = {
@@ -1365,7 +1402,9 @@ def _evening_registration_problems(job: dict) -> list[str]:
             problems.append("啟用須填 effective_from（實際 bootstrap 日）")
         elif datetime.fromisoformat(effective).date() < datetime.fromisoformat(job["history_from"]).date():
             problems.append("effective_from 不得早於 history_from")
-        if not refs - {MAKING_RULING, STOP_EVIDENCE}:
+        if STOP_EVIDENCE in refs:   # 停用說明後面留著當年的授權連結，那不能拿來重新安裝
+            problems.append("還寫著停用依據：重新啟用要換成新的授權")
+        if not refs - {MAKING_RULING}:
             problems.append("啟用須引用需求方啟用授權留言 issuecomment-<id>（不是製作裁定）")
     else:
         problems.append("expected_installed 必須是 bool")
