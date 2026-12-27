@@ -34,7 +34,7 @@ test("顯示用的對手清單仍套用隊別、排序與筆數（兩個查詢�
 });
 
 test("清單標題列的資料日期用共用文字，沒有值不留分隔點", () => {
-  assert.match(explorer, /list\.data_through \? `・\$\{matchupsThroughText\(list\.data_through\)\}` : ""/);
+  assert.match(explorer, /\{list\.data_through && <>・<span[^>]*>\{matchupsThroughText\(list\.data_through\)\}<\/span><\/>\}/);
   assert.equal(matchupsThroughText("2027-04-12"), "對戰資料到 2027/4/12");
   assert.equal(matchupsThroughText("2026-10-04"), "對戰資料到 2026/10/4");
 });

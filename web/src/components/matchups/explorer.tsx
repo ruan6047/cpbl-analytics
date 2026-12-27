@@ -504,7 +504,7 @@ export default function MatchupExplorer({
               {list && (
                 <span className="text-xs text-muted">
                   {list.available_count} 位對手{covered.length ? `・資料涵蓋 ${covered.join("、")}` : ""}
-                  {list.data_through ? `・${matchupsThroughText(list.data_through)}` : ""}
+                  {list.data_through && <>・<span className="whitespace-nowrap">{matchupsThroughText(list.data_through)}</span></>}
                 </span>
               )}
             </div>
