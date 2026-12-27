@@ -935,8 +935,20 @@ h. **最後才放** 2027 的啟用檔（步驟 4 後半）。
    ```
    要是 62,353 列、`2026-10-07 04:19:51.938239`；A 360 場到 2026-10-06、C 6 場到 2026-10-26、E 4 場到 2026-10-12。
    這只比最外層的數字，抓不到逐打席、單場成績與季表的變動。補正做完之前不重爬歷年季表。
-2. **合併**：當天做，暫停其他 Deploy。先查 main 沒有別的 082，而且演練之後沒有人改過 `splits_calc.py`、`splits_pa_merge.py`；改過就要在新版本重做演練。
-3. **部署**（§7.3）：先按 `status`，再按 `deploy` 並勾 `allow_migration`，只按 1 次。部署程式會先備份整個 `cpbl` schema 並確認可讀，再只跑新增的 migration，然後換容器。不另外手動套 082。
+2. **合併**：當天做，暫停其他 Deploy。下面有一項不成立就停，不合併：
+   - 線上前後端版本（查法在 §7.3〈怎麼按〉）都等於現在的 `origin/main`。先記下這個版本，步驟 3 要用。還有別的改動沒上線就停：這時合併，部署會把它們一起帶上去。
+     Deploy 只換有改的那一邊，所以某一邊停在較舊的版本不一定是漏了部署。一樣先停，用 `python3 scripts/change_scale.py <那一邊的線上版本> origin/main` 查還差什麼，連同結果交 PM 決定。
+   - main 沒有別的 082；演練之後沒有人改過 `splits_calc.py`、`splits_pa_merge.py`，改過就要在新版本重做演練。
+   - `gh pr update-branch` 之後 CI 全部通過，而且合併出來的檔案樹等於審核時的預期合併樹（比 `git rev-parse <版本>^{tree}`）。用 `gh pr merge --merge --match-head-commit <核對過的 head>` 合併。
+3. **部署**（§7.3）：先按 `status`（`gh workflow run deploy.yml -f mode=status`），現況印在那次 run 的〈連線主機〉那一步。**下面有一項不成立就停，不按 `deploy`**，回報 PM：
+   - **版本**：`api` 和 `web` 都等於步驟 2 記下的合併前 main。
+   - **健康**：`health` 的 `cpbl-api`、`cpbl-web`、`cpbl-live-worker` 三個都是 `healthy`。
+   - **時間**：`busy` 是 `false`、`closed_window` 是 `false`、`writer_lock` 是 `null`。
+   - **這次只帶本 PR**：先 `git fetch -q origin`。`git log --oneline --first-parent <合併前 main>..origin/main` 只有一行，就是本 PR 的合併。
+   - **migration 只有 082**：`python3 scripts/change_scale.py <合併前 main> origin/main --json` 的 `migrations` 恰好是 `["082_matchup_career_base.sql"]`，`edited_migrations` 是 `[]`。
+
+   版本和「只帶本 PR」這兩項也是做不完時能按 `rollback` 的前提：帶了別的改動，退回會把它們一起退掉。
+   都成立才按 `deploy`，填 `sha` 為剛才核對的 `origin/main`、勾 `allow_migration`，只按 1 次。失敗先讀結果，不重按。部署程式會先備份整個 `cpbl` schema 並確認可讀，再只跑新增的 migration，然後換容器。不另外手動套 082。
    記下備份檔名與大小；主機只留 3 份，之後別的卡帶 migration 部署會把它擠掉。
 4. **部署後核對與單表匯出**：`/api/info` 與三支對戰端點回 200，`data_through` 是 `null`。五張新表都存在、都沒有任何列：
    `cpbl.batter_pitcher_matchup_career_base`（基底）、`…_career_hidden`（不顯示名單）、`…_correction`（補正收據）、`…_season_games`（2027 起各賽別上次成功的場數與最後一場的日期）、
