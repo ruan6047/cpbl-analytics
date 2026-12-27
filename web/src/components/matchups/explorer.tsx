@@ -155,7 +155,6 @@ export default function MatchupExplorer({
   const [list, setList] = useState<MatchupList | null>(null);
   const [listErr, setListErr] = useState(false);
   const [listFetching, setListFetching] = useState(false);
-  const listLoading = listFetching || listStale;
   // 該主角在目前 role／範圍下實際交手過的球隊（franchise code）。
   // 用來把對手下拉收斂成「有對戰過的隊」，濾掉從未交手的解散隊與自家隊。
   //
@@ -165,6 +164,12 @@ export default function MatchupExplorer({
   // 換取「可選集合與是否篩隊無關」的單一來源。
   const scopeKey = `${pid}|${role}|${qKind}|${qScope}|${query.fromYear}|${query.toYear}`;
   const [faced, setFaced] = useState<{ key: string; codes: string[] } | null>(null);
+  // 手上的清單與單組結果各屬於哪個查詢：條件一換，在新結果到之前都不算目前的，日期、對手數、涵蓋都不顯示（#510）。
+  const listFor = `${scopeKey}|${answer?.year}|${qTeam}|${qSort}|${qOrder}`;
+  const pairFor = `${scopeKey}|${answer?.year}|${qOpp}`;
+  const [listGot, setListGot] = useState("");
+  const [pairGot, setPairGot] = useState("");
+  const listLoading = listFetching || listStale || listGot !== listFor;
   useEffect(() => {
     if (!subject) {
       setFaced(null);
@@ -202,11 +207,13 @@ export default function MatchupExplorer({
       .then((d) => {
         if (stale) return;
         setList(d);
+        setListGot(listFor);
       })
       .catch(() => {
         if (!stale) {
           setList(null);
           setListErr(true);
+          setListGot(listFor);
         }
       })
       .finally(() => {
@@ -215,6 +222,7 @@ export default function MatchupExplorer({
     return () => {
       stale = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listFor 由 subject 與這些條件決定
   }, [subject, query, qTeam, qSort, qOrder]);
 
   const [insights, setInsights] = useState<InsightsResponse | null>(null);
@@ -257,6 +265,7 @@ export default function MatchupExplorer({
       .then((d) => {
         if (!stale) {
           setPair(d);
+          setPairGot(pairFor);
           rememberName(qOpp, role === "batting" ? d.items[0]?.pitcher_name ?? null : d.items[0]?.hitter_name ?? null);
         }
       })
@@ -266,6 +275,7 @@ export default function MatchupExplorer({
     return () => {
       stale = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pairFor 由 subject、對手與 query 決定
   }, [subject, qOpp, role, query, rememberName]);
 
   // ---- 對某人：優先列「已交手對手」（含退役者），再補當季名單搜尋 ----
@@ -319,7 +329,7 @@ export default function MatchupExplorer({
   const facedCodes = faced && faced.key === scopeKey ? new Set(faced.codes) : null;
   const visibleFranchises = visibleOpponentFranchises(franchises, facedCodes, team);
 
-  const pairReady = pair && qOpp === opp; // 換對手、還在確認本季時，手上仍是上一位的
+  const pairReady = pair && qOpp === opp && pairGot === pairFor; // 換對手或範圍、還在確認本季時，手上仍是上一份
   // 單組對決的歷史實績（有無 tab 都是同一份內容）。對決卡自身分 A/C/E 段呈現，範圍標籤只帶資料範圍不帶賽事類型。
   const pairHistory = (
     <>
@@ -501,7 +511,7 @@ export default function MatchupExplorer({
                 {contextLabel}
                 {teamName ? `・限 ${teamName}` : ""}
               </span>
-              {list && (
+              {list && !listLoading && (
                 <span className="text-xs text-muted">
                   {list.available_count} 位對手{covered.length ? `・資料涵蓋 ${covered.join("、")}` : ""}
                   {list.data_through && <>・<span className="whitespace-nowrap">{matchupsThroughText(list.data_through)}</span></>}
