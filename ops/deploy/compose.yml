@@ -24,8 +24,10 @@ services:
     volumes:
       - artifacts:/app/artifacts
     healthcheck:
-      # 實際查資料庫與 Redis。/api/info 在資料庫不通時仍回 200，不能拿來判斷。
-      test: ["CMD", "python", "-m", "cpbl.readiness", "--target", "api"]
+      # 先確認 4001 已經連得到，再實際查資料庫與 Redis。readiness 不連 4001，只靠它會在 API 還沒開始聽時就算健康，
+      # cpbl-deploy 接著從網頁容器連 API 就失敗。/healthz 不查資料庫，所以兩個都要。
+      # 最久 3 秒＋readiness 自己的上限 9 秒，加上啟動 Python 仍在 15 秒內。
+      test: ["CMD-SHELL", "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4001/healthz && exec python -m cpbl.readiness --target api"]
       interval: 30s
       timeout: 15s
       retries: 3
