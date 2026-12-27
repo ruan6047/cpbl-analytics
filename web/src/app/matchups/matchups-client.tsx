@@ -29,7 +29,11 @@ const SORT_KEYS: SortKey[] = ["plate_appearances", "avg", "ops", "home_runs", "s
 // 取代先前手刻 Toggle；explorer 專屬控制不動）。
 const ROLE_LABEL: Record<Role, string> = { batting: "打者對投手", pitching: "投手對打者" };
 
-export default function MatchupsClient({ currentSeason }: { currentSeason: number }) {
+export default function MatchupsClient({ currentSeason, seasonKnown }: {
+  currentSeason: number;
+  /** false＝本季取不到，currentSeason 只是年度選單的替代值。 */
+  seasonKnown: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -134,6 +138,7 @@ export default function MatchupsClient({ currentSeason }: { currentSeason: numbe
         onPatch={onPatch}
         chrome="bar"
         currentSeason={currentSeason}
+        seasonKnown={seasonKnown}
         enablePaSim
         header={
           <>

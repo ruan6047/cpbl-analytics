@@ -16,7 +16,7 @@ export default async function MatchupsPage() {
   const { currentYear } = seasonScope(await settle(api.seasons("A")), undefined);
   return (
     <Suspense fallback={<TableSkeleton rows={6} cols={5} />}>
-      <MatchupsClient currentSeason={currentYear ?? FALLBACK_SEASON} />
+      <MatchupsClient currentSeason={currentYear ?? FALLBACK_SEASON} seasonKnown={currentYear != null} />
     </Suspense>
   );
 }

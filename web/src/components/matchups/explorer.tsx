@@ -90,6 +90,7 @@ export default function MatchupExplorer({
   enablePaSim = false,
   chrome = "card",
   currentSeason,
+  seasonKnown = true,
   season,
 }: {
   /** 主角球員；空字串＝尚未選定（/matchups 首開），只顯示控制列與提示。 */
@@ -113,6 +114,8 @@ export default function MatchupExplorer({
   chrome?: "card" | "bar";
   /** API 的本季＝年度選單上限；host 不提供「指定年度範圍」時免傳。 */
   currentSeason?: number;
+  /** false＝currentSeason 是取不到本季時的替代值，不能拿來標示「本季」。 */
+  seasonKnown?: boolean;
   /** host 自己確認本季時傳入（球員頁）；"pending"＝還在確認，先不送查詢。不傳＝由 API 決定本季。 */
   season?: SeasonAnswer | "pending";
 }) {
@@ -311,8 +314,10 @@ export default function MatchupExplorer({
     scope === "season" ? "本季" : scope === "career" ? "生涯" : `${fromYear}–${toYear} 年`;
   const contextLabel = `${scopeLabel}・${KIND_LABEL[kind]}`;
   const teamName = team ? franchises.find((f) => f.code === team)?.name ?? team : null;
+  // 確定知道本季是哪一年才寫「本季」；球員頁的生涯範圍、確認失敗都不知道，寫年份（#510）。
+  const knownSeason = answer ? answer.year : seasonKnown ? currentSeason : null;
   const covered = list
-    ? [...list.coverage.annual_years.map((y) => (y === maxYear ? "本季" : `${y} 年`)), ...(list.coverage.career ? ["生涯"] : [])]
+    ? [...list.coverage.annual_years.map((y) => (y === knownSeason ? "本季" : `${y} 年`)), ...(list.coverage.career ? ["生涯"] : [])]
     : [];
   const [showAll, setShowAll] = useState(false);
   useEffect(() => setShowAll(false), [pid, role, kind, scope, team]);
