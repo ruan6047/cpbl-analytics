@@ -1106,7 +1106,7 @@ production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一
 |---|---|---|
 | `cpbl-backfill` | migrate + opendata 逐年回填(1990–2024) | 初始化 / 改 migration 後 |
 | `cpbl-backfill-season <year>` | 官方 teamscore 回填某年 season 彙總(opendata 未涵蓋年) | 補新年度季彙總 |
-| `cpbl-scrape-games <from> <to>` | 逐場賽程/比分/先發/勝敗投(A 例行+C 總冠軍+E 季後) | 補當季比分（**逐打席的前提**） |
+| `cpbl-scrape-games <from> <to>` | 逐場賽程/比分/先發/勝敗投(A 例行+C 總冠軍+E 季後) | 補當季比分（**逐打席的前提**）；重抓 1991 或 2012 年會蓋回兩場已更正的比分，抓完要重套 `migrations/083_early_tie_corrections.sql`（#90） |
 | `cpbl-scrape-gamelog [year]` | 每場逐局比分 + 逐打席事件流(box/getlive)；同號非主列（結束標記等）寫 `game_livelog_extra`（#357，見 GLOSSARY「同號多筆」） | 補賽況頁資料；需比分先就緒 |
 | `cpbl-check-livelog [--year] [--kind] [--raw-dir [--sha256sums]] [--require-verifiable]` | 唯讀兩支檢查：每場最後事件非結束標記（結束標記自佔事件號且有原文證據者豁免）、主表＋附加表＝原文帶事件號列數；違反回 1 | #357 回補前後取證；每日鏈只對當次寫入場次跑同一檢查 |
 | `cpbl-replay-livelog-extra --raw-dir DIR [--sha256sums S] [--ledger L] [--apply --restore-out R]` | 用已存 www 原文只補被吃掉的同號列；**預設 dry-run**；逐場三態前態判定（舊態整列比對、整列改寫），不符不寫；寫前存復原檔 | #357 WP5 回補（需授權與 `db:local` 租用） |
