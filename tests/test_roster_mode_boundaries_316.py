@@ -106,7 +106,7 @@ def _outside_roster(data):
 # #478（需求方裁定 #478 issuecomment-8006635508：補正後不得把官方舊值寫回；只改「區塊之後」基準、保護不減）：
 # sync_table 只對 batter_pitcher_matchups 多送一段在正式庫端判斷的 SQL，cpbl-scrape-fighting 回 78 時略過該步
 # （86580 → 87836 bytes）；區塊之前與 ROSTER_ONLY 區塊未動。舊值：區塊之後 0b983ca6…37ef（origin/main 9f76a43a）。
-# #510（正式審核第 1 輪 F1；只改「區塊之後」基準、保護不減，待需求方追認）：SYNC_TABLE_EXACT 分派加上「表名是 game_features」
+# #510（正式審核第 1 輪 F1；只改「區塊之後」基準、保護不減，需求方 #510 issuecomment-8112723872 追認）：SYNC_TABLE_EXACT 分派加上「表名是 game_features」
 # 與一行註解，讓對戰表不會繞過 #478 的保護（87836 → 88019 bytes）；區塊之前與 ROSTER_ONLY 區塊未動。
 # 舊值：區塊之後 daa489f0…9fc4（本分支 c7a5a761）。
 OUTSIDE_ROSTER_SHA256 = (
