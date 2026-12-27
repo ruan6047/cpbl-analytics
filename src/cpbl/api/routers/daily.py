@@ -631,12 +631,12 @@ def _daily_summary(season: int | None, kind_code: str) -> dict:
             WHERE g.kind_code = ANY(%s)
               AND (%s::int IS NULL OR g.year = %s)
               AND g.game_date < %s AND g.game_date >= %s
-              AND (g.home_score + g.away_score = 0 OR {official_completion_scope_sql("g")})
+              AND ((g.home_score + g.away_score > 0) IS NOT TRUE OR {official_completion_scope_sql("g")})
             ORDER BY g.game_date DESC, g.game_sno
             """,
             (kinds, season, season, as_of, as_of.fromordinal(as_of.toordinal() - UNRESOLVED_WINDOW_DAYS)),
         )
-        # SQL 側只能便宜地撈「比分為 0」的候選；「哪些其實已完成」由**同一個** `_completed`
+        # SQL 側只能便宜地撈「比分為 0 或 NULL」的候選（#477：寫成 `= 0` 會漏掉 NULL，與 /api/info 不一致）；「哪些其實已完成」由**同一個** `_completed`
         # 決定，不在 WHERE 再寫一次判準。少了這一行，一場近期的 0:0 真和局會同時出現在
         # `unresolved_games`（＝仍無賽果）與 `completed: true`（＝有賽果）——自相矛盾的一列。
         # 本機今日實測命中 0 筆（那 5 場真和局最近一場是 2025-08-01，落在 30 天窗外），

@@ -7,14 +7,14 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from cpbl.api.main import app
-from cpbl.api.routers import info
+from cpbl.api.routers import daily, info
 from cpbl.coverage import results_overdue
 from cpbl.season_close import LeagueClosure
 from tests.test_daily_summary import _GAME_COLS, _REVISION_COLS, _SIGNAL_COLS, _revision, _run
@@ -174,6 +174,36 @@ def test_unknown_is_left_out_instead_of_reported_as_healthy(monkeypatch, candida
     assert metrics["prod_sync_last_at"] == MARKER.isoformat()
 
 
+@pytest.mark.parametrize("candidates", [None, [_candidate()]], ids=["原本正常", "原本缺賽果"])
+def test_an_expired_snapshot_stops_claiming_the_results_verdict(monkeypatch, candidates):
+    """背景查詢持續失敗：上限內沿用上一份，過了上限就不再說有沒有缺賽果（#477 審核第 1 輪）。"""
+    db = _InfoDb(candidates)
+    monkeypatch.setattr(info, "_open_scalar", db.open_scalar)
+    monkeypatch.setattr(info, "_utcnow", lambda: NEXT_NOON.astimezone(UTC))
+    monkeypatch.setattr(info, "_CACHE", info._InfoCache())
+    good = info._compute()
+    assert good.ok
+    info._CACHE.offer(good)
+
+    @contextmanager
+    def down():
+        raise RuntimeError("db down")
+        yield
+    monkeypatch.setattr(info, "_open_scalar", down)
+
+    def after(seconds):
+        monkeypatch.setattr(info, "_wall", lambda: good.computed_at + seconds)
+        info._CACHE.offer(info._compute())          # 這一輪又失敗，不蓋掉上一份成功的
+        response = TestClient(app).get("/api/info")
+        assert response.status_code == 200
+        return response.json()
+    recent, expired = after(info.CACHE_MAX_STALE_SECONDS), after(info.CACHE_MAX_STALE_SECONDS + 1)
+    verdict = {"prod_sync_stalled": bool(candidates), "results_pending_games": len(candidates or [])}
+    assert verdict.items() <= recent["metrics"].items() and recent["status"] == "running"
+    assert expired["status"] == "maintenance"
+    assert expired["metrics"] == {k: v for k, v in recent["metrics"].items() if k not in verdict}
+
+
 def test_missing_results_closure_reads_only_the_major_league(monkeypatch):
     seen = {}
 
@@ -187,7 +217,7 @@ def test_missing_results_closure_reads_only_the_major_league(monkeypatch):
 
 # ---------------------------------------------------------------- 真 SQL（只在 CI 的拋棄式資料基底跑；整筆回滾）
 
-def test_the_query_returns_only_past_major_games_without_a_result():
+def test_the_query_returns_only_past_major_games_without_a_result(monkeypatch):
     from cpbl.db import conn
     from tests.test_championship_autofill_db import _on_ci_base
 
@@ -197,7 +227,8 @@ def test_the_query_returns_only_past_major_games_without_a_result():
     games = [  # 場號, 賽別, 幾天前, 比分, 官方結果（None＝沒有官方列）, 完賽證據
         (1, "A", 1, 0, None, False), (2, "A", 2, 0, "", False), (3, "A", 2, 0, "1", False),
         (4, "A", 2, 5, "0", False), (5, "A", 2, 0, "", True), (6, "A", 0, 0, "", False),
-        (7, "A", 31, 0, "", False), (8, "D", 2, 0, "", False), (9, "E", 2, 3, "", False)]
+        (7, "A", 31, 0, "", False), (8, "D", 2, 0, "", False), (9, "E", 2, 3, "", False),
+        (10, "A", 2, None, "", False)]                     # 比分是 NULL，不是 0
     with conn() as c, c.transaction(force_rollback=True):
         cur = c.cursor()
         for sno, kind, ago, score, result, evidence in games:
@@ -211,9 +242,22 @@ def test_the_query_returns_only_past_major_games_without_a_result():
             if evidence:
                 cur.execute("INSERT INTO cpbl.game_completion_evidence (year, kind_code, game_sno, evidence_kind)"
                             " VALUES (2099, %s, %s, 'official_box_final')", (kind, sno))
+        # 同一場有多筆官方修訂：後看到的那筆（延賽）才算
+        cur.execute("INSERT INTO cpbl.game_schedule_status_revisions (year, kind_code, game_sno, raw_present_status,"
+                    " raw_game_result, raw_game_date, payload_hash, raw_payload, last_seen_at)"
+                    " VALUES (2099, 'A', 10, 1, '1', %s, 'y', '{}', now() + interval '1 hour')",
+                    (today - timedelta(days=2),))
         rows = info._unresolved_games(lambda sql, params=(): info._scalar_on(c, sql, params))
+        # 首頁聚合在同一批資料上要列出同樣的場次與狀態
+        monkeypatch.setattr(daily, "conn", lambda: nullcontext(c))
+        monkeypatch.setattr(daily, "_season_closure", lambda season: None)
+        monkeypatch.setattr(daily, "_pregame_source", lambda: (None, {}))
+        monkeypatch.setattr(daily.settings, "redis_url", None)
+        summary = daily._daily_summary(season=2099, kind_code="A")
     got = {(r["kind_code"], r["game_sno"]): r["status"] for r in rows if r["year"] == 2099}
-    assert got == {("A", 1): "unknown", ("A", 2): "scheduled", ("A", 3): "postponed", ("E", 9): "scheduled"}
+    assert got == {("A", 1): "unknown", ("A", 2): "scheduled", ("A", 3): "postponed", ("E", 9): "scheduled",
+                   ("A", 10): "postponed"}
+    assert {(g["kind_code"], g["game_sno"]): g["status"] for g in summary["freshness"]["unresolved_games"]} == got
     noon = datetime.combine(today, datetime.min.time(), TAIPEI) + timedelta(hours=12)
     overdue = results_overdue([r for r in rows if r["year"] == 2099], now=noon)
     assert sorted((r["kind_code"], r["game_sno"]) for r in overdue) == [("A", 1), ("A", 2), ("E", 9)]

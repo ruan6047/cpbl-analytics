@@ -38,8 +38,9 @@ router = APIRouter()
 # 把前一晚的賽果寫完，中午前沒有賽果是正常時差。這一欄給機器判讀（watchdog），寧可晚說也不可誤報。
 #
 # ⚠️ `prod_sync_*` 是主站契約的欄位名稱，保留；意思已經改了。`prod-sync` 標記由 Mac 的同步腳本寫，2026-10-30 起
-# 沒有人寫（#393 改由 VPS／樹莓派寫正式庫，#517 停用 Mac 同步）。`prod_sync_last_at`、`prod_sync_age_hours` 與
-# `last_refresh` 照舊回報那個標記，只供查閱，⛔ 不要拿來判斷資料新舊。
+# 沒有人寫（#393 改由 VPS／樹莓派寫正式庫，#517 停用 Mac 同步）。`prod_sync_last_at`、`prod_sync_age_hours`
+# 照舊回報那個標記；`last_refresh` 是 `refresh_log` 所有成功列（不限 scope）的最大時間。都只供查閱，
+# ⛔ 不要拿來判斷資料新舊。
 PROD_SYNC_STALL_AFTER_HOURS = 36
 
 
@@ -203,6 +204,7 @@ def _major_not_needed() -> frozenset:
 
 # 缺賽果查不到時，`prod_sync_stalled` 與 `results_pending_games` 都不出現，不填 False：watchdog 把欄位缺席判成
 # B_UNAVAILABLE，與「一切正常」分開。
+_RESULTS_KEYS = ("prod_sync_stalled", "results_pending_games")
 
 def _unresolved_games(scalar: Scalar) -> list[dict] | None:
     """最近沒有賽果的場次，帶官方狀態；查不到回 None。"""
@@ -316,7 +318,7 @@ def stop_cache() -> None:
 
 def _render(snap: _Snapshot) -> dict:
     metrics = dict(snap.metrics)
-    # age 的語意是「現在距那個標記」：每次請求依快取的 last_at 重算。stalled 看的是缺賽果，照快取。
+    # age 的語意是「現在距那個標記」：每次請求依快取的 last_at 重算。缺賽果判定照快取，過了陳舊上限就不帶。
     last_at = metrics.get("prod_sync_last_at")
     if last_at is not None and "prod_sync_age_hours" in metrics:
         age_hours = (_utcnow() - datetime.fromisoformat(last_at).astimezone(UTC)).total_seconds() / 3600.0
@@ -324,6 +326,10 @@ def _render(snap: _Snapshot) -> dict:
     status = snap.status
     if _wall() - snap.computed_at > CACHE_MAX_STALE_SECONDS:
         status = "maintenance"
+        # 判定是當時的資料算的，現在有沒有缺賽果已經不知道。上限內的短暫失敗沿用：判準以日為單位，差幾分鐘
+        # 不會變，而每次池忙就撤下會讓欄位忽隱忽現。
+        for key in _RESULTS_KEYS:
+            metrics.pop(key, None)
     return {"status": status, "version": settings.app_version, "metrics": metrics}
 
 
