@@ -328,8 +328,8 @@ def venue_players(venue: str, role: str = Query("batting", pattern="^(batting|pi
         for (acnt, name, outs, bf, so, er, c_outs, c_er) in rows:
             if not outs or not c_outs:
                 continue
-            era = _rt((er or 0) * 27, outs, 2)
-            c_era = _rt((c_er or 0) * 27, c_outs, 2)
+            era = round_half_up((er or 0) * 27 / outs, 2)
+            c_era = round_half_up((c_er or 0) * 27 / c_outs, 2)
             items.append({"player_id": acnt, "name": name,
                           "venue_ip": round(outs / 3, 1), "venue_era": era,
                           "venue_k_pct": _rt(100 * (so or 0), bf or 0, 1),

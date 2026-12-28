@@ -8,16 +8,23 @@
 from __future__ import annotations
 
 import re
+from typing import LiteralString, overload
 
 _MARKS = "*＊#＃◎●○◇"
 _MARK = re.compile(rf"[{_MARKS}]+(?=\w)")
 
 
+@overload
+def clean_name(text: str) -> str: ...
+@overload
+def clean_name(text: None) -> None: ...
+@overload
+def clean_name(text: str | None) -> str | None: ...
 def clean_name(text: str | None) -> str | None:
     """去掉姓名前面的登錄標記；也可以傳含姓名的敘述（逐球紀錄文字）。"""
     return _MARK.sub("", text) if text else text
 
 
-def clean_name_sql(expr: str) -> str:
+def clean_name_sql(expr: LiteralString) -> LiteralString:
     """同 :func:`clean_name` 的 SQL 版，給要在 SQL 裡用姓名搜尋或排序的查詢；只處理開頭的標記。"""
     return f"regexp_replace({expr}, '^[{_MARKS}]+', '')"
