@@ -1,0 +1,43 @@
+name: Results check
+
+# #477：正式站有一軍比賽過了隔天中午還沒有賽果，就開一張 Issue 指派給 repo 擁有者。清單由正式站 /api/info 提供。不會自動關閉，補齊後由需求方自己關。
+# 排程只有合併到 main 之後才會生效。GitHub 會在 repo 連續 60 天沒有活動時停用排程。
+# 手動執行（workflow_dispatch）只試跑、不動 Issue。
+on:
+  schedule:
+    - cron: "43 5 * * *"   # 台北 13:43；在 VPS 每日 11:10 的更新與中午的寬限之後
+  workflow_dispatch:
+
+# contents: read 只用來取出腳本；只有排程那一個 job 能寫 Issue。不使用任何自訂 secret。
+permissions:
+  contents: read
+
+# 前一次還沒跑完就排隊，避免同一場開兩張。
+concurrency:
+  group: results-check
+
+jobs:
+  check:
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: read
+      issues: write   # 只用來查、開、指派自己開的 Issue 與留言
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/results_check.py --create
+
+  trial:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/results_check.py

@@ -1,10 +1,10 @@
 import { Card, dotNotes, InfoDot, TeamLogo } from "@/components/ui";
 import {
   shortDate,
-  taipeiTime,
   type PlayoffsWatch,
   type WatchTeam,
 } from "@/lib/playoffs-watch";
+import { asOfText } from "@/lib/playoffs-series-view";
 import { teamShortName } from "@/lib/postseason-journey";
 import { PitcherLoadRow } from "./watch-load-strip";
 
@@ -67,7 +67,7 @@ function bullpenLimits(data: PlayoffsWatch): string[] {
 }
 
 function Bullpen({ data }: { data: PlayoffsWatch }) {
-  const refreshed = taipeiTime(data.as_of.last_refresh_at);
+  const asOf = asOfText(data.as_of);
   const scaleMax = Math.max(0, ...data.teams.flatMap((t) => t.pitchers.flatMap((p) => p.load.days.map((d) => d.pitches))));
   return (
     <div className="space-y-2.5">
@@ -78,7 +78,7 @@ function Bullpen({ data }: { data: PlayoffsWatch }) {
             data.teams.some((t) => t.roster_status === "submitted") ? "角色由本站標註。" : ""}`,
           /proposed/.test(data.policy_version) && "燈號門檻是本站建議值，還沒用歷史資料校準。",
         ], bullpenLimits(data))} />
-        {refreshed ? <span className="ml-auto text-xs text-muted tabular-nums">資料更新 {refreshed}</span> : null}
+        {asOf ? <span className="ml-auto text-xs text-muted tabular-nums">{asOf}</span> : null}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         {data.teams.map((t) => <TeamLoad key={t.team_code} team={t} scaleMax={scaleMax} />)}

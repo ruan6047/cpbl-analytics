@@ -112,7 +112,8 @@ release f "RUN touch /tmp/bad"
 release 1 "RUN echo '-- 改過' >> migrations/001_init.sql"
 release 2 "RUN printf 'SELECT pg_sleep(20);\nCREATE TABLE cpbl.slow512 (id int);' > migrations/902_slow.sql"
 release 3
-release 4
+# 資料庫與 Redis 早就通了，API 晚 12 秒才聽 4001（#472：正式機兩次部署都因此失敗）。
+release 4 "RUN printf 'import time\ntime.sleep(12)\n' >> /app/.venv/lib/python3.12/site-packages/cpbl/api/main.py"
 
 site_compose up -d --wait db
 site_compose up -d
@@ -507,7 +508,7 @@ say '沒有名字的鎖也是別人的'
 mkdir "$LOCK"
 expect not_changed 不明 "deploy $(v 4) -"
 rmdir /var/lib/cpbl393-runtime/locks/refresh.lock
-say '上次中途被砍掉留下的鎖：下次一開始就清掉'
+say '上次中途被砍掉留下的鎖：下次一開始就清掉；這一版較晚才連得到 API，也等得到'
 ln -s cpbl-deploy "$LOCK"
 expect updated 已更新 "deploy $(v 4) -"
 say '容器裡有工作在跑'

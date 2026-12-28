@@ -1,0 +1,2755 @@
+{
+ "notes": [
+  "官網單場頁原文，未改內容；payload_sha256 為同資料夾 html_file 的 sha256。頁面另外載入的 getlive JSON 只留雜湊與解析值，原檔不在本資料夾。",
+  "2012/A/86：官網為完賽 2:2、12 局；本站原本的 0:0 是漏收比分，由 migrations/083_early_tie_corrections.sql 更正。",
+  "1991/A/63（06-01）：官網仍列 2:2、6 局，本站依聯盟裁定改為兄弟 9:0 勝。寫明 9:0 的只有淡江棒球維基館一個來源：https://twbsball.dils.tku.edu.tw/wiki/index.php?oldid=1433900（中華職棒聯盟61事件）。",
+  "1991/A/103、1991/A/174：官網都是打完 9 局的和局，沒有改判來源，不更動。"
+ ],
+ "runs": [
+  {
+   "start": "2026-12-26T23:25:10+08:00",
+   "end": "2026-12-26T23:34:12+08:00",
+   "planned": 15,
+   "ok": 15,
+   "failed": null,
+   "navigations": 16
+  }
+ ],
+ "pages": {
+  "1993/A/215": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1993&KindCode=A&gameSno=215",
+   "fetched_at": "2026-12-26T23:25:17+08:00",
+   "html_file": "1993-A-215_box.html",
+   "html_bytes": 140293,
+   "payload_sha256": "a28bf5388569e543421c8da1a38087f78cfe716e3a2a801ebc6534ed5887f254",
+   "getlive_captured": true,
+   "getlive_sha256": "96083365c2b2f1eebc0027492d8bce07b7e79ed28ce9d3071c4a7f665d4e085e",
+   "getlive_bytes": 83145,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "三商",
+    "home_team": "俊國",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "7",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "6",
+     "1"
+    ],
+    "home_plate_umpire": "蘇建文",
+    "duration": "04:26",
+    "attendance": "6092",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final",
+     "minor"
+    ],
+    "form_Year": "1993",
+    "form_KindCode": "A",
+    "form_GameSno": "215",
+    "page_date": "1993/08/29",
+    "page_title": "三商 VS. 俊國",
+    "place": "台北市",
+    "game_no": "場次:215"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "1993-08-29",
+    "end": "1993-08-29T20:26:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     10,
+     14,
+     3
+    ],
+    "home_wlt": [
+     12,
+     13,
+     2
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "陳明德",
+      "和",
+      0
+     ],
+     [
+      "2",
+      "威爾",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "賴有亮",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "湯尼",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "1994/A/61": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1994&KindCode=A&gameSno=61",
+   "fetched_at": "2026-12-26T23:25:54+08:00",
+   "html_file": "1994-A-61_box.html",
+   "html_bytes": 139898,
+   "payload_sha256": "65a5b190a9254caed04bfc8bef532f9acd4b283fa35b799ed075dc86f7c9e7f0",
+   "getlive_captured": true,
+   "getlive_sha256": "a6fd87533a0e898a8650bce43ef2f36104dc217965babc99835836f48cea15fb",
+   "getlive_bytes": 87346,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "統一7-ELEVEn獅",
+    "home_team": "三商",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "9",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "8",
+     "1"
+    ],
+    "home_plate_umpire": "葉南輝",
+    "duration": "03:32",
+    "attendance": "6391",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final",
+     "minor"
+    ],
+    "form_Year": "1994",
+    "form_KindCode": "A",
+    "form_GameSno": "61",
+    "page_date": "1994/04/30",
+    "page_title": "統一7-ELEVEn獅 VS. 三商",
+    "place": "立德",
+    "game_no": "場次:061"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "1994-04-30",
+    "end": "1994-04-30T22:02:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     10,
+     8,
+     2
+    ],
+    "home_wlt": [
+     11,
+     7,
+     2
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "王漢",
+      "和",
+      0
+     ],
+     [
+      "2",
+      "陳明德",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "劉義傳",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "1995/A/267": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1995&KindCode=A&gameSno=267",
+   "fetched_at": "2026-12-26T23:26:33+08:00",
+   "html_file": "1995-A-267_box.html",
+   "html_bytes": 141321,
+   "payload_sha256": "588b9815d7960abe70ad0c69db972a357e1ab4f374feb0bce8ab9684e23b7ded",
+   "getlive_captured": true,
+   "getlive_sha256": "7dedc8818b603b80a83ade24622e7c4d801864298832fbea6a501435679fc516",
+   "getlive_bytes": 92950,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "俊國",
+    "home_team": "三商",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "9",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "6",
+     "0"
+    ],
+    "home_plate_umpire": "葉曜榮",
+    "duration": "03:14",
+    "attendance": "1680",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "1995",
+    "form_KindCode": "A",
+    "form_GameSno": "267",
+    "page_date": "1995/09/23",
+    "page_title": "俊國 VS. 三商",
+    "place": "屏東",
+    "game_no": "場次:267"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "1995-09-23",
+    "end": "1995-09-23T21:48:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     18,
+     20,
+     1
+    ],
+    "home_wlt": [
+     20,
+     17,
+     3
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "奧古斯都",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "翁豐堉",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "劉義傳",
+      "和",
+      0
+     ],
+     [
+      "1",
+      "富蘭克林",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "1997/A/167": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1997&KindCode=A&gameSno=167",
+   "fetched_at": "2026-12-26T23:27:12+08:00",
+   "html_file": "1997-A-167_box.html",
+   "html_bytes": 133422,
+   "payload_sha256": "ebe5233e0192f6fda14a8a3f057e9510e80dd6fc5de247ec4a4257749aa75fbe",
+   "getlive_captured": true,
+   "getlive_sha256": "cea9ba5ec28ca8539de2afc5e4f049ce29cba8c9a7e066c49f5891e9dc03422a",
+   "getlive_bytes": 62214,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "味全龍",
+    "home_team": "時報",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "",
+     "",
+     "",
+     ""
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "",
+     "",
+     "",
+     ""
+    ],
+    "away_rhe": [
+     "0",
+     "4",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "3",
+     "0"
+    ],
+    "home_plate_umpire": "蘇建文",
+    "duration": "01:26",
+    "attendance": "2523",
+    "away_innings_batted": 5,
+    "home_innings_batted": 5,
+    "innings_played": 5,
+    "complete_innings": 5,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "1997",
+    "form_KindCode": "A",
+    "form_GameSno": "167",
+    "page_date": "1997/06/15",
+    "page_title": "味全龍 VS. 時報",
+    "place": "台南",
+    "game_no": "場次:167"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "1997-06-15",
+    "end": "1997-06-15T18:47:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     15,
+     30,
+     2
+    ],
+    "home_wlt": [
+     30,
+     16,
+     2
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "凱撒",
+      "和",
+      0
+     ],
+     [
+      "2",
+      "馬力安",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2001/A/17": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2001&KindCode=A&gameSno=17",
+   "fetched_at": "2026-12-26T23:27:50+08:00",
+   "html_file": "2001-A-17_box.html",
+   "html_bytes": 134413,
+   "payload_sha256": "553d7381d063a0c6cb7f8b0b9c5f81835019c25956ff3f9f0e15a381a7c7dcd2",
+   "getlive_captured": true,
+   "getlive_sha256": "5434077a81d18e16468a7409df8f62b9dfeec86b9e98b6fba814dfc34bd1faa2",
+   "getlive_bytes": 72262,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "兄弟",
+    "home_team": "統一7-ELEVEn獅",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "7",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "6",
+     "1"
+    ],
+    "home_plate_umpire": "許榮龍",
+    "duration": "03:48",
+    "attendance": "4535",
+    "away_innings_batted": 11,
+    "home_innings_batted": 11,
+    "innings_played": 11,
+    "complete_innings": 11,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2001",
+    "form_KindCode": "A",
+    "form_GameSno": "17",
+    "page_date": "2001/03/24",
+    "page_title": "兄弟 VS. 統一7-ELEVEn獅",
+    "place": "台南",
+    "game_no": "場次:017"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2001-03-24",
+    "end": "2001-03-24T22:22:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     2,
+     5,
+     1
+    ],
+    "home_wlt": [
+     3,
+     3,
+     2
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "養父鉄",
+      "和",
+      0
+     ],
+     [
+      "2",
+      "柏格",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "高龍偉",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2001/A/63": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2001&KindCode=A&gameSno=63",
+   "fetched_at": "2026-12-26T23:28:28+08:00",
+   "html_file": "2001-A-63_box.html",
+   "html_bytes": 135489,
+   "payload_sha256": "f01ea0a5b3be3726441f599fa5ef4f325544f3ae13fa3d98ab23cf17f8601d76",
+   "getlive_captured": true,
+   "getlive_sha256": "5b0af1f18145fbaf25fe2710922f3896c1ca38943ffb1832444fd86f7832b13d",
+   "getlive_bytes": 75110,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "兄弟",
+    "home_team": "興農",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "7",
+     "1"
+    ],
+    "home_rhe": [
+     "0",
+     "3",
+     "2"
+    ],
+    "home_plate_umpire": "周駿勝",
+    "duration": "03:24",
+    "attendance": "2103",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2001",
+    "form_KindCode": "A",
+    "form_GameSno": "63",
+    "page_date": "2001/05/20",
+    "page_title": "兄弟 VS. 興農",
+    "place": "台中",
+    "game_no": "場次:063"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2001-05-20",
+    "end": "2001-05-20T20:32:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     13,
+     14,
+     5
+    ],
+    "home_wlt": [
+     13,
+     16,
+     3
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "養父鉄",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "威森",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "勇壯",
+      "和",
+      0
+     ],
+     [
+      "1",
+      "蕭任汶",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2003/A/144": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2003&KindCode=A&gameSno=144",
+   "fetched_at": "2026-12-26T23:29:06+08:00",
+   "html_file": "2003-A-144_box.html",
+   "html_bytes": 139401,
+   "payload_sha256": "f7820b5c2b75e6a0bcbe77efa6d29afb1b2c15569614b09b0ffb024a129e8dd6",
+   "getlive_captured": true,
+   "getlive_sha256": "a6ae65d5a80a5c62db0a106c7e98fe8b44324599213d4936ff6fc56e0c7d412d",
+   "getlive_bytes": 86393,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "統一7-ELEVEn獅",
+    "home_team": "第一",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "3",
+     "1"
+    ],
+    "home_rhe": [
+     "0",
+     "3",
+     "2"
+    ],
+    "home_plate_umpire": "王俊宏",
+    "duration": "03:02",
+    "attendance": "454",
+    "away_innings_batted": 10,
+    "home_innings_batted": 10,
+    "innings_played": 10,
+    "complete_innings": 10,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2003",
+    "form_KindCode": "A",
+    "form_GameSno": "144",
+    "page_date": "2003/06/12",
+    "page_title": "統一7-ELEVEn獅 VS. 第一",
+    "place": "澄清湖",
+    "game_no": "場次:144"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2003-06-12",
+    "end": "2003-06-12T21:37:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     23,
+     22,
+     3
+    ],
+    "home_wlt": [
+     8,
+     36,
+     3
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "喬伊",
+      "和",
+      0
+     ],
+     [
+      "2",
+      "蓋瑞",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "許文雄",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "李風華",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2006/A/201": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2006&KindCode=A&gameSno=201",
+   "fetched_at": "2026-12-26T23:29:45+08:00",
+   "html_file": "2006-A-201_box.html",
+   "html_bytes": 145116,
+   "payload_sha256": "cb40219abc34e81d86c77f7636a0c03f2f48c33c97dd7f914be9e357648b7a34",
+   "getlive_captured": true,
+   "getlive_sha256": "ca735fd6cd61c2446cbf82a76de82898c8529f7b46965e08706c1a4c15eef145",
+   "getlive_bytes": 106307,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "統一7-ELEVEn獅",
+    "home_team": "中信",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "5",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "4",
+     "0"
+    ],
+    "home_plate_umpire": "紀華文",
+    "duration": "03:43",
+    "attendance": "856",
+    "away_innings_batted": 11,
+    "home_innings_batted": 11,
+    "innings_played": 11,
+    "complete_innings": 11,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2006",
+    "form_KindCode": "A",
+    "form_GameSno": "201",
+    "page_date": "2006/10/08",
+    "page_title": "統一7-ELEVEn獅 VS. 中信",
+    "place": "新莊",
+    "game_no": "場次:201"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2006-10-08",
+    "end": "2006-10-08T20:47:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     20,
+     27,
+     3
+    ],
+    "home_wlt": [
+     25,
+     20,
+     5
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "羅伯森",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "曾孟承",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "鄭博壬",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "沈柏蒼",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "張志強",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "林岳平",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "曾翊誠",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "朱尉銘",
+      "和",
+      0
+     ],
+     [
+      "1",
+      "林正豐",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2010/A/220": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2010&KindCode=A&gameSno=220",
+   "fetched_at": "2026-12-26T23:30:23+08:00",
+   "html_file": "2010-A-220_box.html",
+   "html_bytes": 145314,
+   "payload_sha256": "174038d2a767b0db5d0a5fd00bdb242101259da01c73588c413d23cd6edd1a8d",
+   "getlive_captured": true,
+   "getlive_sha256": "cfd421e1cdc5086138e524167364472049ce61c19bfe816a9a76aa23e5f182d2",
+   "getlive_bytes": 101328,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "Lamigo",
+    "home_team": "統一7-ELEVEn獅",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "5",
+     "2"
+    ],
+    "home_rhe": [
+     "0",
+     "3",
+     "0"
+    ],
+    "home_plate_umpire": "江春緯",
+    "duration": "04:50",
+    "attendance": "1153",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final",
+     "minor"
+    ],
+    "form_Year": "2010",
+    "form_KindCode": "A",
+    "form_GameSno": "220",
+    "page_date": "2010/09/10",
+    "page_title": "Lamigo VS. 統一7-ELEVEn獅",
+    "place": "台南",
+    "game_no": "場次:220"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2010-09-10",
+    "end": "2010-09-10T23:25:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     18,
+     26,
+     1
+    ],
+    "home_wlt": [
+     21,
+     23,
+     2
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "悍猛",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "潘威倫",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "林岳平",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "曾孟承",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "威力烈",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "張志強",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "威廉",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "許銘倢",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "耿伯軒",
+      "和",
+      0
+     ],
+     [
+      "2",
+      "林正豐",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2012/A/86": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2012&KindCode=A&gameSno=86",
+   "fetched_at": "2026-12-26T23:31:01+08:00",
+   "html_file": "2012-A-86_box.html",
+   "html_bytes": 150129,
+   "payload_sha256": "6df7b30c1ca6b75e8f151a0bc80db68c82da2f84eba2ac8c00bfdb69f3aa4a60",
+   "getlive_captured": true,
+   "getlive_sha256": "42325f2a84df951fe7a1a951d70e35e33204020e0d89c7dfc25048abb4f202aa",
+   "getlive_bytes": 113556,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "Lamigo",
+    "home_team": "興農",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "2",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "1",
+     "0",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "2",
+     "8",
+     "1"
+    ],
+    "home_rhe": [
+     "2",
+     "8",
+     "0"
+    ],
+    "home_plate_umpire": "紀華文",
+    "duration": "04:15",
+    "attendance": "1047",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 2,
+    "home_runs": 2,
+    "is_scoreless_tie": false,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2012",
+    "form_KindCode": "A",
+    "form_GameSno": "86",
+    "page_date": "2012/07/18",
+    "page_title": "Lamigo VS. 興農",
+    "place": "台中",
+    "game_no": "場次:086"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": false,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 2,
+    "home_total": 2,
+    "date": "2012-07-18",
+    "end": "2012-07-18T22:48:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     1,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     28,
+     30,
+     2
+    ],
+    "home_wlt": [
+     21,
+     35,
+     3
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "王豐鑫",
+      "無",
+      2
+     ],
+     [
+      "2",
+      "賴鴻誠",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "許銘倢",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "陳煥揚",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "林其緯",
+      "無",
+      2
+     ],
+     [
+      "2",
+      "林彥峰",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "鄭承浩",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "陳子生",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "林克謙",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "黃欽智",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "羅政龍",
+      "和",
+      0
+     ],
+     [
+      "1",
+      "林家瑋",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "林敬民",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2015/A/26": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2015&KindCode=A&gameSno=26",
+   "fetched_at": "2026-12-26T23:31:39+08:00",
+   "html_file": "2015-A-26_box.html",
+   "html_bytes": 150334,
+   "payload_sha256": "00ca040e8adaf3ff6d456aa69609fbfa49fd9ff5c4acd322eea30b2c303caf19",
+   "getlive_captured": true,
+   "getlive_sha256": "267b0bd5a811781d4a1f77439464c894850db14560139295bae0d6693fbd2c29",
+   "getlive_bytes": 121616,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "義大",
+    "home_team": "統一7-ELEVEn獅",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "4",
+     "0"
+    ],
+    "home_rhe": [
+     "0",
+     "6",
+     "0"
+    ],
+    "home_plate_umpire": "張展榮",
+    "duration": "04:03",
+    "attendance": "4075",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2015",
+    "form_KindCode": "A",
+    "form_GameSno": "26",
+    "page_date": "2015/04/09",
+    "page_title": "義大 VS. 統一7-ELEVEn獅",
+    "place": "屏東",
+    "game_no": "場次:026"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2015-04-09",
+    "end": "2015-04-09T22:38:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     7,
+     5,
+     1
+    ],
+    "home_wlt": [
+     5,
+     7,
+     1
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "羅力",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "大衛",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "林羿豪",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "華納",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "黃勝雄",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "羅嘉仁",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "傅于剛",
+      "和",
+      0
+     ],
+     [
+      "1",
+      "林正豐",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "沈鈺傑",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "簡嘉佑",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "2016/A/161": {
+   "source_url": "https://www.cpbl.com.tw/box?year=2016&KindCode=A&gameSno=161",
+   "fetched_at": "2026-12-26T23:32:17+08:00",
+   "html_file": "2016-A-161_box.html",
+   "html_bytes": 146424,
+   "payload_sha256": "7e5f0b551e7aa709458cef3aab748170b35bb6e3186595d0ad133e14ffc0a776",
+   "getlive_captured": true,
+   "getlive_sha256": "1c2e585b7d6180c124019f2c31b35d22a67882d91e9ce4ec536a4b64b1d5a07d",
+   "getlive_bytes": 119228,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "Lamigo",
+    "home_team": "義大",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "0",
+     "7",
+     "1"
+    ],
+    "home_rhe": [
+     "0",
+     "3",
+     "1"
+    ],
+    "home_plate_umpire": "王俊宏",
+    "duration": "03:40",
+    "attendance": "2693",
+    "away_innings_batted": 12,
+    "home_innings_batted": 12,
+    "innings_played": 12,
+    "complete_innings": 12,
+    "meets_rule38_five_innings": true,
+    "away_runs": 0,
+    "home_runs": 0,
+    "is_scoreless_tie": true,
+    "status_classes": [
+     "final"
+    ],
+    "form_Year": "2016",
+    "form_KindCode": "A",
+    "form_GameSno": "161",
+    "page_date": "2016/10/04",
+    "page_title": "Lamigo VS. 義大",
+    "place": "洲際",
+    "game_no": "場次:161"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 0,
+    "home_total": 0,
+    "date": "2016-10-04",
+    "end": "2016-10-04T22:15:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     24,
+     27,
+     1
+    ],
+    "home_wlt": [
+     32,
+     23,
+     1
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "賽格威",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "羅力",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "賴鴻誠",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "張耿豪",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "陳禹勳",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "黃勝雄",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "林柏佑",
+      "無",
+      0
+     ],
+     [
+      "1",
+      "王躍霖",
+      "無",
+      0
+     ],
+     [
+      "2",
+      "郭勝安",
+      "和",
+      0
+     ],
+     [
+      "1",
+      "黃偉晟",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "1991/A/63": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1991&KindCode=A&gameSno=63",
+   "fetched_at": "2026-12-26T23:32:55+08:00",
+   "html_file": "1991-A-63_box.html",
+   "html_bytes": 131515,
+   "payload_sha256": "b0c831e3218bd21d89d2b8b7ebc70ad36d16a067a16da46f35d6710319b392b7",
+   "getlive_captured": true,
+   "getlive_sha256": "5c59c702ac2439cbdb37d3981796cbe2c7194a1aa72bfa3b5a8e24d47f0a138f",
+   "getlive_bytes": 57176,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "兄弟",
+    "home_team": "味全龍",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "away_by_inning": [
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1",
+     "",
+     "",
+     ""
+    ],
+    "home_by_inning": [
+     "0",
+     "0",
+     "0",
+     "2",
+     "0",
+     "0",
+     "",
+     "",
+     ""
+    ],
+    "away_rhe": [
+     "2",
+     "7",
+     "2"
+    ],
+    "home_rhe": [
+     "2",
+     "5",
+     "0"
+    ],
+    "home_plate_umpire": "許榮龍",
+    "duration": "01:31",
+    "attendance": "7387",
+    "away_innings_batted": 6,
+    "home_innings_batted": 6,
+    "innings_played": 6,
+    "complete_innings": 6,
+    "meets_rule38_five_innings": true,
+    "away_runs": 2,
+    "home_runs": 2,
+    "is_scoreless_tie": false,
+    "status_classes": [
+     "final",
+     "minor"
+    ],
+    "form_Year": "1991",
+    "form_KindCode": "A",
+    "form_GameSno": "63",
+    "page_date": "1991/06/01",
+    "page_title": "兄弟 VS. 味全龍",
+    "place": "台北市",
+    "game_no": "場次:063"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 2,
+    "home_total": 2,
+    "date": "1991-06-01",
+    "end": "1991-06-01T16:20:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "home_innings": [
+     0,
+     0,
+     0,
+     2,
+     0,
+     0
+    ],
+    "away_wlt": [
+     11,
+     19,
+     2
+    ],
+    "home_wlt": [
+     20,
+     9,
+     3
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "大羅曼",
+      "無",
+      2
+     ],
+     [
+      "2",
+      "林光宏",
+      "無",
+      2
+     ]
+    ]
+   }
+  },
+  "1991/A/103": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1991&KindCode=A&gameSno=103",
+   "fetched_at": "2026-12-26T23:33:33+08:00",
+   "html_file": "1991-A-103_box.html",
+   "html_bytes": 133718,
+   "payload_sha256": "e65a5fe1af444a0ea7b34151071611138fdb21fd16d297068d4622f9b13bd1cd",
+   "getlive_captured": true,
+   "getlive_sha256": "a7aaa64085b2fc2b89d673764b54c4b69f8e6d9cb4e73fe455eaf3c436929216",
+   "getlive_bytes": 71189,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "兄弟",
+    "home_team": "味全龍",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "away_by_inning": [
+     "1",
+     "0",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1",
+     "0"
+    ],
+    "home_by_inning": [
+     "2",
+     "1",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    "away_rhe": [
+     "3",
+     "5",
+     "0"
+    ],
+    "home_rhe": [
+     "3",
+     "7",
+     "1"
+    ],
+    "home_plate_umpire": "柏木敏夫",
+    "duration": "02:57",
+    "attendance": "8132",
+    "away_innings_batted": 9,
+    "home_innings_batted": 9,
+    "innings_played": 9,
+    "complete_innings": 9,
+    "meets_rule38_five_innings": true,
+    "away_runs": 3,
+    "home_runs": 3,
+    "is_scoreless_tie": false,
+    "status_classes": [
+     "final",
+     "minor"
+    ],
+    "form_Year": "1991",
+    "form_KindCode": "A",
+    "form_GameSno": "103",
+    "page_date": "1991/07/23",
+    "page_title": "兄弟 VS. 味全龍",
+    "place": "台中",
+    "game_no": "場次:103"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 3,
+    "home_total": 3,
+    "date": "1991-07-23",
+    "end": "1991-07-23T21:28:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     1,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0
+    ],
+    "home_innings": [
+     2,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "away_wlt": [
+     1,
+     5,
+     1
+    ],
+    "home_wlt": [
+     5,
+     1,
+     1
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "黃廣琪",
+      "無",
+      3
+     ],
+     [
+      "2",
+      "史東",
+      "和",
+      3
+     ],
+     [
+      "1",
+      "大羅曼",
+      "和",
+      0
+     ]
+    ]
+   }
+  },
+  "1991/A/174": {
+   "source_url": "https://www.cpbl.com.tw/box?year=1991&KindCode=A&gameSno=174",
+   "fetched_at": "2026-12-26T23:34:12+08:00",
+   "html_file": "1991-A-174_box.html",
+   "html_bytes": 132630,
+   "payload_sha256": "2457ce024782edd659d519bac0c41049b595e7fb24fe23da02f7cd968fc6239c",
+   "getlive_captured": true,
+   "getlive_sha256": "7d14010e3490f58b92265cf1d1c9cbd877f3b381ae0ecd2def743b7fc20fd0e5",
+   "getlive_bytes": 68006,
+   "parsed": {
+    "official_status_class": "final",
+    "away_team": "兄弟",
+    "home_team": "味全龍",
+    "innings": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "away_by_inning": [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1",
+     "0",
+     "3"
+    ],
+    "home_by_inning": [
+     "2",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "1",
+     "1"
+    ],
+    "away_rhe": [
+     "4",
+     "7",
+     "5"
+    ],
+    "home_rhe": [
+     "4",
+     "6",
+     "1"
+    ],
+    "home_plate_umpire": "林朝琴",
+    "duration": "02:59",
+    "attendance": "6349",
+    "away_innings_batted": 9,
+    "home_innings_batted": 9,
+    "innings_played": 9,
+    "complete_innings": 9,
+    "meets_rule38_five_innings": true,
+    "away_runs": 4,
+    "home_runs": 4,
+    "is_scoreless_tie": false,
+    "status_classes": [
+     "final",
+     "minor"
+    ],
+    "form_Year": "1991",
+    "form_KindCode": "A",
+    "form_GameSno": "174",
+    "page_date": "1991/10/13",
+    "page_title": "兄弟 VS. 味全龍",
+    "place": "台北市",
+    "game_no": "場次:174"
+   },
+   "checks": {
+    "form": true,
+    "date": true,
+    "teams": true,
+    "final": true,
+    "has_linescore": true,
+    "same_score_as_site": true,
+    "linescore_sum_eq_total": true,
+    "api_finished": true,
+    "api_eq_page": true,
+    "api_innings_eq_total": true
+   },
+   "getlive": {
+    "game_status": 3,
+    "game_status_chi": "比賽結束",
+    "away_total": 4,
+    "home_total": 4,
+    "date": "1991-10-13",
+    "end": "1991-10-13T21:29:00",
+    "game_result": "0",
+    "present_status": 1,
+    "away_innings": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     3
+    ],
+    "home_innings": [
+     2,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     1
+    ],
+    "away_wlt": [
+     14,
+     26,
+     2
+    ],
+    "home_wlt": [
+     18,
+     18,
+     5
+    ],
+    "win_lose": [
+     "",
+     ""
+    ],
+    "briefing": "",
+    "pitchers": [
+     [
+      "1",
+      "陳義信",
+      "和",
+      4
+     ],
+     [
+      "2",
+      "黃平洋",
+      "和",
+      4
+     ]
+    ]
+   }
+  }
+ }
+}
