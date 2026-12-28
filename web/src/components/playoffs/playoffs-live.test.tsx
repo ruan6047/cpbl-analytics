@@ -36,6 +36,13 @@ test("空 registry：只有 #series、#watch，無 #roster／#teams；頁尾沒�
   assert.doesNotMatch(text(out), /待更新/);
 });
 
+test("頁首資料時點：最近完賽日；還沒有完賽場就整塊不出現，也不退回刷新時間（#477）", () => {
+  const at = (last: string | null) => html(<PlayoffsLive year={2026} game={null} areas={[]}
+    initial={{ ...REAL, as_of: { ...REAL.as_of, last_completed_game_date: last } }} />);
+  assert.match(at("2026-10-12"), /<span data-as-of="true">資料更新至 10\/12<\/span>/);
+  assert.doesNotMatch(at(null), /data-as-of|資料更新/);
+});
+
 test("C2：登記陣列順序顛倒，渲染仍為 series → watch → roster → teams；錨點外框帶同值 scroll-margin", () => {
   const out = html(<PlayoffsLive initial={REAL} year={2026} game={null} areas={[fake("teams"), fake("roster")]} />);
   assert.deepEqual(ids(out), ["series", "watch", "roster", "teams"]);

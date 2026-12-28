@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from cpbl import farm_championships as farm_champs
 from cpbl import head_managers, imports
+from cpbl.api import coach_history as history_reader
 from cpbl.api import staff_championships
 from cpbl.api.helpers import _dicts, _real_ip, _round
 from cpbl.api.matchup_teams import (
@@ -29,7 +30,13 @@ from cpbl.api.matchups import (
     sort_matchup_items,
 )
 from cpbl.api.response_cache import cached
-from cpbl.api.rows import _ERA_SPLIT, _POS_CANON, _batting_rows, _pitching_rows
+from cpbl.api.rows import (
+    _ERA_SPLIT,
+    _POS_CANON,
+    PERSONAL_CHAMPIONSHIPS_SQL,
+    _batting_rows,
+    _pitching_rows,
+)
 from cpbl.api.season import current_season
 from cpbl.db import conn
 from cpbl.franchises import franchise_of, franchise_prefixes
@@ -347,11 +354,9 @@ def player_career(player_id: str) -> dict:
             "WHERE player_id=%s AND award NOT LIKE '%%中華職棒%%' ORDER BY seq", (player_id,))
         wiki_awards = [{"award": aw, "years": ys or [], "note": nt}
                        for aw, ys, nt in cur.fetchall()]
-        # 年度總冠軍（隊伍榮銜，個人獎項表沒有）：由 canonical championships 決定
-        # 冠軍隊，再重建 championship_members。
-        # （該年一軍有成績的球員＋總教練；見 ingest/championships.py）
+        # 年度總冠軍（隊伍榮銜，個人獎項表沒有）：冠軍隊當年的一軍球員＋登記的奪冠總教練
         cur.execute(
-            "SELECT year FROM cpbl.championship_members WHERE player_id=%s ORDER BY year",
+            f"SELECT DISTINCT year FROM ({PERSONAL_CHAMPIONSHIPS_SQL}) t WHERE player_id=%s ORDER BY year",
             (player_id,))
         _cy = [y for (y,) in cur.fetchall()]
         championships = {"count": len(_cy), "years": _cy} if _cy else None
@@ -395,24 +400,11 @@ def player_career(player_id: str) -> dict:
                 coach_ambiguous = _coach_linkage_ambiguous(name_match_count, has_coach_records)
 
             if has_coach_records and not coach_ambiguous:
-                cur.execute(
-                    "SELECT c.year, c.team_code, t.short AS team_name, c.pos, c.uniform_no "
-                    "FROM cpbl.coaches c LEFT JOIN cpbl.team_dim t ON t.team_code = c.team_code "
-                    "WHERE c.name = %s ORDER BY c.year DESC, c.team_code",
-                    (pname,),
-                )
-                official_coach_tenures = _dicts(cur)
+                official_coach_tenures = history_reader.coach_roles(cur, pname)
 
                 manager_stats = head_managers.eras_for_name(cur, pname)
 
-                cur.execute(
-                    "SELECT phase, league, team_raw, team_code, pos, from_year, to_year, needs_review "
-                    "FROM cpbl.person_history "
-                    "WHERE name = %s AND phase != 'note' "
-                    "ORDER BY from_year DESC NULLS LAST, to_year DESC NULLS LAST, id DESC",
-                    (pname,),
-                )
-                coach_history = _dicts(cur)
+                coach_history = history_reader.history_for_name(cur, pname)
 
         _coach_extra = {
             "official_coach_tenures": official_coach_tenures,
