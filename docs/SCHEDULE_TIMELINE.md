@@ -121,11 +121,12 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 
 ### 1.9 `results-check`（GitHub Actions 缺賽果檢查，#477）
 
-- **時刻欄位**：`.github/workflows/results-check.yml` 的 `cron`。判準在 `scripts/results_check.py`。
+- **時刻欄位**：`.github/workflows/results-check.yml` 的 `cron`。缺不缺由正式站判定（`src/cpbl/api/routers/info.py`），`scripts/results_check.py` 只讀清單和開 Issue。
 - **服務的事件**：一軍比賽（例行賽與季後）過了隔天中午，正式站還沒有賽果。延賽、保留、系列分勝負後取消的場次不算。
 - **選這個時刻的理由**：在 VPS 每日更新與中午的寬限之後，並與日期提醒錯開。
+- **部署順序**：清單來自 `/api/info` 的 `results_pending_list`，要先部署 #524 再合併 #526。沒有這一欄時每天都會變紅，不會退回舊的查法。
 - **資源足跡**：只讀正式站公開 API。缺賽果時開一張 Issue 指派給 repo 擁有者；已有開著的就在那張留言。同一場（球季＋賽別＋場號）只通知一次，改期後又缺、或那張已被關掉，都不再通知。不會自動關閉，補齊後由需求方自己關。只動自己開的 Issue。
-- **誰會看見失敗**：查不到資料、回應有任何一欄不符合契約、或沒有指派成功時，工作流程變紅，由 GitHub 通知。60 天停用的限制同 1.8。
+- **誰會看見失敗**：查不到資料、正式站算不出來、判定時刻離現在超過 10 分鐘、或沒有指派成功時，工作流程變紅，由 GitHub 通知。60 天停用的限制同 1.8。
 - **看不到的**：逐球、打席、分項、進階數據、SABR、二軍與賽程停更。
 
 ---
