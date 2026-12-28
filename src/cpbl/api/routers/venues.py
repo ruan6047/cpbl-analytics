@@ -275,12 +275,12 @@ def venue_stats(venue: str,
     def _line(r: tuple) -> dict:
         (year, pa, ab, h, hr, d2, d3, tb, bb, hbp, so, sf, go, fo) = r
         obp_den = (ab or 0) + (bb or 0) + (hbp or 0) + (sf or 0)
+        ops = raw_ops(ab, h, bb, hbp, sf, tb)
         return {"year": year, "pa": pa, "ab": ab, "h": h, "hr": hr,
                 "doubles": d2, "triples": d3,
                 "avg": _rt(h or 0, ab or 0), "obp": _rt((h or 0) + (bb or 0) + (hbp or 0), obp_den),
                 "slg": _rt(tb or 0, ab or 0),
-                "ops": (_rt((h or 0) + (bb or 0) + (hbp or 0), obp_den, 4) or 0)
-                       + (_rt(tb or 0, ab or 0, 4) or 0) if ab else None,
+                "ops": None if ops is None else round_half_up(ops, 3),
                 "hr_pct": _rt(100 * (hr or 0), pa or 0, 1),
                 "so_pct": _rt(100 * (so or 0), pa or 0, 1),
                 "bb_pct": _rt(100 * (bb or 0), pa or 0, 1),
