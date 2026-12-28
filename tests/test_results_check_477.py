@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 from datetime import UTC, datetime, timedelta
@@ -250,6 +251,97 @@ def test_only_http_200_is_an_answer(monkeypatch, status, code):
     monkeypatch.setattr(rc.urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(rc.time, "sleep", lambda _s: None)
     assert rc.main([]) == code
+
+
+# ---------------------------------------------------------------- 連線與傳輸失敗：從假的連線走真的 urllib 與 http.client
+
+def reply(body, *, status="200 OK", keep=None) -> bytes:
+    """一份完整的 HTTP 回應；給 keep 就只送本文的前幾個位元組，然後斷線。"""
+    data = body if isinstance(body, bytes) else json.dumps(body).encode()
+    return f"HTTP/1.1 {status}\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data[:keep]
+
+
+class Wire:
+    """依序回覆每一條連線，記下收到的請求。回覆用完還連就是多打了一次。"""
+
+    def __init__(self, monkeypatch, *replies) -> None:
+        self.replies, self.requests, self.waits = list(replies), [], []
+        wire = self
+
+        class Socket:
+            def __init__(self) -> None:
+                self.sent, self.reply = b"", wire.replies.pop(0)
+
+            def sendall(self, data):
+                self.sent += data
+
+            def makefile(self, *_args):
+                method, path, _ = self.sent.split(b"\r\n", 1)[0].decode().split(" ")
+                wire.requests.append((method, path.split("?")[0]))
+                return io.BytesIO(self.reply)
+
+            def close(self):
+                pass
+        monkeypatch.setattr(http.client.HTTPSConnection, "connect", lambda conn: setattr(conn, "sock", Socket()))
+        opener = rc.urllib.request.build_opener(rc.urllib.request.ProxyHandler({}))
+        monkeypatch.setattr(rc.urllib.request, "urlopen", opener.open)
+        monkeypatch.setattr(rc.time, "sleep", self.waits.append)
+        for name, value in (("REPOSITORY", "o/r"), ("TOKEN", "t"), ("REPOSITORY_OWNER", "Owner")):
+            monkeypatch.setenv(f"GITHUB_{name}", value)
+
+
+SITE, LISTED = ("GET", "/api/info"), ("GET", "/repos/o/r/issues")
+
+
+def live(*games) -> dict:
+    return site(*games, at=datetime.now(UTC))
+
+
+def test_a_body_cut_off_midway_is_read_again(monkeypatch):
+    created = {**_row(100), "assignees": [{"login": "Owner"}], "html_url": "https://github.com/o/r/issues/100"}
+    wire = Wire(monkeypatch, reply(live(game()), keep=200), reply(live(game())), reply([]),
+                reply(created, status="201 Created"))
+    assert rc.main(["--create"]) == 0
+    assert wire.requests == [SITE, SITE, LISTED, ("POST", "/repos/o/r/issues")]
+    assert wire.waits == [rc.RETRY_SECONDS]
+
+
+@pytest.mark.parametrize("broken", [
+    pytest.param(lambda: reply(live(), keep=100), id="本文中斷"),
+    pytest.param(lambda: b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{", id="分段本文中斷"),
+    pytest.param(lambda: b"", id="沒有回應就斷線"),
+    pytest.param(lambda: b"garbage\r\n\r\n", id="狀態列不是 HTTP"),
+    pytest.param(lambda: b"HTTP/1.1 200 OK\r\nX: " + b"x" * 70000 + b"\r\n\r\n", id="標頭過長"),
+    pytest.param(lambda: b"HTTP/1.1 200 OK\r\n" + b"X: 1\r\n" * 200 + b"\r\n", id="標頭過多"),
+    pytest.param(lambda: b"HTTP/1.1 302 Found\r\nLocation: https://cpbl.ruan-ruan.com:x/\r\n\r\n", id="轉址到無效網址"),
+    pytest.param(lambda: reply(live(), status="502 Bad Gateway"), id="502"),
+    pytest.param(lambda: reply(b"<html>"), id="不是 JSON"),
+    pytest.param(lambda: reply(b"\xff\xfe\xff"), id="不是文字"),
+    pytest.param(lambda: reply(b"[" * 200000), id="巢狀過深"),
+])
+def test_a_transfer_that_keeps_failing_gives_up_after_three_tries(monkeypatch, capsys, broken):
+    wire = Wire(monkeypatch, *(broken() for _ in range(3)))
+    assert rc.main(["--create"]) == 1
+    assert wire.requests == [SITE] * 3 and wire.waits == [rc.RETRY_SECONDS] * 2      # 沒有碰 GitHub
+    assert "沒有完成檢查" in capsys.readouterr().err
+
+
+def test_a_cut_off_issue_list_writes_nothing(monkeypatch):
+    wire = Wire(monkeypatch, reply(live(game())), reply([_row(1)], keep=50))
+    assert rc.main(["--create"]) == 1
+    assert wire.requests == [SITE, LISTED]
+
+
+@pytest.mark.parametrize(("listed", "path"), [
+    ([], ""),
+    ([{**_row(7, body=f"（2027-A-91）{rc.MARK}"), "assignees": [{"login": "Owner"}]}], "/7/comments"),
+    ([_row(7)], "/7/assignees"),
+], ids=["開 Issue", "留言", "指派"])
+def test_a_write_whose_answer_is_cut_off_is_never_sent_twice(monkeypatch, listed, path):
+    """GitHub 可能已經寫入了，再送一次就重複。"""
+    wire = Wire(monkeypatch, reply(live(game())), reply(listed), reply(_row(100), status="201 Created", keep=20))
+    assert rc.main(["--create"]) == 1
+    assert wire.requests == [SITE, LISTED, ("POST", f"/repos/o/r/issues{path}")] and wire.waits == []
 
 
 @pytest.mark.skipif(not hasattr(info, "_fill_results"), reason="PR #524 還沒合併，正式站沒有這份清單")

@@ -28,6 +28,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from http.client import HTTPException
 from pathlib import Path
 
 INFO_URL = "https://cpbl.ruan-ruan.com/api/info"
@@ -40,6 +41,9 @@ MARK = "<!-- cpbl-results-check -->"      # 只有帶這個標記、又是 BOT �
 KINDS = {"A": "例行賽", "E": "季後挑戰賽", "C": "台灣大賽"}
 MAX_AGE = timedelta(minutes=10)          # 正式站每分鐘重算、超過 5 分鐘就不給清單；其餘留給兩邊時鐘的誤差
 ATTEMPTS, RETRY_SECONDS, MAX_PAGES = 3, 20, 10
+# 查不到或讀不懂的所有情況，重試與結束碼共用這一份。HTTPException 是標頭或本文傳到一半壞掉，不屬於 OSError；
+# RecursionError 是巢狀過深的 JSON。
+FAILURES = (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
 
 def game_key(game: dict) -> str:
@@ -177,7 +181,7 @@ def patiently(look: Callable, wait: Callable[[float], None] | None = None):
     for attempt in range(1, ATTEMPTS + 1):
         try:
             return look()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        except FAILURES as error:
             print(f"第 {attempt} 次查不到需要的資料：{type(error).__name__}: {error}", file=sys.stderr)
             if attempt == ATTEMPTS:
                 raise
@@ -204,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         tracker = TrialRun() if not args.create else GitHubIssues(
             os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY_OWNER"], now)
         sync(games, tracker)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except FAILURES as error:
         print(f"沒有完成檢查：{type(error).__name__}: {error}", file=sys.stderr)
         return 1
     return 0
