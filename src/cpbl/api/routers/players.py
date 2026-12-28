@@ -299,8 +299,9 @@ def _career_pitching_per_year(cur, player_id: str) -> dict[int, list]:
 
     `pitching_gamelog` 沒有直接的 w/l/sv/hld 欄位（跟 `pitching_seasons` 不同），
     需從其他官方欄位換算：w/l 用 `game_result`（'勝'/'敗'，官方逐場欄位，非推算）；
-    sv 用官方救援成功投手 `official_closer_sql`（旗標 is_save_ok 優先、再退 `games.closer_id`；
-    closer_id 單獨用會漏場，2025 就漏 3 場——該年沒有旗標，這 3 場仍會少算）；hld 用官方 `relief_point`；
+    sv 取三個官方來源中最大的一個：逐場救援成功投手 `official_closer_sql`、`pitching_seasons`、
+    `pitching_current`。逐場來源只會漏不會多（2025 沒有旗標、closer_id 又漏 3 場），季累計則可能
+    比逐場晚更新，所以取大的；hld 用官方 `relief_point`；
     gs 用 `role_type='先發'`；so/局數/被安打/保送/自責分直接加總欄位。
     """
     cur.execute(
@@ -321,8 +322,15 @@ def _career_pitching_per_year(cur, player_id: str) -> dict[int, list]:
         "ON g.year=pg.year AND g.kind_code=pg.kind_code AND g.game_sno=pg.game_sno "
         "WHERE pg.pitcher_acnt=%s AND pg.kind_code='A' AND pg.year>=2025 GROUP BY pg.year",
         (player_id,))
-    for r in cur.fetchall():
-        per[r[0]] = [float(x) if x is not None else 0.0 for x in r[1:]]  # 2025+ 以 gamelog 為準
+    by_game = cur.fetchall()
+    cur.execute("SELECT year, max(sv) FROM cpbl.pitching_current WHERE player_id=%s GROUP BY year", (player_id,))
+    current_sv = dict(cur.fetchall())
+    sv_at = PITCHING_CAREER_KEYS.index("sv")
+    for year, *vals in by_game:
+        row = [float(x) if x is not None else 0.0 for x in vals]  # 2025+ 以 gamelog 為準
+        season_sv = per[year][sv_at] if year in per else 0.0
+        row[sv_at] = max(row[sv_at], season_sv, float(current_sv.get(year) or 0))
+        per[year] = row
     return per
 
 
