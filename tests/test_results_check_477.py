@@ -1,9 +1,9 @@
-"""#477：GitHub 每日缺賽果檢查——什麼算缺、同一場只通知一次、只動自己的 Issue。全程假資料，不連網、不動 Issue。"""
+"""#477：GitHub 每日缺賽果檢查——什麼算缺、回應要符合契約、同一場只通知一次、只動自己的 Issue。全程假資料，不連網、不動 Issue。"""
 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -18,12 +18,21 @@ NOW = datetime(2027, 5, 12, 13, 43, tzinfo=rc.TAIPEI)
 
 def game(sno=90, *, kind="A", day="2027-05-11", status="scheduled", delay=None, orig=None) -> dict:
     return {"season": int(day[:4]), "kind_code": kind, "game_sno": sno, "game_date": day, "status": status,
-            "delay_kind": delay, "orig_date": orig, "away_team_name": "統一7-ELEVEn獅", "home_team_name": "樂天桃猿"}
+            "completed": False, "delay_kind": delay, "orig_date": orig,
+            "away_team_name": "統一7-ELEVEn獅", "home_team_name": "樂天桃猿"}
 
 
-def summary(*games, as_of="2027-05-12", closure=None) -> dict:
-    return {"scope": {"kinds": ["A", "E", "C"]}, "availability": {"schedule": {"status": "available"}},
-            "freshness": {"as_of": as_of, "unresolved_games": list(games)}, "season_close": closure}
+def major(season=2027, **changes) -> dict:
+    return {"major": {"season": season, "closed": False, "status": "undecided", "not_needed": [], **changes}}
+
+
+def summary(*games, as_of="2027-05-12", latest=None, closure=None) -> dict:
+    """首頁 API 的回應裡，這支檢查會用到的部分。"""
+    latest = latest or as_of
+    return {"scope": {"season": None, "kind_code": "A", "kinds": ["A", "E", "C"], "as_of": as_of},
+            "availability": {"schedule": {"status": "available"}, "results": {"status": "available"}},
+            "freshness": {"as_of": as_of, "last_completed_game_date": latest, "unresolved_games": list(games)},
+            "season_close": major(int(latest[:4])) if closure is None else closure}
 
 
 class Tracker:
@@ -39,19 +48,12 @@ class Tracker:
     def comment(self, issue, body):
         self.actions.append(("comment", issue.number, body))
 
-    def close(self, issue, body):
-        self.actions.append(("close", issue.number, body))
-
     def assign(self, number):
         self.actions.append(("assign", number))
 
 
-def settled(_key):
-    return "已有賽果"
-
-
 def issue(number, *keys, is_open=True, assigned=True):
-    return rc.Issue(number, is_open, frozenset(f"{key}/05-11" for key in keys), assigned)
+    return rc.Issue(number, is_open, frozenset(keys), assigned)
 
 
 # ---------------------------------------------------------------- 什麼算缺
@@ -64,12 +66,13 @@ def issue(number, *keys, is_open=True, assigned=True):
 ])
 def test_only_missing_results_open_an_issue(name, now, games, missing):
     tracker = Tracker()
-    rc.sync(rc.missing_results(summary(*games, as_of=now.date().isoformat()), now), tracker, settled)
+    rc.sync(rc.missing_results(summary(*games, as_of=now.date().isoformat()), now), tracker)
     assert [a[:2] for a in tracker.actions] == [("create", "[自動檢查] 正式站缺賽果")] * missing, name
     if missing:
         body = tracker.actions[0][2]
-        assert "- 05/11 例行賽 No.90 統一7-ELEVEn獅 對 樂天桃猿（2027-A-90/05-11）" in body
-        assert "@" not in body and rc.MARK in body and rc._keys(body) == {"2027-A-90/05-11"}
+        assert "- 05/11 例行賽 No.90 統一7-ELEVEn獅 對 樂天桃猿（2027-A-90）" in body
+        assert "@" not in body and rc.MARK in body and rc._keys(body) == {"2027-A-90"}
+        assert "補齊後請自行關閉" in body
 
 
 BOUNDARY = [
@@ -79,7 +82,7 @@ BOUNDARY = [
     (game(status="unknown"), NOW, True),
     (game(status="postponed"), NOW, False),
     (game(status="reserved"), NOW, False),
-    (game(status="unknown", delay="延賽"), NOW, False),
+    (game(status="unknown", delay="延賽", orig="2027-05-11"), NOW, False),
     (game(status="unknown", delay="保留", orig="2027-05-11"), NOW, False),
     (game(status="unknown", delay="延賽", orig="2027-04-01"), NOW, True),   # 補賽日也過了
 ]
@@ -94,20 +97,12 @@ def test_boundaries_match_the_site_rule(row, now, expected):
         assert bool(coverage.results_overdue([{**row, "year": row["season"]}], now=now)) is expected
 
 
-def test_farm_games_are_out_of_scope():
-    assert rc.missing_results(summary(game(kind="D"), game(kind="F")), NOW) == []
-
-
 # ---------------------------------------------------------------- 查不到不當成沒事
 
-@pytest.mark.parametrize("payload", [
-    {}, {"freshness": {"as_of": "2027-05-12"}}, summary(as_of="2027-05-10"), summary(as_of="2027-05-13"),
-    summary({"kind_code": "A"}), summary(game(kind="C")), [],
-])
-def test_unusable_data_is_an_error_after_three_tries(payload):
+def test_unusable_data_is_an_error_after_three_tries():
     waits = []
-    with pytest.raises((ValueError, KeyError, TypeError)):
-        rc.patiently(lambda: rc.missing_results(payload, NOW), waits.append)
+    with pytest.raises(KeyError):
+        rc.patiently(lambda: rc.missing_results({}, NOW), waits.append)
     assert waits == [rc.RETRY_SECONDS] * 2
 
 
@@ -122,8 +117,18 @@ def test_a_temporary_failure_is_retried():
     assert len(rc.patiently(lambda: rc.missing_results(fetch(), NOW), lambda _s: None)) == 1
 
 
-def test_a_postseason_gap_counts_once_the_series_state_is_known():
-    assert len(rc.missing_results(summary(game(kind="C"), closure={"major": {"closed": False}}), NOW)) == 1
+def test_a_postseason_gap_needs_the_series_state_of_the_same_season():
+    """取消的季後場次由 API 依收官判定剔除；沒有那一季的判定就分不出是取消還是缺賽果。"""
+    assert len(rc.missing_results(summary(game(kind="C")), NOW)) == 1
+    body = summary(game(kind="C"))
+    body["season_close"] = None
+    with pytest.raises(ValueError):
+        rc.missing_results(body, NOW)
+    with pytest.raises(ValueError):
+        rc.missing_results(summary(game(kind="C"), latest="2026-10-26"), NOW)
+    body = summary(game())                    # 例行賽沒有這個問題
+    body["season_close"] = None
+    assert len(rc.missing_results(body, NOW)) == 1
 
 
 def test_a_failed_lookup_exits_red_without_touching_issues(monkeypatch, capsys):
@@ -141,26 +146,27 @@ def test_a_failed_lookup_exits_red_without_touching_issues(monkeypatch, capsys):
     ([game(90)], [issue(1, "2027-A-90", is_open=False)], []),                        # 需求方關掉的不重開
     ([game(90), game(91)], [issue(1, "2027-A-90")], [("comment", 1)]),               # 新場次補在同一張
     ([game(91)], [issue(1, "2027-A-90", is_open=False)], [("create", rc.TITLE)]),
-    ([], [issue(1, "2027-A-90"), issue(2, "2027-A-80", is_open=False)], [("close", 1)]),
-    ([game(91)], [issue(1, "2027-A-90")], [("close", 1), ("create", rc.TITLE)]),     # 舊的補齊，另有新的
-    ([game(90)], [issue(1, "2027-A-90", "2027-A-91")], []),                          # 還差一場就不關
+    ([], [issue(1, "2027-A-90")], []),                                               # 補齊了也不自動關
+    ([game(91)], [issue(1, "2027-A-90")], [("comment", 1)]),
+    ([game(90, day="2027-06-10")], [issue(1, "2027-A-90")], []),                     # 改期後又缺，不再通知
+    ([game(90, day="2027-06-10")], [issue(1, "2027-A-90", is_open=False)], []),
     ([], [], []),
 ])
 def test_one_notice_per_game(games, issues, actions):
     tracker = Tracker(*issues)
-    rc.sync(games, tracker, settled)
+    rc.sync(games, tracker)
     assert [a[:2] for a in tracker.actions] == actions
 
 
 def test_comments_list_only_the_new_games():
     tracker = Tracker(issue(1, "2027-A-90"))
-    rc.sync([game(90), game(91)], tracker, settled)
-    assert rc._keys(tracker.actions[0][2]) == {"2027-A-91/05-11"}
+    rc.sync([game(90), game(91)], tracker)
+    assert rc._keys(tracker.actions[0][2]) == {"2027-A-91"}
 
 
 # ---------------------------------------------------------------- 只動自己的 Issue
 
-def _row(number, *, login=rc.BOT, title=rc.TITLE, body=f"（2027-A-90/05-11）{rc.MARK}", state="open", comments=0):
+def _row(number, *, login=rc.BOT, title=rc.TITLE, body=f"（2027-A-90）{rc.MARK}", state="open", comments=0):
     return {"number": number, "user": {"login": login}, "title": title, "body": body, "state": state, "comments": comments,
             "assignees": [{"login": "o"}]}
 
@@ -168,25 +174,23 @@ def _row(number, *, login=rc.BOT, title=rc.TITLE, body=f"（2027-A-90/05-11）{r
 def test_only_our_own_marked_issues_are_considered(monkeypatch):
     calls = []
 
-    def request(url, headers=None, payload=None, method=None):
-        calls.append((method or ("POST" if payload else "GET"), url, payload))
+    def request(url, headers=None, payload=None):
+        calls.append(("POST" if payload else "GET", url, payload))
         if "/comments?" in url:
-            return [{"user": {"login": rc.BOT}, "body": "（2027-A-91/05-11）"}, {"user": {"login": "someone"}, "body": "（2027-A-92/05-11）"}]
-        rows = [_row(1, comments=2), _row(2, login="ruan6047"), _row(3, title="[自動提醒] 別的"),
-                _row(4, body="（2027-A-90/05-11）"), _row(5, body=None), _row(6, state="closed")]
-        return [r for r in rows if f"state={r['state']}" in url]
+            return [{"user": {"login": rc.BOT}, "body": "（2027-A-91）"}, {"user": {"login": "someone"}, "body": "（2027-A-92）"}]
+        return [_row(1, comments=2), _row(2, login="ruan6047"), _row(3, title="需求方改過標題", body=f"（2027-A-93）{rc.MARK}"),
+                _row(4, body="（2027-A-90）"), _row(5, body=None), _row(6, state="closed")]
     monkeypatch.setattr(rc, "_request", request)
     tracker = rc.GitHubIssues("o/r", "t", "o", NOW)
-    assert tracker.mine() == [issue(1, "2027-A-90", "2027-A-91"), issue(6, "2027-A-90", is_open=False)]
-    lists = [u for _, u, _ in calls if "/comments?" not in u]
-    assert all("creator=github-actions%5Bbot%5D" in u for u in lists) and len(lists) == 2
-    assert ["since=2027-03-28T05:43:00Z" in u for u in lists] == [False, True]     # 只限制已關閉的
+    assert tracker.mine() == [issue(1, "2027-A-90", "2027-A-91"), issue(3, "2027-A-93"), issue(6, "2027-A-90", is_open=False)]
+    assert [u for _, u, _ in calls if "/comments?" not in u] == [
+        "https://api.github.com/repos/o/r/issues?creator=github-actions%5Bbot%5D&state=all"
+        "&since=2026-01-01T00:00:00Z&per_page=100&page=1"]
 
     calls.clear()
-    rc.sync([], tracker, settled)
-    writes = [(m, u.removeprefix("https://api.github.com/repos/o/r/issues"), p) for m, u, p in calls if m != "GET"]
-    assert [w[:2] for w in writes] == [("POST", "/1/comments"), ("PATCH", "/1")]
-    assert writes[1][2] == {"state": "closed", "state_reason": "completed"}
+    rc.sync([game(94)], tracker)
+    assert [(m, u.removeprefix("https://api.github.com/repos/o/r/issues")) for m, u, _ in calls if m != "GET"] == [
+        ("POST", "/1/comments")]
 
 
 def test_too_many_issues_stops_instead_of_duplicating(monkeypatch):
@@ -201,12 +205,11 @@ ISSUES = "https://api.github.com/repos/o/r/issues"
 
 
 class World:
-    """回應 `_request` 的每一次呼叫。`calendar` 是賽程端點的列；`status` 是單場官方狀態。"""
+    """回應 `_request` 的每一次呼叫。正式站只准讀首頁 API；GitHub 只准開單、留言、指派。"""
 
-    def __init__(self, monkeypatch, *, now=NOW, body=None, calendar=(), status="scheduled", assign="ok") -> None:
+    def __init__(self, monkeypatch, *, now=NOW, body=None, assign="ok") -> None:
         self.body = summary(as_of=now.date().isoformat()) if body is None else body
-        self.calendar = list(calendar) if isinstance(calendar, tuple) else calendar
-        self.status, self.assign = status, assign
+        self.assign = assign
         self.issues: list[dict] = []
         self.writes: list[tuple] = []
 
@@ -224,148 +227,228 @@ class World:
         self.issues.append({**_row(number, body="\n".join(lines) + rc.MARK, state=state),
                             "assignees": [{"login": a} for a in assignees]})
 
-    def request(self, url, headers=None, payload=None, method=None):
+    def request(self, url, headers=None, payload=None):
         if not url.startswith(ISSUES):
-            assert payload is None and url.startswith("https://cpbl.ruan-ruan.com/api/v1/")
-            answer = (self.body if url.endswith("/daily/summary") else
-                      self.calendar if "/games/calendar?" in url else self.status)
-            if isinstance(answer, Exception):
-                raise answer
-            if "/games/calendar?" in url and isinstance(answer, list):
-                return {"season": 2027, "items": answer}
-            return {"official_game_status": {"status": answer}} if isinstance(answer, str) else answer
+            assert payload is None and url == "https://cpbl.ruan-ruan.com/api/v1/daily/summary"
+            return self.body
         path = url.removeprefix(ISSUES)
         if payload is None:
-            if "/comments?" in path:
-                return []
-            return [r for r in self.issues if "state=all" in path or f"state={r['state']}" in path]
-        self.writes.append((method or "POST", path, payload))
+            return [] if "/comments?" in path else self.issues
+        self.writes.append(path)
         if path == "":
             self.open_issue(payload["body"], number=len(self.issues) + 100,
                             assignees=payload["assignees"] if self.assign == "ok" else [])
             return {**self.issues[-1], "html_url": "https://github.com/o/r/issues/100"}
-        row = next(r for r in self.issues if path.startswith(f"/{r['number']}"))
+        row = next(r for r in self.issues if path.startswith(f"/{r['number']}/"))
         if path.endswith("/assignees") and self.assign != "never":
             row["assignees"] = [{"login": a.lower()} for a in payload["assignees"]]
-        if method == "PATCH":
-            row.update(payload)
         return row
 
     def run(self) -> int:
         self.writes.clear()
         return rc.main(["--create"])
 
-    def did(self) -> list[tuple]:
-        return [w[:2] for w in self.writes]
+
+# ---------------------------------------------------------------- 回應的每一欄都要符合契約
+
+GAME = "freshness.unresolved_games.0."
+WRONG = {
+    # 欄位：錯誤的型別與不合理的值。每一欄另外都測「整欄不見」。
+    "scope": [None, []],
+    "scope.season": [2026, 2027, "2027"],                               # 我們沒有指定球季
+    "scope.kind_code": ["D", None, ["A"]],
+    "scope.kinds": [{"A": 0, "E": 0, "C": 0}, "AEC", ["A"], ["D", "F"], ["A", "E", "C", "D"], None],
+    "scope.as_of": ["2027-05-11", None],                                # 與 freshness.as_of 對不上
+    "availability": [None, []],
+    "availability.schedule.status": ["source_missing", None, True, ["available"]],
+    "availability.results.status": ["source_missing", "not_started", None, ["available"]],
+    "freshness": [None, []],
+    "freshness.as_of": [None, 20270512, "20270512", "2027-05-12T00:00:00", "2027-02-30", "2027-05-10", "2027-05-13"],
+    "freshness.last_completed_game_date": [None, 20270511, "2027-13-01", "2027-05-13", "2026-10-26", "2025-10-30"],
+    "freshness.unresolved_games": [{}, "", None, 0, [[]], ["2027-A-90"], [None]],
+    GAME + "season": [None, "2027", 2027.0, True, 2026, 2028],
+    GAME + "kind_code": [None, "D", "F", "a", "", 1, ["A"]],
+    GAME + "game_sno": [None, "90", 90.0, True, 0, -1],
+    GAME + "game_date": [None, 20270511, "20270511", "2027-02-29", "2027-99-99", "2027-05-12", "2027-04-11", "2026-05-11"],
+    GAME + "status": [None, "", "cancelled", 1, ["final"]],
+    GAME + "completed": [True, None, 0],
+    GAME + "delay_kind": [1, "", "取消", ["延賽"], "延賽"],               # 最後一個：有註記卻沒有原定日
+    GAME + "orig_date": ["昨天", "2027-02-30", 20270401, "2026-04-01", "2027-04-01"],     # 最後一個：有原定日卻沒有註記
+    GAME + "away_team_name": [None, "", 1],
+    GAME + "home_team_name": [None, "", 1],
+    "season_close": [[], "closed", {}, {"farm": {}}],
+    "season_close.major": [None, []],
+    "season_close.major.season": [None, "2027", 2027.0, True, 2026, 2025, 2028],
+    "season_close.major.closed": [None, 0, "false", True],              # 最後一個：說收官了，狀態卻是未分勝負
+    "season_close.major.status": [None, "", "done", ["decided"]],
+    "season_close.major.not_needed": [
+        None, {}, [None], [{"kind_code": "C", "game_sno": 7}], [{"year": "2027", "kind_code": "C", "game_sno": 7}],
+        [{"year": 2026, "kind_code": "C", "game_sno": 7}], [{"year": 2027, "kind_code": "A", "game_sno": 7}],
+        [{"year": 2027, "kind_code": "C", "game_sno": "7"}], [{"year": 2027, "kind_code": "C", "game_sno": 0}]],
+}
+GONE = object()
 
 
-def day_row(sno=90, day="2027-05-11", *, completed=False, not_needed=False, kind="A") -> dict:
-    return {"year": 2027, "kind_code": kind, "game_sno": sno, "game_date": day,
-            "completed": completed, "not_needed": not_needed}
+def broken(path, value) -> dict:
+    # 一場延賽中的比賽：不算缺。所以每一種壞法都是「看起來 0 場」，舊寫法最容易放過。
+    body = json.loads(json.dumps(summary(game(status="postponed"))))
+    *parents, last = [int(k) if k.isdigit() else k for k in path.split(".")]
+    node = body
+    for key in parents:
+        node = node[key]
+    if value is GONE:
+        del node[last]
+    else:
+        assert last in node
+        node[last] = value
+    return body
 
+
+@pytest.mark.parametrize(("path", "value"), [
+    pytest.param(path, value, id=f"{path}={'缺漏' if value is GONE else value!r}")
+    for path, values in WRONG.items() for value in (*values, GONE)])
+def test_a_field_outside_the_contract_exits_red_and_writes_nothing(monkeypatch, path, value):
+    world = World(monkeypatch, body=broken(path, value))
+    world.open_issue(line(), assignees=())                               # 平常會補指派；回應不可信時也不做
+    assert world.run() == 1 and world.writes == []
+
+
+@pytest.mark.parametrize("body", [
+    summary(as_of="2027-05-10"), summary(as_of="2027-05-13"),                               # 舊的回應；未來的回應
+    summary(latest="2025-10-30"),                                                           # 前年之後就沒有賽果
+    summary(game(status="postponed", delay="延賽", orig="2026-05-11")),                      # 原定日在別的球季
+    summary(game(status="postponed", delay="延賽", orig="2027-02-30")),
+    summary(game(status="postponed", delay="取消", orig="2027-05-11")),
+])
+def test_consistent_but_unreasonable_answers_exit_red(monkeypatch, body):
+    """各欄彼此對得上，值仍不合理。"""
+    world = World(monkeypatch, body=body)
+    assert world.run() == 1 and world.writes == []
+
+
+@pytest.mark.parametrize("body", [None, [], "", 0])
+def test_a_body_that_is_not_an_object_exits_red(monkeypatch, body):
+    world = World(monkeypatch)
+    world.body = body
+    assert world.run() == 1 and world.writes == []
+
+
+def test_the_table_covers_every_field_the_check_reads():
+    """`summary()` 只放檢查會讀的欄位；兩邊要一樣多，加讀一欄就要補一列。"""
+    body = summary(game(status="postponed"))
+
+    def paths(node, prefix=""):
+        for key, value in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
+            yield f"{prefix}{key}"
+            yield from paths(value, f"{prefix}{key}.")
+    assert rc.missing_results(broken("scope.season", None), NOW) == []   # 沒壞的時候是 0 場
+    needed = {p for p in paths(body) if not p.rsplit(".", 1)[-1].isdigit()}
+    assert needed == set(WRONG) | {"availability.schedule", "availability.results"}       # 這兩個由下一層的 status 涵蓋
+
+
+@pytest.mark.parametrize(("name", "now", "latest", "closure"), [
+    ("賽季中", NOW, "2027-05-11", major()),
+    ("當天剛有完賽", NOW, "2027-05-12", major()),
+    ("封王後", datetime(2026, 10, 28, 13, 43, tzinfo=rc.TAIPEI), "2026-10-26", major(
+        2026, closed=True, status="decided", not_needed=[{"year": 2026, "kind_code": "C", "game_sno": 7}])),
+    ("切回未收官", datetime(2026, 12, 28, 13, 43, tzinfo=rc.TAIPEI), "2026-10-26", major(2026, status="decided")),
+    ("跨年當天", datetime(2027, 1, 1, 13, 43, tzinfo=rc.TAIPEI), "2026-10-26", major(2026, closed=True, status="decided")),
+    ("開季前一天", datetime(2027, 3, 27, 13, 43, tzinfo=rc.TAIPEI), "2026-10-26", major(2026, closed=True, status="decided")),
+    ("開季隔天", datetime(2027, 3, 29, 13, 43, tzinfo=rc.TAIPEI), "2027-03-28", major(2027)),
+    ("收官判定讀不到", NOW, "2027-05-11", None),
+])
+def test_normal_answers_through_the_year_are_accepted(monkeypatch, name, now, latest, closure):
+    body = summary(as_of=now.date().isoformat(), latest=latest, closure=closure or {})
+    if closure is None:
+        body["season_close"] = None
+    world = World(monkeypatch, now=now, body=body)
+    assert world.run() == 0 and world.writes == [], name
+
+
+def test_the_server_may_still_be_on_the_previous_day(monkeypatch):
+    """正式站的日期可能以 UTC 計：台北清晨，或元旦清晨，回的是前一天。"""
+    now = datetime(2027, 1, 1, 6, 0, tzinfo=rc.TAIPEI)
+    world = World(monkeypatch, now=now, body=summary(as_of="2026-12-31", latest="2026-10-26"))
+    assert world.run() == 0
+
+
+def test_the_real_endpoint_output_is_accepted(monkeypatch):
+    """契約的另一端：真的跑一次首頁 API 的組裝程式，輸出要能通過檢查，而且數得出缺的那一場。"""
+    from cpbl.season_close import LeagueClosure
+    from tests import test_daily_summary as api
+
+    today = api._TODAY
+    past = date.fromordinal(today.toordinal() - 3)
+    closure = {"major": LeagueClosure("major", today.year, False, "undecided"),
+               "farm": LeagueClosure("farm", None, False, "no_data")}
+    rows = [api._game(sno, past, kind=kind, delay=delay, orig=orig) for sno, kind, delay, orig in (
+        (90, "A", None, None), (91, "A", "延賽", past), (3, "C", None, None))]
+    body, _ = api._run(monkeypatch, api._script(latest=past, next_day=None, scoped=360, games=[], unresolved=rows),
+                       closure=closure)
+    now = datetime(today.year, today.month, today.day, 13, 43, tzinfo=rc.TAIPEI)
+    assert [rc.game_key(g) for g in rc.missing_results(body, now)] == [f"{today.year}-A-90", f"{today.year}-C-3"]
+
+
+def test_the_allowed_values_match_the_api_code():
+    from cpbl import coverage, season_close
+    from cpbl.api import helpers
+    from cpbl.api.routers import daily
+
+    assert list(rc.KINDS) == helpers.kinds_of("A")
+    assert rc.STATUSES == {*helpers._OFFICIAL_STATUS_BY_RAW.values(), "unknown"}
+    assert rc.WINDOW_DAYS == daily.UNRESOLVED_WINDOW_DAYS
+    if hasattr(coverage, "_DELAY_KINDS"):                    # PR #524 才加
+        assert set(rc.DELAYS) == coverage._DELAY_KINDS
+    assert season_close.MAJOR == "major"
+
+
+# ---------------------------------------------------------------- Issue 的讀寫
 
 def line(sno=90, day="2027-05-11"):
     return rc._lines([game(sno, day=day)])
 
 
-JUNE = datetime(2027, 6, 12, 13, 43, tzinfo=rc.TAIPEI)     # 5/11 的比賽已移出首頁 API 的 30 天範圍
-
-
-@pytest.mark.parametrize(("name", "calendar", "status", "closed"), [
-    ("移出查詢範圍但仍沒有賽果", [day_row()], "scheduled", False),
-    ("官方說打完了、本站還沒有", [day_row()], "final", False),
-    ("官方狀態不明", [day_row()], "unknown", False),
-    ("賽程找不到這一場", [day_row(91, completed=True)], "scheduled", False),
-    ("已有賽果", [day_row(completed=True)], "final", True),
-    ("系列分勝負後取消", [day_row(not_needed=True)], "scheduled", True),
-    ("改期", [day_row(day="2027-07-01")], "scheduled", True),
-    ("官方公告延賽", [day_row()], "postponed", True),
-    ("官方公告保留", [day_row()], "reserved", True),
-])
-def test_an_issue_closes_only_when_every_game_is_confirmed(monkeypatch, name, calendar, status, closed):
-    world = World(monkeypatch, now=JUNE, calendar=calendar, status=status)
-    world.open_issue(line())
-    assert world.run() == 0, name
-    assert world.did() == ([("POST", "/7/comments"), ("PATCH", "/7")] if closed else []), name
-
-
-def test_one_confirmed_game_does_not_close_an_issue_with_two(monkeypatch):
-    world = World(monkeypatch, now=JUNE, calendar=[day_row(completed=True), day_row(91)])
-    world.open_issue(line(), line(91))
-    assert world.run() == 0 and world.writes == []
-
-
-@pytest.mark.parametrize("broken", [
-    {"calendar": OSError("502")}, {"calendar": {"items": {}}}, {"calendar": [{**day_row(), "completed": "yes"}]},
-    {"calendar": [day_row()], "status": OSError("502")}, {"calendar": [day_row()], "status": {}},
-    {"calendar": [day_row()], "status": {"official_game_status": {"status": "cancelled"}}},
-])
-def test_a_failed_confirmation_exits_red_and_writes_nothing(monkeypatch, broken):
-    world = World(monkeypatch, body=summary(game(95)), **broken)
-    world.open_issue(line())
-    assert world.run() == 1 and world.writes == []
-
-
-@pytest.mark.parametrize("body", [
-    {**summary(), "freshness": {"as_of": "2027-05-12", "unresolved_games": {}}},
-    {**summary(), "freshness": {"as_of": "2027-05-12", "unresolved_games": ""}},
-    {**summary(), "freshness": {"as_of": "2027-05-12", "unresolved_games": None}},
-    {k: v for k, v in summary().items() if k != "season_close"},
-    {**summary(), "season_close": []},
-    {**summary(), "scope": {"kinds": ["D", "F"]}},                              # 不是一軍的回應
-    {**summary(), "availability": {"schedule": {"status": "source_missing"}}},  # 正式站沒有任何賽程列
-    summary({**game(), "kind_code": None}), summary({**game(), "game_sno": "90"}), summary({**game(), "game_sno": True}),
-    summary({**game(), "season": None}), summary({**game(), "status": "cancelled"}), summary({**game(), "status": None}),
-    summary({**game(), "delay_kind": 1}), summary({**game(), "orig_date": "昨天"}), summary({**game(), "game_date": "20270511"}),
-    summary({**game(), "home_team_name": None}), summary({k: v for k, v in game().items() if k != "delay_kind"}),
-])
-def test_a_malformed_summary_exits_red_and_writes_nothing(monkeypatch, body):
-    world = World(monkeypatch, body=body, calendar=[day_row(completed=True)])
-    world.open_issue(line())
-    assert world.run() == 1 and world.writes == []
-
-
 def test_a_malformed_issue_list_is_not_read_as_no_issues(monkeypatch):
     world = World(monkeypatch, body=summary(game()))
     listed = world.request
-    monkeypatch.setattr(rc, "_request", lambda url, headers=None, payload=None, method=None:
-                        {} if payload is None and url.startswith(ISSUES) else listed(url, headers, payload, method))
+    monkeypatch.setattr(rc, "_request", lambda url, headers=None, payload=None:
+                        {} if payload is None and url.startswith(ISSUES) else listed(url, headers, payload))
     assert world.run() == 1 and world.writes == []
 
 
 def test_an_unassigned_notice_is_red_and_repaired_next_time_without_a_second_issue(monkeypatch):
-    world = World(monkeypatch, body=summary(game()), calendar=[day_row()], assign="never")
+    world = World(monkeypatch, body=summary(game()), assign="never")
     assert world.run() == 1                                          # 開了，但沒有人會收到
-    assert world.did() == [("POST", ""), ("POST", "/100/assignees")]
+    assert world.writes == ["", "/100/assignees"]
     assert world.run() == 1                                          # 還是指派不了：繼續紅，不重複開
-    assert world.did() == [("POST", "/100/assignees")]
+    assert world.writes == ["/100/assignees"]
     world.assign = "later"
     assert world.run() == 0
-    assert world.did() == [("POST", "/100/assignees")]
+    assert world.writes == ["/100/assignees"]
     assert world.run() == 0 and world.writes == []
 
 
 def test_a_notice_assigned_on_the_second_try_is_fine(monkeypatch):
     world = World(monkeypatch, body=summary(game()), assign="later")
     assert world.run() == 0
-    assert world.did() == [("POST", ""), ("POST", "/100/assignees")]
+    assert world.writes == ["", "/100/assignees"]
 
 
-def test_a_makeup_game_without_a_result_is_a_new_notice(monkeypatch):
-    """延賽已關掉的那張不能讓補賽日的缺漏變成「已經通知過」。"""
-    world = World(monkeypatch, now=JUNE, body=summary(game(day="2027-06-10"), as_of="2027-06-12"))
-    world.open_issue(line(), state="closed")
-    assert world.run() == 0 and world.did() == [("POST", "")]
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_a_rescheduled_game_is_not_notified_again(monkeypatch, state):
+    now = datetime(2027, 10, 2, 13, 43, tzinfo=rc.TAIPEI)               # 開季時通知過，十月補賽又缺
+    world = World(monkeypatch, now=now, body=summary(game(day="2027-09-30"), as_of="2027-10-02"))
+    world.open_issue(rc._lines([game(day="2027-03-30")]), state=state)
+    assert world.run() == 0 and world.writes == []
 
 
-def test_an_open_issue_is_found_however_old_it_is(monkeypatch):
-    world = World(monkeypatch, now=datetime(2027, 9, 1, 13, 43, tzinfo=rc.TAIPEI), calendar=[day_row(completed=True)])
-    world.open_issue(line())
-    urls = []
-    listed = world.request
-    monkeypatch.setattr(rc, "_request", lambda url, *a, **k: (urls.append(url), listed(url, *a, **k))[1])
-    assert world.run() == 0
-    assert [u for u in urls if "state=open" in u and "since=" not in u]
+@pytest.mark.parametrize(("now", "since"), [
+    (datetime(2027, 11, 20, 13, 43, tzinfo=rc.TAIPEI), "2026-01-01T00:00:00Z"),
+    (datetime(2028, 1, 1, 6, 0, tzinfo=rc.TAIPEI), "2027-01-01T00:00:00Z"),       # 這時還可能看到 2027 年 12 月的場次
+])
+def test_closed_issues_are_searched_back_to_the_start_of_last_season(now, since):
+    """首頁 API 只列最近 30 天的場次，球季不跨年；同一場的通知不會早於那一年的元旦。"""
+    assert rc.GitHubIssues("o/r", "t", "o", now).since == since
 
 
 # ---------------------------------------------------------------- 試跑與工作流程
@@ -400,4 +483,3 @@ def test_workflow_uses_least_privilege_and_only_the_schedule_writes():
                         "trial": ["python3 scripts/results_check.py"]}
     assert all("GITHUB_TOKEN" not in str(s) for s in jobs["trial"]["steps"])
     assert "secrets." not in WORKFLOW.read_text(encoding="utf-8")
-    assert rc.LOOKBACK > timedelta(days=30) + rc.GRACE

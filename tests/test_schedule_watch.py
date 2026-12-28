@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -603,6 +604,7 @@ def test_stopped_jobs_keep_their_original_install_reason(label, kept) -> None:
     stopped, original = job["expected_installed_reason"].split("停用前的原文：")
     assert job["expected_installed"] is False
     assert stopped.startswith("已停用：") and "issues/393#issuecomment-" in stopped
+    assert {"#393", "#517", "#477"} <= set(re.findall(r"#\d+", stopped))
     assert [text for text in kept if text not in original] == []
 
 
@@ -1385,8 +1387,6 @@ def _evening_registration_problems(job: dict) -> list[str]:
 
     其他（半翻轉、無授權來源的翻轉、非 bool）一律是問題——CI 擋的是「沒有授權來源的翻轉」，
     不是「翻轉本身」，所以核定的啟用 PR 能綠。"""
-    import re
-
     problems = []
     if job.get("cadence") != INTERVAL:
         problems.append("cadence 必須是 interval 300")

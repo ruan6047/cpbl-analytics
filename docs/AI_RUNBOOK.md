@@ -1702,8 +1702,8 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 會收到通知：
 
-- **一軍缺賽果**：隔天下午 GitHub 的 `Results check` 開一張 Issue 指派給需求方，確認補齊後自動關閉；沒有指派成功時工作流程變紅，隔天再補（`docs/SCHEDULE_TIMELINE.md` §1.9）。Mac 開著並登入時，schedule-watchdog 也會報「正式站缺賽果」。
-- **正式站連不上，或 API 欄位不對**：`Results check` 變紅，GitHub 通知；schedule-watchdog 報 `B_UNREACHABLE` 或 `B_UNAVAILABLE`。
+- **一軍缺賽果**：隔天下午 GitHub 的 `Results check` 開一張 Issue 指派給需求方。同一場只通知一次，改期後又缺也不再通知；不會自動關閉，補齊後由需求方自己關。沒有指派成功時工作流程變紅，隔天再補（`docs/SCHEDULE_TIMELINE.md` §1.9）。Mac 開著並登入時，schedule-watchdog 也會報「正式站缺賽果」。
+- **正式站連不上，或 API 回應不符合契約**：`Results check` 變紅，GitHub 通知；schedule-watchdog 報 `B_UNREACHABLE` 或 `B_UNAVAILABLE`。
 - **Mac 上的資料庫或 redis 停了**：alert-watch 送 healthchecks `services`。這不影響正式站。
 
 收不到通知：
