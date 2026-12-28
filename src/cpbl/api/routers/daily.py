@@ -47,7 +47,7 @@ from cpbl.completion import (
     requires_official_completion,
 )
 from cpbl.config import settings
-from cpbl.coverage import coverage_verdict
+from cpbl.coverage import UNRESOLVED_WINDOW_DAYS, coverage_verdict
 from cpbl.db import conn
 from cpbl.models.outcome_simple import ORIENT, load_outcome_rows
 
@@ -58,10 +58,10 @@ log = logging.getLogger(__name__)
 # 0:0 真和局需外部證據才算完成，否則「最近比賽日」會跳過那一天（DATA-TIE-REMEDY1）。
 _DONE_AS_OF = completed_games_sql_with_evidence("games", "%(as_of)s")
 
-# 超過此時數未成功 refresh 視為 stale（排程為每日一次；OPS-REFRESH1 擁有排程本身）。
-STALE_AFTER_HOURS = 24
-# 只把近期的未定案場次當成刷新落後訊號；更早的 0–0 屬歷史資料問題，不在本契約範圍。
-UNRESOLVED_WINDOW_DAYS = 30
+# 成功標記超過此時數就不再拿來說資料新舊（#477）。正式庫只有 `prod-sync` 列，2026-10-30 起沒有人寫；
+# 資料有沒有跟上一律看 `coverage`。
+MARKER_VALID_HOURS = 24
+MARKER_RETIRED_REASON = "更新標記太舊，不能代表資料新舊；請看 coverage"
 # 賽前模型（outcome_simple／game_features）只涵蓋一軍例行賽。
 PREGAME_KIND = "A"
 # 主區塊切換到「今日賽事」的判準（Design Gate 第 8 項）：當天任一場走到打線公布或更後。
@@ -106,15 +106,15 @@ _GAME_COLUMNS = f"""
 def refresh_status(last_at: datetime | None, ok: bool | None, now: datetime) -> tuple[str, float | None]:
     """refresh_log 最新一列 → (status, hours_ago)。純函式，無 DB。
 
-    unknown＝沒有任何刷新紀錄（無證據，fail closed，不宣稱資料是新的）；
-    failed＝最近一次刷新自陳失敗；fresh／stale 只描述時間，不宣稱資料正確。
+    unknown＝沒有刷新紀錄，或成功標記太舊（兩者都沒有證據，不宣稱資料新或舊）；
+    failed＝最近一次刷新自陳失敗；fresh 只描述時間，不宣稱資料正確。
     """
     if last_at is None:
         return "unknown", None
     hours = (now - last_at).total_seconds() / 3600
     if ok is False:
         return "failed", round(hours, 2)
-    return ("fresh" if hours <= STALE_AFTER_HOURS else "stale"), round(hours, 2)
+    return ("fresh" if hours <= MARKER_VALID_HOURS else "unknown"), round(hours, 2)
 
 
 def _iso(value: date | datetime | None) -> str | None:
@@ -136,8 +136,14 @@ def _completed(row: dict, as_of: date) -> bool:
     記載的數字一致。等價性由 `tests/test_daily_summary.py` 的全庫對帳測試釘住。
 
     2026 起的季後 E／C 只認官方 final／證據（#237），與 SQL 版 CASE 分支同一個範圍判定。
+
+    只有一邊有比分時當作沒有比分（#477）：SQL 版的 ``NULL + 3`` 是 NULL、不算完賽，共用判準卻把空值當 0。
+    在這裡處理而不改共用判準，因為賽果預測特徵也用它。
     """
-    return is_completed_game(row["home_score"], row["away_score"],
+    home, away = row["home_score"], row["away_score"]
+    if home is None or away is None:
+        home = away = None
+    return is_completed_game(home, away,
                              row["game_date"], as_of, bool(row["has_evidence"]),
                              official_final=bool(row["official_final"]),
                              official_required=requires_official_completion(
@@ -355,9 +361,9 @@ def _last_refresh(cursor) -> dict:
     if row is None:
         return {"at": None, "ok": None, "scope": None, "hours_ago": None,
                 "status": "unknown", "reason": "refresh_log 無紀錄"}
-    status, hours = refresh_status(row[0], row[1], datetime.now(UTC))
+    status, hours = refresh_status(row[0], row[1], _now())
     return {"at": _iso(row[0]), "ok": row[1], "scope": row[2], "hours_ago": hours,
-            "status": status, "reason": None}
+            "status": status, "reason": MARKER_RETIRED_REASON if status == "unknown" else None}
 
 
 def _unresolved_statuses(cursor, rows: list[dict]) -> dict[tuple[int, str, int], str]:
@@ -631,12 +637,12 @@ def _daily_summary(season: int | None, kind_code: str) -> dict:
             WHERE g.kind_code = ANY(%s)
               AND (%s::int IS NULL OR g.year = %s)
               AND g.game_date < %s AND g.game_date >= %s
-              AND (g.home_score + g.away_score = 0 OR {official_completion_scope_sql("g")})
+              AND ((g.home_score + g.away_score > 0) IS NOT TRUE OR {official_completion_scope_sql("g")})
             ORDER BY g.game_date DESC, g.game_sno
             """,
             (kinds, season, season, as_of, as_of.fromordinal(as_of.toordinal() - UNRESOLVED_WINDOW_DAYS)),
         )
-        # SQL 側只能便宜地撈「比分為 0」的候選；「哪些其實已完成」由**同一個** `_completed`
+        # SQL 側只能便宜地撈「比分為 0 或 NULL」的候選（#477：寫成 `= 0` 會漏掉 NULL，與 /api/info 不一致）；「哪些其實已完成」由**同一個** `_completed`
         # 決定，不在 WHERE 再寫一次判準。少了這一行，一場近期的 0:0 真和局會同時出現在
         # `unresolved_games`（＝仍無賽果）與 `completed: true`（＝有賽果）——自相矛盾的一列。
         # 本機今日實測命中 0 筆（那 5 場真和局最近一場是 2025-08-01，落在 30 天窗外），
@@ -719,8 +725,8 @@ def _daily_summary(season: int | None, kind_code: str) -> dict:
             "last_completed_game_date": _iso(latest_day),
             "last_refresh": last_refresh,
             # 「已涵蓋最新完賽」與上一格「最後刷新是否成功」是兩件事（#268 驗收 5）：刷新成功
-            # 不代表昨晚那一場已入庫。呈現端只有在 last_refresh=fresh **且** coverage=covered
-            # 時才可說「資料為最新」。日界取台北日（`coverage.taipei_date`）。
+            # 不代表昨晚那一場已入庫。呈現端只用這一格說明有沒有缺賽果（#477），不看 last_refresh。
+            # 日界取台北日（`coverage.taipei_date`）。
             "coverage": coverage,
             # 過去日期卻仍無比分。`cpbl.games` 只看得到 0–0，分不出刷新落後與延賽未更新新
             # 日期，所以 status 改引用**官方排程狀態**（`_unresolved_statuses`，與單場狀態

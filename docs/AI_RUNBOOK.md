@@ -1107,7 +1107,7 @@ production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一
 |---|---|---|
 | `cpbl-backfill` | migrate + opendata 逐年回填(1990–2024) | 初始化 / 改 migration 後 |
 | `cpbl-backfill-season <year>` | 官方 teamscore 回填某年 season 彙總(opendata 未涵蓋年) | 補新年度季彙總 |
-| `cpbl-scrape-games <from> <to>` | 逐場賽程/比分/先發/勝敗投(A 例行+C 總冠軍+E 季後) | 補當季比分（**逐打席的前提**） |
+| `cpbl-scrape-games <from> <to>` | 逐場賽程/比分/先發/勝敗投(A 例行+C 總冠軍+E 季後) | 補當季比分（**逐打席的前提**）；重抓 1991 或 2012 年會蓋回兩場已更正的比分，抓完要重套 `migrations/083_early_tie_corrections.sql`（#90） |
 | `cpbl-scrape-gamelog [year]` | 每場逐局比分 + 逐打席事件流(box/getlive)；同號非主列（結束標記等）寫 `game_livelog_extra`（#357，見 GLOSSARY「同號多筆」） | 補賽況頁資料；需比分先就緒 |
 | `cpbl-check-livelog [--year] [--kind] [--raw-dir [--sha256sums]] [--require-verifiable]` | 唯讀兩支檢查：每場最後事件非結束標記（結束標記自佔事件號且有原文證據者豁免）、主表＋附加表＝原文帶事件號列數；違反回 1 | #357 回補前後取證；每日鏈只對當次寫入場次跑同一檢查 |
 | `cpbl-replay-livelog-extra --raw-dir DIR [--sha256sums S] [--ledger L] [--apply --restore-out R]` | 用已存 www 原文只補被吃掉的同號列；**預設 dry-run**；逐場三態前態判定（舊態整列比對、整列改寫），不符不寫；寫前存復原檔 | #357 WP5 回補（需授權與 `db:local` 租用） |
@@ -1152,6 +1152,17 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 | 球員頁 | `/players/{id}/batting|pitching|season|profile|fielding|vs-team|splits|matchups|advanced|discipline|arsenal|pitch-mix|trend`、`/players/roster`、`/matchups` |
 | 賽況 | `/games/recent`、`/games/{sno}/live`（含 records/batter_avg/has_tracking/tracking） |
 | 紀錄室 | `/records`、`/records/championships`、`/records/postseason`、`/records/team` |
+
+**資料有沒有跟上，看這幾欄（#477）**
+
+- `/api/info` 的 `prod_sync_stalled`：有一軍場次（例行賽與季後）過了隔天中午還沒有賽果時為 `true`；`results_pending_games` 是場數，`results_pending_list` 是哪幾場（球季、賽別、場號、日期、隊名），`results_checked_at` 是判定的時刻。延賽、保留、系列分勝負後取消的場次不算。只看最近 30 天。
+- 這四欄同時出現或同時不出現。查不到、或資料庫沒有任何賽程時都不出現，端點仍回 200；背景查詢連續失敗時沿用上一份結果最多 5 分鐘，之後四欄拿掉、`status` 變 `maintenance`。所以「清單是空的」就是算過、一場都不缺；「沒有清單」是不知道。
+- 缺不缺只在這裡判定。schedule-watchdog 與 GitHub 的 `Results check` 都讀這幾欄，不要在別處再寫一份判準。
+- `/api/info` 的 `prod_sync_last_at`、`prod_sync_age_hours`：來自 `refresh_log` 的 `prod-sync` 成功標記。
+- `/api/info` 的 `last_refresh`：`refresh_log` 所有成功列（不限 scope）的最大時間。`/api/v1/daily/summary` 的 `freshness.last_refresh`：`refresh_log` 最新一列（不限 scope，含失敗）。
+- 上面這幾欄在 2026-12-27 實測都是同一筆 2026-10-30 的 `prod-sync`：VPS 與樹莓派的更新沒有寫正式庫的這張表。不能拿來判斷新舊，首頁不顯示。
+- `/api/v1/daily/summary` 的 `freshness.coverage`：首頁用這一格，沒有中午的寬限，當晚確認打完還沒入庫就會提示。`status` 是 `unknown`（官方狀態查不到，無法確認）時首頁不提示，要從 API 看。
+- 這些欄位只看得到缺賽果。逐球、打席、分項、進階數據、SABR、二軍停更都看不出來。
 
 ### 本季 [current season]（#490）
 
@@ -1558,6 +1569,7 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 - season/ML：`*_seasons`、`projections`、`model_versions`。
 - 歷史冠軍：`championships`（1990–2025 逐年官方來源＋franchise；2026 起由收官判定自動補列，見 §3〈新球季冠軍自動補列（#469）〉）→ `championship_members`（離線重建成員）。
+  `championship_members` 的 `role='manager'` 在 2025 以前由任期推得、含錯列，⛔ 不可當依據；球員頁與個人冠軍榜都只取 `role='player'` 加 `championship_managers`（#499）。
 - 逐場：`games`、`game_scoreboard`、`game_livelog`、`batting_gamelog`、`pitching_gamelog`、`game_features`、
   `pitching_game_flags`（migration 073：stats.cpbl 單場 API 逐投手官方旗標，救援成功／失敗等）。
 - 當季累計：`batting_current`、`pitching_current`、`team_current`、`fielding_current`。**口徑不一致**：`team_current`＝當前半季，batting/pitching＝全年（fielding 已排除半季）——見 §8 陷阱與 [`reference/GLOSSARY.md`](reference/GLOSSARY.md)。

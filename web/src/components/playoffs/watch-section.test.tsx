@@ -322,8 +322,13 @@ test("平常畫面不出現說明句；裁定保留的都在提示裡、裁定�
   ]) {
     assert.doesNotMatch(`${v} | ${t}`, re(s), `已裁定移除卻仍出現：${s}`);
   }
-  // 常駐的只有狀態：資料更新時間、保留賽 +? 記號、連投摘要。
-  assert.match(v, /資料更新 10\/17 10:24/);
+  // 常駐的只有狀態：資料更新至哪一天、保留賽 +? 記號、連投摘要。
+  assert.match(v, /資料更新至 10\/12/);
+  assert.doesNotMatch(v, /10:24/, "不顯示刷新時間（#477）");
+  const none = visible(watch([team("ACN011", [])], { as_of: {
+    now: "2026-10-05T02:00:00Z", taipei_date: "2026-10-05", last_refresh_at: "2026-10-05T02:24:00Z", last_completed_game_date: null } }));
+  assert.match(none, /牛棚近期使用負荷/);
+  assert.doesNotMatch(none, /資料更新|10:24/, "還沒有完賽場：不顯示");
   assert.match(v, /保留賽 \+\?/);
   assert.match(v, /連投 2 天・26 球・\? 局/);
 });

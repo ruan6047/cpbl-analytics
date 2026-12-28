@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 COVERED = "covered"
@@ -25,6 +25,12 @@ COVERAGE_STATUSES = (COVERED, PENDING_UPDATE, UNKNOWN)
 
 # 官方已宣告「這一場目前不會有賽果」：延賽／保留。資料沒有落後，不算待更新。
 OFFICIAL_NOT_LAGGING = frozenset({"postponed", "reserved"})
+
+# 只看最近這麼多天的未定案場次；更早的 0–0 是歷史資料問題，不算這次更新沒跟上。
+UNRESOLVED_WINDOW_DAYS = 30
+
+# 場次自己的延賽／保留註記（``cpbl.games.delay_kind``）。只在讀不到官方狀態時拿來判斷。
+_DELAY_KINDS = frozenset({"延賽", "保留"})
 
 # 待更新原因（機器可讀；呈現端自行對文案，不在 API 寫成句子）。
 REASON_OFFICIAL_FINAL = "official_final_not_ingested"   # 官方排程已 final，正式完賽判準未成立
@@ -57,6 +63,31 @@ def _as_date(value: date | datetime | str) -> date:
 def _key(row: Mapping) -> GameKey:
     year = row.get("season", row.get("year"))
     return (int(year), str(row["kind_code"]), int(row["game_sno"]))
+
+
+def results_overdue(rows: Iterable[Mapping], *, now: datetime, grace_hours: float = 36) -> list[Mapping]:
+    """未完成場次中「該有賽果卻沒有」的那些（#477）。``/api/info`` 用它判斷正式站是否缺賽果。
+
+    ``rows`` 是呼叫端已用正式判準判為**未完成**的場次，帶官方狀態 ``status`` 與 ``delay_kind``、``orig_date``。
+    寬限從比賽日台北 00:00 起算：36 小時＝隔天中午，讓前一晚的比賽等完隔天上午的每日更新。
+
+    延賽、保留不算。讀不到官方狀態時看場次自己的註記，但改期後的補賽日也過了就要算。
+    與首頁的 ``coverage`` 差在兩點：這裡有寬限，而且讀不到官方狀態時照樣算缺（首頁說「待確認」）。
+    """
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    overdue = []
+    for row in rows:
+        game_day = _as_date(row["game_date"])
+        if now < datetime.combine(game_day, time(), _TAIPEI) + timedelta(hours=grace_hours):
+            continue
+        status = row.get("status") or "unknown"
+        orig = row.get("orig_date")
+        waiting = row.get("delay_kind") in _DELAY_KINDS and (orig is None or _as_date(orig) == game_day)
+        if status in OFFICIAL_NOT_LAGGING or (status == "unknown" and waiting):
+            continue
+        overdue.append(row)
+    return overdue
 
 
 def coverage_verdict(

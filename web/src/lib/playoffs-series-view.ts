@@ -173,17 +173,9 @@ export function nextGameMissingText(o: PlayoffsOverview): string | null {
   return SERIES_COPY.noNextGame;
 }
 
-/** 頁首資料時點：本站最近一次整鏈更新（台北時間）＋覆蓋狀態。 */
-export function asOfText(o: Pick<PlayoffsOverview, "as_of">): string {
-  const at = o.as_of.last_refresh_at;
-  const m = at ? /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(taipeiIso(at)) : null;
-  return m ? `本站資料更新於 ${Number(m[1])}/${Number(m[2])} ${m[3]}:${m[4]}` : "本站資料更新時間未取得";
-}
-
-function taipeiIso(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
-  return new Date(ms + 8 * 3_600_000).toISOString();
+/** 資料時點＝最近一場完賽的季後賽日期（頁首與牛棚共用）；還沒有完賽場回 null、不顯示，刻意不退回刷新時間（#477 裁定 3）。 */
+export function asOfText(asOf: { last_completed_game_date: string | null }): string | null {
+  return asOf.last_completed_game_date ? `資料更新至 ${md(asOf.last_completed_game_date)}` : null;
 }
 
 /** 第 1 區的區塊缺值短狀態（具體說明見 `seriesLimits`）。 */
