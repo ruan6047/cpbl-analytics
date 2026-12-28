@@ -7,9 +7,9 @@
 
 四重回歸（缺一不可）：
 
-1. 5 場已證實 0:0 和局皆判為完成場。
+1. 已證實的 0:0 和局（`CONFIRMED_TIES`）皆判為完成場。
 2. 官方 standings 和局數對帳完全解釋（2018–2024 無殘留）。
-3. 0:0 偽陽集不被整批誤納（僅該 5 場進入）。
+3. 0:0 偽陽集不被整批誤納（僅 `CONFIRMED_TIES` 進入）。
 4. 未來日期的保留賽（帶比分）仍被排除。
 """
 
@@ -35,8 +35,13 @@ _AS_OF_CHOICES = [
     pytest.param(TAIPEI_TODAY_SQL, id="as_of=Taipei"),
 ]
 
-# 5 場已證實 0:0 和局（官方 box 直接取證：game_detail=final、滿規章 §38 五局門檻）
-CONFIRMED_TIES = [(2018, "A", 124), (2021, "A", 256), (2023, "A", 119),
+# 已證實 0:0 和局（官方 box 直接取證：game_detail=final、滿規章 §38 五局門檻）。
+# 2016 年以前的 11 場取證見 docs/research/DATA-TIE-REMEDY2/；同批補證據的 2012/A/86
+# 官網是 2:2，不是 0:0，刻意不列。
+CONFIRMED_TIES = [(1993, "A", 215), (1994, "A", 61), (1995, "A", 267), (1997, "A", 167),
+                  (2001, "A", 17), (2001, "A", 63), (2003, "A", 144), (2006, "A", 201),
+                  (2010, "A", 220), (2015, "A", 26), (2016, "A", 161),
+                  (2018, "A", 124), (2021, "A", 256), (2023, "A", 119),
                   (2023, "A", 175), (2025, "A", 233)]
 # 官方排程現行列 final 的 0:0（#213；官網 getlive GameStatus=3、五局 0:0，見 #203 研究）。
 # 無證據列，靠 `official_final_sql` 分支納入。與 CONFIRMED_TIES 同為外部斷言、刻意硬編。
@@ -125,12 +130,12 @@ def _game_set(cond: str) -> set[tuple]:
 
 @pytest.mark.parametrize("as_of", _AS_OF_CHOICES)
 def test_criterion_adds_exactly_the_evidenced_ties_over_the_legacy_one(as_of: str) -> None:
-    """真判準相對舊判準，**只**多收那 5 場有證據的 0:0，且不漏掉任何舊有場次。
+    """真判準相對舊判準，**只**多收 `CONFIRMED_TIES` 那些有證據的 0:0，且不漏掉任何舊有場次。
 
     ⚠️ 兩邊必須**明示同一個 as_of**。原版讓兩支 helper 各自吃預設值（舊＝UTC、
     新＝台北），於是台北 00:00–08:00 那 8 小時量到的是「判準差 ＋ 日界差」：
     2026/D/119（保留賽，續賽日 08-08、帶中止比分 5:4）會混進差集，被誤讀成
-    「第 6 場 0:0 和局」。它不是和局，把它加進 `CONFIRMED_TIES` 等於把時區假象
+    「多出來的一場 0:0 和局」。它不是和局，把它加進 `CONFIRMED_TIES` 等於把時區假象
     硬編成已證實事實，而且窗外又會反過來紅（DATA-TZ-COMPLETION-SKEW1）。
 
     改為對**兩個日界各跑一次**：判準差與日界無關，這條在任意時刻都成立。
@@ -139,7 +144,7 @@ def test_criterion_adds_exactly_the_evidenced_ties_over_the_legacy_one(as_of: st
     legacy = _game_set(completed_games_sql(as_of))
 
     assert correct - legacy == set(CONFIRMED_TIES + OFFICIAL_FINAL_SCORELESS), (
-        "多收的不是那 5 場和局＋官方 final 的 0:0")
+        "多收的不是已證實的和局＋官方 final 的 0:0")
     assert legacy - correct == set(), "新判準漏掉了舊判準已收的場次"
 
 
@@ -224,8 +229,8 @@ def _rows(sql: str, params: tuple = ()):
         pytest.skip(f"需本機 DB：{exc}")
 
 
-def test_r1_five_confirmed_ties_are_completed() -> None:
-    """回歸 1：5 場已證實 0:0 和局皆判為完成場。"""
+def test_r1_confirmed_ties_are_completed() -> None:
+    """回歸 1：已證實的 0:0 和局皆判為完成場。"""
     cond = completed_games_sql_with_evidence("g")
     for year, kind, sno in CONFIRMED_TIES:
         rows = _rows(
@@ -237,7 +242,7 @@ def test_r1_five_confirmed_ties_are_completed() -> None:
 
 
 def test_confirmed_ties_list_still_matches_the_evidence_table() -> None:
-    """`CONFIRMED_TIES` 的漂移警報：證據表裡的 0:0 必須恰好是這 5 場。
+    """`CONFIRMED_TIES` 的漂移警報：證據表裡的 0:0 必須恰好是清單上的場次。
 
     為什麼清單維持**硬編**而不改成由證據表推導：它的價值正在於是一份**外部**斷言
     （官方 box 逐場取證：game_detail=final、滿規章 §38 五局門檻）。改成從
@@ -287,10 +292,10 @@ def test_r2_official_tie_reconciliation_has_no_remainder() -> None:
 
 
 def test_r3_scoreless_false_positive_set_is_not_admitted_wholesale() -> None:
-    """回歸 3：0:0 偽陽集不被整批誤納——母體中僅該 5 場進入完成場。
+    """回歸 3：0:0 偽陽集不被整批誤納——母體中僅 `CONFIRMED_TIES` 進入完成場。
 
     偽陽母體＝0:0 且日期已過且 ``present_status=1``（AUDIT1 實測 288 場，
-    其中僅 5 場為真；``present_status`` 對完賽毫無鑑別力）。
+    2018 年起僅 5 場為真；``present_status`` 對完賽毫無鑑別力）。
     """
     # 母體的日界必須與 `cond` 用的是同一個，否則窗內比的是兩個不同的「今天」。
     cond = completed_games_sql_with_evidence("g", TAIPEI_TODAY_SQL)
@@ -308,7 +313,7 @@ def test_r3_scoreless_false_positive_set_is_not_admitted_wholesale() -> None:
         ORDER BY g.year, g.game_sno
     """)
     assert [tuple(r) for r in admitted] == CONFIRMED_TIES + OFFICIAL_FINAL_SCORELESS, (
-        f"0:0 母體 {total} 場中被納入的不是恰好那 5＋1 場，而是 {admitted}")
+        f"0:0 母體 {total} 場中被納入的與已證實清單不符：{admitted}")
 
 
 # ────────────────────────────────── 連段語意：和局中斷（官方，二次裁定定案）

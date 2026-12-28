@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from cpbl import head_managers
+from cpbl.api import coach_history
 from cpbl.api.helpers import _dicts
 from cpbl.api.response_cache import cached
 from cpbl.api.routers.venues import _NORM_VENUE
@@ -302,6 +303,26 @@ def team_players(code: str) -> dict:
                    for num, ht, pid, hn, st, note in cur.fetchall()]
     return {"code": fc, "batters": batters, "pitchers": pitchers, "coaches": coaches,
             "roster": roster, "managers": managers, "retired": retired}
+
+
+@cached
+def _past_staff(code: str, season: int) -> dict | None:
+    with conn() as c:
+        return coach_history.past_staff(c.cursor(), code, season)
+
+
+@router.get("/api/v1/teams/{code}/staff")
+def team_staff(code: str, season: int = Query(..., ge=coach_history.STAFF_FROM_YEAR)) -> dict:
+    """某現役球團某年的教練團（#472）：個人經歷＋人工整理的冠軍隊名單，名單不保證完整。
+
+    只提供 2018 年起、早於當季的年度（範圍外 422）與現役隊碼（其餘 404）。當季的教練團在
+    ``/teams/{code}/players`` 的 ``coaches``（官網名單）。"""
+    if season >= current_season():
+        raise HTTPException(422, f"season 必須早於當季（{current_season()}）")
+    data = _past_staff(code, season)
+    if data is None:
+        raise HTTPException(404, f"查無現役球隊 {code}")
+    return data
 
 
 _VENUES_DIM_SQL = f"""
