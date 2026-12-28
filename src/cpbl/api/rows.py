@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from cpbl.api.helpers import _ip_real
 from cpbl.db import conn
+from cpbl.models.pitcher_decisions import season_saves
 
 # ``*_current`` 保留資料的起始年。來源只看年份，⛔ 不看「本季是哪一年」（#490）：跨年後指定 2026 仍要讀
-# ``*_current``——逐場彙整沒有救援／中繼（pitching）與指定打擊（守位），改走那條路 2026 的數字會變。
+# ``*_current``——那是官方季累計，逐場彙整是自己加總，而且沒有指定打擊（守位），改走那條路 2026 的數字會變。
 _CURRENT_TABLES_FROM = 2026
 
 # 單一代碼內的改名（games 隊名已正規化、無法區分，故權威定義年代）。
@@ -107,7 +108,10 @@ _PIT_COLS = ("player_id", "name", "team", "g", "gs", "cg", "sho", "w", "l", "sv"
 
 
 def _pitching_rows(year: int, kind: str) -> list[dict]:
-    """投手季成績（ip 已轉真實局數），來源同打者三選一。"""
+    """投手季成績（ip 已轉真實局數），來源同打者三選一。
+
+    救援、中繼不能從逐場成績直接加總（逐場成績沒有救援欄）：一軍讀官方季累計；二軍沒有官方季累計，
+    救援用單場頁同一套判定整季數一次，中繼數官方的中繼點。"""
     with conn() as c:
         if kind == "A" and year >= _CURRENT_TABLES_FROM:
             raw = c.execute(
@@ -126,15 +130,28 @@ def _pitching_rows(year: int, kind: str) -> list[dict]:
                 " sum(is_shutout::int) sho, count(*) FILTER (WHERE game_result='勝') w, "
                 " count(*) FILTER (WHERE game_result='敗') l, "
                 " sum(inning_pitched_cnt)+sum(inning_pitched_div3)/3.0 ip, sum(hits) h, sum(home_runs) hr, "
-                " sum(bb) bb, sum(ibb) ibb, sum(hbp) hbp, sum(so) so, sum(runs) r, sum(earned_runs) er "
+                " sum(bb) bb, sum(ibb) ibb, sum(hbp) hbp, sum(so) so, sum(runs) r, sum(earned_runs) er, "
+                " count(*) FILTER (WHERE relief_point > 0) hld "
                 " FROM cpbl.pitching_gamelog WHERE year=%s AND kind_code=%s GROUP BY pitcher_acnt), "
                 "tm AS (SELECT DISTINCT ON (pg.pitcher_acnt) pg.pitcher_acnt acnt, "
                 " CASE WHEN pg.visiting_home_type='2' THEN g.home_team_name ELSE g.away_team_name END nm "
                 " FROM cpbl.pitching_gamelog pg JOIN cpbl.games g ON g.year=pg.year AND g.kind_code=pg.kind_code "
                 " AND g.game_sno=pg.game_sno WHERE pg.year=%s AND pg.kind_code=%s ORDER BY pg.pitcher_acnt, pg.game_sno) "
-                "SELECT a.acnt,a.nm,tm.nm,a.g,a.gs,a.cg,a.sho,a.w,a.l,NULL,NULL,a.ip,a.h,a.hr,a.bb,a.ibb,a.hbp,a.so,a.r,a.er "
+                "SELECT a.acnt,a.nm,tm.nm,a.g,a.gs,a.cg,a.sho,a.w,a.l,0,a.hld,a.ip,a.h,a.hr,a.bb,a.ibb,a.hbp,a.so,a.r,a.er "
                 "FROM agg a LEFT JOIN tm ON tm.acnt=a.acnt", (year, kind, year, kind)).fetchall()
-            return [dict(zip(_PIT_COLS, r, strict=False)) for r in raw]
+            out = [dict(zip(_PIT_COLS, r, strict=False)) for r in raw]
+            if kind == "A":
+                official = {pid: (sv, hld) for pid, sv, hld in c.execute(
+                    "SELECT player_id, sum(sv), sum(hld) FROM cpbl.pitching_seasons "
+                    "WHERE year=%s GROUP BY player_id", (year,)).fetchall()}
+                for d in out:
+                    # 官方季累計沒有這個人就是未知，⛔ 不要補 0
+                    d["sv"], d["hld"] = official.get(d["player_id"], (None, None))
+            else:
+                saves = season_saves(c.cursor(), year, kind)
+                for d in out:
+                    d["sv"] = saves.get(d["player_id"], 0)
+            return out
         # opendata 逐年（一軍；ip 先轉真實局再加總，多隊合計）
         raw = c.execute(
             "SELECT s.player_id, max(p.name), max(s.team_name), sum(s.g),sum(s.gs),sum(s.cg),sum(s.sho),"

@@ -77,7 +77,6 @@ test("#498 數據說明：從頁面刪掉的來源與算法各有落點", () => 
   for (const [no, id, text] of [
     ["N102", "ds-tracking", "由球場設備收集"],
     ["N119", "ds-source", "逐打席與守備局數 2018 年起（二軍同）"],
-    ["N123", "ds-source", "二軍的救援、中繼只有當季與歷年彙總"],
     ["N246", "ds-source", "球場頁的選手差距用官方生涯分項，含 2018 年以前"],
     ["N142", "ds-style", "速度戰＝上壘後啟動盜壘的頻率"],
     ["N144", "ds-style", "選球紀律是合成項目，沒有單一原始值，歷年圖改畫和聯盟的差距"],
@@ -89,6 +88,8 @@ test("#498 數據說明：從頁面刪掉的來源與算法各有落點", () => 
     ["N060", "ds-rebuild", "先發名單（依第一輪打席）"],
     ["N065", "ds-rebuild", "首球好球率、揮空率"],
   ]) assert.ok(body(id).includes(text), `${no} 在 ${id} 找不到「${text}」`);
+  // N123：二軍各年度排行已有救援、中繼（#532），不再寫成限制
+  assert.equal(body("ds-source").includes("二軍的救援、中繼只有"), false);
   assert.equal(new Set(DATA_NOTES.map((n) => n.id)).size, 7);
 });
 
