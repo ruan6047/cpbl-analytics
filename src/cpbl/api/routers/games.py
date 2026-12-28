@@ -21,6 +21,7 @@ from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence, requires_official_completion
 from cpbl.db import conn
 from cpbl.models import as_of, matchup, pitch_type_live, pitcher_decisions
+from cpbl.player_names import clean_name
 
 router = APIRouter()
 
@@ -388,6 +389,9 @@ def _game_live(game_sno: int, season: int, kind_code: str) -> dict:
             (season, kind_code, game_sno),
         )
         livelog = merge_livelog_rows(livelog, _dicts(cur))
+        for r in livelog:
+            for key in ("hitter_name", "pitcher_name", "catcher_name", "content"):
+                r[key] = clean_name(r.get(key))
         cur.execute(
             "SELECT * FROM cpbl.batting_gamelog WHERE year=%s AND kind_code=%s AND game_sno=%s "
             "ORDER BY visiting_home_type, plate_appearances DESC NULLS LAST, at_bats DESC NULLS LAST",
@@ -635,7 +639,7 @@ def _game_winprob(game_sno: int, season: int, kind_code: str) -> dict:
                       str(e["visiting_home_type"]), pre_h - pre_v,
                       bases, int(e.get("out_cnt") or 0))
         items.append({"evt": e["main_event_no"], "inning": e["inning_seq"],
-                      "half": str(e["visiting_home_type"]), "hitter": e.get("hitter_name"),
+                      "half": str(e["visiting_home_type"]), "hitter": clean_name(e.get("hitter_name")),
                       "away": pre_v, "home": pre_h, "wp": round(wp, 4)})
     # 2026 起的季後 E／C：賽中部分比分（2026/E/1 的 3:0）不得補成終點 1/0（#237）；
     # 其餘賽別沿用原本的比分判斷，一字不動。

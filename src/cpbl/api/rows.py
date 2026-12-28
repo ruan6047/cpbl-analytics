@@ -5,6 +5,7 @@ from __future__ import annotations
 from cpbl.api.helpers import _ip_real
 from cpbl.db import conn
 from cpbl.models.pitcher_decisions import season_saves
+from cpbl.player_names import clean_name
 
 # ``*_current`` 保留資料的起始年。來源只看年份，⛔ 不看「本季是哪一年」（#490）：跨年後指定 2026 仍要讀
 # ``*_current``——那是官方季累計，逐場彙整是自己加總，而且沒有指定打擊（守位），改走那條路 2026 的數字會變。
@@ -66,7 +67,10 @@ def _batting_rows(year: int, kind: str) -> list[dict]:
                 "sum(s.tb),sum(s.ibb),sum(s.hbp),sum(s.sf),sum(s.sh),sum(s.gidp) "
                 "FROM cpbl.batting_seasons s LEFT JOIN cpbl.players p ON p.id=s.player_id "
                 "WHERE s.year=%s GROUP BY s.player_id", (year,)).fetchall()
-    return [dict(zip(_BAT_COLS, r, strict=False)) for r in rows]
+    out = [dict(zip(_BAT_COLS, r, strict=False)) for r in rows]
+    for d in out:
+        d["name"] = clean_name(d["name"])
+    return out
 
 
 # 守位正規化：fielding_current 用中文長名、fielding_seasons 用英文碼 → 統一短名
@@ -122,6 +126,7 @@ def _pitching_rows(year: int, kind: str) -> list[dict]:
             out = [dict(zip(_PIT_COLS, r, strict=False)) for r in raw]
             for d in out:
                 d["ip"] = _ip_real(d["ip"])
+                d["name"] = clean_name(d["name"])
             return out
         if year >= 2018:  # 逐場彙整（含二軍）
             raw = c.execute(

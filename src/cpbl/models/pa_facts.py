@@ -64,6 +64,7 @@ from cpbl.ingest.pa_build import (
     plate_appearances,
 )
 from cpbl.models.pitcher_decisions import official_closer_sql
+from cpbl.player_names import clean_name
 
 # RE 矩陣 span：與 sabr.build_re24／winprob 生產 artifact 同一 span，勿各自挑。
 RE_SPAN = "2018-2025"
@@ -324,7 +325,7 @@ def player_names(events: list[dict]) -> dict[str, str]:
         for id_key, name_key in (("hitter_acnt", "hitter_name"), ("pitcher_acnt", "pitcher_name")):
             pid, name = event.get(id_key), event.get(name_key)
             if pid and name and str(name).strip():
-                names[str(pid)] = str(name).strip()
+                names[str(pid)] = clean_name(str(name).strip())
     return names
 
 

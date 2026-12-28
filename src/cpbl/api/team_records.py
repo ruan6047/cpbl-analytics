@@ -85,6 +85,7 @@ from cpbl.api.team_focus import _current_hit_streak
 from cpbl.db import conn
 from cpbl.franchises import franchise_prefixes
 from cpbl.models.pitcher_decisions import official_closer_sql
+from cpbl.player_names import clean_name
 
 # 里程碑階梯與門檻（卡面表格 2026-07-28 定版，勿逕自改動數值；label/stat 對齊
 # canonical 生涯欄位）。near＝「取單場達成 ≥N 發生率仍 ≥5% 的最大 N」的實測結果
@@ -154,11 +155,11 @@ def _roster(cur, code: str, season: int) -> tuple[list[dict], list[dict]]:
     cur.execute(
         "SELECT player_id, name FROM cpbl.batting_current WHERE team_code=%s AND year=%s ORDER BY name",
         (code, season))
-    batters = [{"player_id": p, "name": n} for p, n in cur.fetchall()]
+    batters = [{"player_id": p, "name": clean_name(n)} for p, n in cur.fetchall()]
     cur.execute(
         "SELECT player_id, name FROM cpbl.pitching_current WHERE team_code=%s AND year=%s ORDER BY name",
         (code, season))
-    pitchers = [{"player_id": p, "name": n} for p, n in cur.fetchall()]
+    pitchers = [{"player_id": p, "name": clean_name(n)} for p, n in cur.fetchall()]
     return batters, pitchers
 
 

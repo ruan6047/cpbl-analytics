@@ -22,6 +22,7 @@ from cpbl.models.matchup_insights import (
     per_opportunity_variance,
     woba_line,
 )
+from cpbl.player_names import clean_name
 from cpbl.rounding import round_half_up
 
 CAREER_YEAR = 9999
@@ -188,7 +189,7 @@ def display_name(current: str | None, registry: str | None, snapshot: str | None
     在 API 表現為當季 `*_current`；退役球員不在 current，才退回主檔；主檔也缺才用
     快照名（保底不讓姓名變空）。
     """
-    return current or registry or snapshot
+    return clean_name(current or registry or snapshot)
 
 
 def overlay_display_names(

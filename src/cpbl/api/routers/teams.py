@@ -19,6 +19,7 @@ from cpbl.db import conn
 from cpbl.franchises import FRANCHISE_MAP as _FRANCHISE
 from cpbl.franchises import franchise_of as _franchise_of
 from cpbl.models import special_records
+from cpbl.player_names import clean_name, clean_name_sql
 from cpbl.rounding import round_half_up
 
 router = APIRouter()
@@ -257,11 +258,11 @@ def team_players(code: str) -> dict:
         # 現役名單：一軍 current + 二軍 D-gamelog（022 farm 代碼）。已解散隊自然回空。
         yr = current_season()
         cur.execute("SELECT player_id, name FROM cpbl.batting_current WHERE team_code=%s AND year=%s "
-                    "ORDER BY name", (code, yr))
-        first_batters = [{"player_id": p, "name": n} for p, n in cur.fetchall()]
+                    f"ORDER BY {clean_name_sql('name')}", (code, yr))
+        first_batters = [{"player_id": p, "name": clean_name(n)} for p, n in cur.fetchall()]
         cur.execute("SELECT player_id, name FROM cpbl.pitching_current WHERE team_code=%s AND year=%s "
-                    "ORDER BY name", (code, yr))
-        first_pitchers = [{"player_id": p, "name": n} for p, n in cur.fetchall()]
+                    f"ORDER BY {clean_name_sql('name')}", (code, yr))
+        first_pitchers = [{"player_id": p, "name": clean_name(n)} for p, n in cur.fetchall()]
         first_ids = {p["player_id"] for p in first_batters} | {p["player_id"] for p in first_pitchers}
         farm_code = f"{code[:3]}022"
         cur.execute(

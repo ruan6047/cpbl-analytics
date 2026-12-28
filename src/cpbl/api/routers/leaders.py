@@ -21,6 +21,7 @@ from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.franchises import franchise_of
 from cpbl.ingest.championships import championship_coverage, coverage_through_year
+from cpbl.player_names import clean_name
 from cpbl.rounding import round_half_up
 
 log = logging.getLogger("cpbl.api.records")
@@ -564,7 +565,7 @@ def fielding(
             (*params, limit),
         )
         items = [
-            {"player_id": pid, "name": name, "team": team, "pos": p, "g": g, "tc": tc,
+            {"player_id": pid, "name": clean_name(name), "team": team, "pos": p, "g": g, "tc": tc,
              "po": po, "a": a, "e": e, "dp": dp,
              "fpct": float(fpct) if fpct is not None else None}
             for pid, name, team, p, g, tc, po, a, e, dp, fpct in cur.fetchall()

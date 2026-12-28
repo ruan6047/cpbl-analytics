@@ -60,6 +60,7 @@ from cpbl.models.matchup_insights import (
     woba_line,
 )
 from cpbl.models.pitcher_decisions import official_closer_sql
+from cpbl.player_names import clean_name, clean_name_sql
 from cpbl.rounding import round_half_up
 
 router = APIRouter()
@@ -555,9 +556,10 @@ def player_pitching(player_id: str) -> dict:
 # ---------- 對戰各隊 / 分項 / 投打對決 ----------
 def _search_roster(cur, role: str, season: int, q: str | None, limit: int) -> list[dict]:
     table = "batting_current" if role == "batting" else "pitching_current"
-    # table 由 role 白名單決定。
+    # table 由 role 白名單決定。姓名先去掉登錄標記，搜尋與排序才不會受影響。
+    name = clean_name_sql("p.name")
     sql = f"""
-        SELECT p.player_id AS id, p.name, p.team_code,
+        SELECT p.player_id AS id, {name} AS name, p.team_code,
                coalesce(tc.name, tm.name) AS team
         FROM cpbl.{table} p
         LEFT JOIN cpbl.team_current tc ON tc.team_code=p.team_code AND tc.year=p.year
@@ -566,10 +568,10 @@ def _search_roster(cur, role: str, season: int, q: str | None, limit: int) -> li
     """
     params: list[Any] = [season]
     if q:
-        sql += " AND (p.name ILIKE %s OR coalesce(tc.name, tm.name, '') ILIKE %s)"
+        sql += f" AND ({name} ILIKE %s OR coalesce(tc.name, tm.name, '') ILIKE %s)"
         needle = f"%{q.strip()}%"
         params.extend((needle, needle))
-    sql += " ORDER BY p.name LIMIT %s"
+    sql += f" ORDER BY {name} LIMIT %s"
     params.append(limit)
     cur.execute(sql, params)
     items = _dicts(cur)
@@ -649,11 +651,11 @@ def _display_name_map(cur: Any, player_ids: set[str], season: int) -> dict[str, 
     names: dict[str, str] = {}
     for player_id, name in cur.fetchall():
         if name and player_id not in names:
-            names[player_id] = name
+            names[player_id] = clean_name(name)
     cur.execute("SELECT id, name FROM cpbl.players WHERE id=ANY(%s)", (ids,))
     for player_id, name in cur.fetchall():
         if name and player_id not in names:
-            names[player_id] = name
+            names[player_id] = clean_name(name)
     return names
 
 
@@ -916,7 +918,7 @@ def player_profile(player_id: str, season: int = Query(default_factory=current_s
             "  UNION SELECT pitcher_name FROM cpbl.pitching_gamelog WHERE pitcher_acnt=%s) x "
             "WHERE nm IS NOT NULL", (player_id, player_id),
         )
-        all_names = {r[0] for r in cur.fetchall()}
+        all_names = {clean_name(r[0]) for r in cur.fetchall()}
         # 投手類型（現役取本季、否則生涯）：先發=先發佔半數以上、後援=救援>中繼、餘=中繼
         cur.execute("SELECT g, gs, sv, hld FROM cpbl.pitching_current WHERE player_id=%s AND year=%s",
                     (player_id, season))
@@ -972,7 +974,7 @@ def player_profile(player_id: str, season: int = Query(default_factory=current_s
         roster = _roster_level(cur, player_id, season)
     if not bat and not pit and not meta:
         return {"player": None}
-    name = (bat[1] if bat else None) or (pit[1] if pit else None) or (meta[0] if meta else None)
+    name = clean_name((bat[1] if bat else None) or (pit[1] if pit else None) or (meta[0] if meta else None))
     team = (bat[2] if bat else None) or (pit[2] if pit else None)
     former = sorted(n for n in all_names if n and n != name)
     country = meta[3] if meta else None
@@ -1419,7 +1421,7 @@ def player_season(player_id: str, season: int = Query(default_factory=current_se
         p = _dicts(cur)
 
         if b:
-            row = {**b[0], **batting_rates(b[0])}
+            row = {**b[0], "name": clean_name(b[0]["name"]), **batting_rates(b[0])}
             row["ops_plus"] = round_half_up(
                 ops_plus_raw(row["obp"], row["slg"], *league_batting_baseline(cur, season)))
             out["batting"] = row
@@ -1435,7 +1437,7 @@ def player_season(player_id: str, season: int = Query(default_factory=current_se
                               + 3 * sum((r[3] or 0) + (r[4] or 0) for r in lr)
                               - 2 * sum(r[5] or 0 for r in lr)) / lg_ip) if lg_ip and lg_era else None
             rip = _real_ip(row.get("ip"))
-            row.update(pitching_rates(row, rip))
+            row.update(pitching_rates(row, rip), name=clean_name(row["name"]))
             row["era_plus"] = round_half_up(era_plus_raw(row["era"], lg_era))
             if rip and fip_c is not None:
                 row["fip"] = round_half_up((13 * (row.get("hr") or 0)
