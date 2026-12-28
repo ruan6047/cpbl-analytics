@@ -146,9 +146,10 @@ export async function mount(element: ReactNode) {
       await fire("click", target);
       if (wait) await settleEffects();
     },
-    /** 改下拉選單：以其中一個選項的值找到該 `<select>`。 */
-    select: async (value: string, { wait = true } = {}) => {
-      const target = walk(box).find((n) => n.nodeName === "SELECT" && n.options.some((o) => o.getAttribute("value") === value));
+    /** 改下拉選單：以其中一個選項的值找到該 `<select>`；值不唯一時再給外層標籤的開頭文字。 */
+    select: async (value: string, { wait = true, label = "" } = {}) => {
+      const target = walk(box).find((n) => n.nodeName === "SELECT" && n.options.some((o) => o.getAttribute("value") === value)
+        && (!label || n.parentNode?.textContent.startsWith(label)));
       if (!target) throw new Error(`找不到有選項「${value}」的下拉選單`);
       await fire("change", Object.assign(target, { value }));
       if (wait) await settleEffects();

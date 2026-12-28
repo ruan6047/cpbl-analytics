@@ -84,27 +84,52 @@ test("對戰頁取不到本季：一律寫年份；年度選單仍從 2026 開�
   assert.match(await matchups(null, [2026], "pid=1&scope=range"), /2025–2026 年・/);
 });
 
-test("球員頁換季：對手球隊選單不沿用上一季交手過的球隊", async () => {
+/** 對手球隊選單的替身：例行賽只和甲隊交手、總冠軍賽只和乙隊交手；`hold` 扣住指定的清單請求。 */
+function clubs(hold: (url: URL) => Promise<void> | null = () => null) {
   const club = (code: string, name: string) => ({ code, name, active: true, from: 1990, to: 2027 });
   const base = globalThis.fetch;
-  let hold: Promise<void> | null = null;
   globalThis.fetch = (async (input: string) => {
     const url = new URL(String(input), "http://localhost");
-    if (url.pathname === "/api/v1/franchises") return Response.json({ items: [club("X", "交手隊"), club("Y", "沒交手隊")] });
+    if (url.pathname === "/api/v1/franchises") return Response.json({ items: [club("X", "甲隊"), club("Y", "乙隊"), club("Z", "丙隊")] });
     if (url.pathname !== "/api/v1/players/1/matchups") return base(input);
-    if (url.searchParams.get("season") === "2027") await hold;
+    await hold(url);
+    const code = url.searchParams.get("kind_code") === "C" ? "Y" : "X";
     return Response.json({ coverage: { career: false, annual_years: [] }, available_count: 1, data_through: null,
-      items: [{ opp_id: "9", opp_name: "對手", opp_team_status: "known", opp_franchises: ["X"], opp_franchise: "X", plate_appearances: 1 }] });
+      items: [{ opp_id: "9", opp_name: "對手", opp_team_status: "known", opp_franchises: [code], opp_franchise: code, plate_appearances: 1 }] });
   }) as typeof fetch;
-  const at = (year: number) => <PlayerMatchupsSection id="1" role="batting" name="甲" scope="season" season={{ year }} onQuery={() => {}} />;
-  const page = await mount(at(2026));
-  assert.doesNotMatch(page.text(), /沒交手隊/);
+}
+const options = (text: string) => ["甲隊", "乙隊", "丙隊"].filter((name) => text.includes(name)).join("、");
+const section = (season: { year: number } | "pending") =>
+  <PlayerMatchupsSection id="1" role="batting" name="打者" scope="season" season={season} onQuery={() => {}} />;
+
+test("球員頁換季：對手球隊選單不沿用上一季交手過的球隊", async () => {
+  let gate: Promise<void> | null = null;
   let release = () => {};
-  hold = new Promise((r) => { release = r; });
-  await page.render(at(2027));
-  assert.match(page.text(), /沒交手隊/, "新一季的交手球隊還不知道，先列全部");
+  clubs((url) => url.searchParams.get("season") === "2027" ? gate : null);
+  const page = await mount(section({ year: 2026 }));
+  assert.equal(options(page.text()), "甲隊");
+  gate = new Promise((r) => { release = r; });
+  await page.render(section({ year: 2027 }));
+  assert.equal(options(page.text()), "甲隊、乙隊、丙隊", "新一季的交手球隊還不知道，先列全部");
   release();
-  await page.render(at(2027));
-  assert.doesNotMatch(page.text(), /沒交手隊/);
+  await page.render(section({ year: 2027 }));
+  assert.equal(options(page.text()), "甲隊");
+  await page.unmount();
+});
+
+test("球員頁換賽別、本季還在確認：對手球隊選單不照上一個賽別篩，確認後照新的篩", async () => {
+  clubs();
+  const answer = { year: 2027 };
+  const page = await mount(section(answer));
+  assert.equal(options(page.text()), "甲隊");
+  await page.render(section("pending"));
+  assert.equal(options(page.text()), "甲隊", "條件沒變時，確認期間維持原本的篩選");
+  await page.select("X");
+  assert.equal(options(page.text()), "甲隊", "選球隊不影響可選的球隊");
+  await page.select("all");
+  await page.select("C");
+  assert.equal(options(page.text()), "甲隊、乙隊、丙隊");
+  await page.render(section(answer));
+  assert.equal(options(page.text()), "乙隊");
   await page.unmount();
 });

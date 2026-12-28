@@ -34,7 +34,7 @@ function body(url: URL): unknown {
     items: [{ ...row, opp_id: "x", opp_name: `${NAME[id]}在${q("scope")}的對手`, opp_team: null, plate_appearances: id === "a" ? 53 : 9 }] };
   if (url.pathname === "/api/v1/matchups") return { coverage: { career: true, annual_years: [2027] },
     items: [{ ...row, kind_code: "A", hitter_name: NAME[q("hitter")!], pitcher_name: NAME[q("pitcher")!], data_through: null }] };
-  if (url.pathname === "/api/v1/outcome/plate-appearance") return FIXTURE_OK_NEUTRAL;
+  if (url.pathname === "/api/v1/outcome/plate-appearance") return { ...FIXTURE_OK_NEUTRAL, state: { ...FIXTURE_OK_NEUTRAL.state, half: q("half") } };
   if (url.pathname === "/api/v1/players/roster") return { items: [{ id: q("role") === "batting" ? "a" : "x", name: `名單${q("role")}`, team: null }] };
   return { items: [] };
 }
@@ -194,6 +194,32 @@ test("模擬分頁開著時換對手：不拿上一組的機率配新的姓名",
   await page.go("pid=a&opp=y");
   never(page, /此情境的起點/);
   assert.match(page.text(), /對手丁/);
+  await page.unmount();
+});
+
+test("模擬分頁換上下半局、新結果還沒到：舊結果照它自己的上下半局換算與標示", async () => {
+  // 替身兩個半局回同一組主隊勝率 52.8%：上半打者方是客隊 47.2%，下半是主隊 52.8%，三振的影響正負相反。
+  const top = /打者方（客隊）目前勝率/, bottom = /打者方（主隊）目前勝率/;
+  const shown = (text: string) => [/([\d.]+%)打者方（(.)隊）目前勝率/.exec(text)?.slice(1).join(), /三振：.*?打者方勝率 (.\d+\.\d) pt/.exec(text)?.[1]];
+  const page = await open("pid=a&opp=x");
+  await page.click("如果現在對決");
+  const upper = shown(page.text());
+  assert.deepEqual(upper, ["47.2%,客", "−2.1"]);
+  hold = pathEnds("/plate-appearance");
+  await page.select("2", { label: "打者所屬" });
+  await settleEffects();
+  assert.match(page.text(), /打者此時屬主隊/, "輸入的情境立刻換成下半");
+  assert.match(page.text(), top);
+  assert.deepEqual(shown(page.text()), upper);
+  await release(() => true);
+  const lower = shown(page.text());
+  assert.match(page.text(), bottom);
+  assert.deepEqual(lower, ["52.8%,主", "+2.1"]);
+  await page.select("1", { label: "打者所屬" });
+  assert.match(page.text(), /打者此時屬客隊/);
+  assert.deepEqual(shown(page.text()), lower);
+  await release(() => true);
+  assert.deepEqual(shown(page.text()), upper);
   await page.unmount();
 });
 

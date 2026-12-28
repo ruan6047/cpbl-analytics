@@ -340,7 +340,9 @@ export default function MatchupExplorer({
 
   // 對手隊下拉的可選集合（規則與理由見 controls.visibleOpponentFranchises）。
   // faced 需與目前範圍相符才採用，避免切換範圍瞬間套到上一個範圍的清單。
-  const facedCodes = faced && faced.key === scopeKey ? new Set(faced.codes) : null;
+  // 本季還在確認時 scopeKey 仍是上一次查詢的，所以也要和畫面上選的條件相同。
+  const facedCurrent = qKind === kind && qScope === scope && qFrom === fromYear && qTo === toYear;
+  const facedCodes = facedCurrent && faced && faced.key === scopeKey ? new Set(faced.codes) : null;
   const visibleFranchises = visibleOpponentFranchises(franchises, facedCodes, team);
 
   const pairCurrent = qOpp === opp && pairGot === pairFor; // 換對手或範圍、還在確認本季時，手上仍是上一份
