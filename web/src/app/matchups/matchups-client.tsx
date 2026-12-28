@@ -97,22 +97,15 @@ export default function MatchupsClient({ currentSeason, seasonKnown }: {
   );
 
   // ---- 主角名稱（cold deep-link 時補抓 profile） ----
-  const [subjectName, setSubjectName] = useState<string | null>(null);
+  // 按球員存：網址直接換人時，新的姓名還沒查到或查不到，都不會拿前一位的頂著（#510）。
+  const [names, setNames] = useState<Record<string, string | null>>({});
+  const subjectName = names[pid] ?? null;
   useEffect(() => {
-    if (!pid) {
-      setSubjectName(null);
-      return;
-    }
-    let stale = false;
+    if (!pid) return;
     matchupApi
       .playerName(pid)
-      .then((n) => {
-        if (!stale) setSubjectName(n);
-      })
+      .then((n) => setNames((m) => ({ ...m, [pid]: n })))
       .catch(() => {});
-    return () => {
-      stale = true;
-    };
   }, [pid]);
 
   // ---- 主角搜尋 ----
@@ -165,7 +158,7 @@ export default function MatchupsClient({ currentSeason, seasonKnown }: {
               fetcher={subjectFetcher}
               selected={pid ? { id: pid, name: subjectName ?? pid } : null}
               onSelect={(h) => {
-                setSubjectName(h.name);
+                setNames((m) => ({ ...m, [h.id]: h.name }));
                 setParams({ pid: h.id, opp: null }, "push");
               }}
               onClear={() => setParams({ pid: null, opp: null })}

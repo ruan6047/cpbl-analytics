@@ -30,10 +30,10 @@ export default function SearchCombobox({
   autoFocus?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<ComboHit[]>([]);
+  // 結果記住自己屬於哪次輸入與哪個名單：換名單（視角、查詢範圍）後不列舊名單，失敗與查無也只算那一次的（#510）。
+  const [found, setFound] = useState<{ q: string; from: unknown; hits: ComboHit[]; failed: boolean } | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -42,29 +42,30 @@ export default function SearchCombobox({
 
   useEffect(() => {
     const q = query.trim();
+    const seq = ++seqRef.current;
     if (!q) {
-      setHits([]);
-      setStatus("idle");
+      setFound(null);
       return;
     }
-    setStatus("loading");
-    const seq = ++seqRef.current;
     const t = setTimeout(() => {
       fetcher(q)
         .then((items) => {
           if (seqRef.current !== seq) return;
-          setHits(items);
+          setFound({ q, from: fetcher, hits: items, failed: false });
           setActive(0);
-          setStatus("ready");
         })
         .catch(() => {
           if (seqRef.current !== seq) return;
-          setHits([]);
-          setStatus("error");
+          setFound({ q, from: fetcher, hits: [], failed: true });
         });
     }, 250);
     return () => clearTimeout(t);
   }, [query, fetcher]);
+
+  const typed = query.trim();
+  const done = found?.from === fetcher && found.q === typed;
+  const hits = typed && found?.from === fetcher ? found.hits : []; // 同一份名單續打字時，新結果到之前先留著
+  const failed = done && found.failed;
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -119,7 +120,7 @@ export default function SearchCombobox({
     );
   }
 
-  const showList = open && query.trim().length > 0;
+  const showList = open && typed.length > 0;
 
   return (
     <div ref={rootRef} className="relative min-w-0 flex-1 sm:max-w-64">
@@ -150,9 +151,9 @@ export default function SearchCombobox({
           aria-label={`${label}結果`}
           className="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-lg border border-line bg-surface py-1 shadow-lg"
         >
-          {status === "loading" && <li className="px-3 py-2 text-sm text-faint">搜尋中…</li>}
-          {status === "error" && <li className="px-3 py-2 text-sm text-down">搜尋失敗，請重試</li>}
-          {status === "ready" && hits.length === 0 && (
+          {!done && <li className="px-3 py-2 text-sm text-faint">搜尋中…</li>}
+          {failed && <li className="px-3 py-2 text-sm text-down">搜尋失敗，請重試</li>}
+          {done && !failed && hits.length === 0 && (
             <li className="px-3 py-2 text-sm text-faint">無符合的球員</li>
           )}
           {hits.map((h, i) => (

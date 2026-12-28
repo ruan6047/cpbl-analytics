@@ -165,13 +165,15 @@ export default function MatchupExplorer({
   // 未篩隊時更新，導致一旦選了隊就沒有母體可推導，下拉會退回全部球隊（含三商虎等
   // 已解散隊）。未篩隊時兩個請求 URL 相同、可由 HTTP 快取吸收；多這一個唯讀請求
   // 換取「可選集合與是否篩隊無關」的單一來源。
-  const scopeKey = `${pid}|${role}|${qKind}|${qScope}|${query.fromYear}|${query.toYear}`;
+  const scopeKey = `${pid}|${role}|${qKind}|${qScope}|${query.fromYear}|${query.toYear}|${answer?.year}`;
   const [faced, setFaced] = useState<{ key: string; codes: string[] } | null>(null);
-  // 手上的清單與單組結果各屬於哪個查詢：條件一換，在新結果到之前都不算目前的，日期、對手數、涵蓋都不顯示（#510）。
-  const listFor = `${scopeKey}|${answer?.year}|${qTeam}|${qSort}|${qOrder}`;
-  const pairFor = `${scopeKey}|${answer?.year}|${qOpp}`;
+  // 手上的清單、單組、洞察結果（成功或失敗）各屬於哪個查詢：條件一換，在新結果到之前都不算目前的，不顯示（#510）。
+  const listFor = `${scopeKey}|${qTeam}|${qSort}|${qOrder}`;
+  const pairFor = `${scopeKey}|${qOpp}`;
+  const insightsFor = `${scopeKey}|${qTeam}`;
   const [listGot, setListGot] = useState("");
   const [pairGot, setPairGot] = useState("");
+  const [insightsGot, setInsightsGot] = useState("");
   const listLoading = listFetching || listStale || listGot !== listFor;
   useEffect(() => {
     if (!subject) {
@@ -241,14 +243,19 @@ export default function MatchupExplorer({
     matchupApi
       .insights(subject, query, qTeam)
       .then((d) => {
-        if (!stale) setInsights(d);
+        if (stale) return;
+        setInsights(d);
+        setInsightsGot(insightsFor);
       })
       .catch(() => {
-        if (!stale) setInsightsErr(true);
+        if (stale) return;
+        setInsightsErr(true);
+        setInsightsGot(insightsFor);
       });
     return () => {
       stale = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- insightsFor 由 subject、query 與 qTeam 決定
   }, [subject, qOpp, query, qTeam]);
 
   const [pair, setPair] = useState<PairDetail | null>(null);
@@ -273,7 +280,9 @@ export default function MatchupExplorer({
         }
       })
       .catch(() => {
-        if (!stale) setPairErr(true);
+        if (stale) return;
+        setPairErr(true);
+        setPairGot(pairFor);
       });
     return () => {
       stale = true;
@@ -284,7 +293,7 @@ export default function MatchupExplorer({
   // ---- 對某人：優先列「已交手對手」（含退役者），再補當季名單搜尋 ----
   const oppRole: Role = role === "batting" ? "pitching" : "batting";
   const oppLabel = role === "batting" ? "投手" : "打者";
-  const listItems = list?.items;
+  const listItems = listLoading ? undefined : list?.items;
   const opponentFetcher = useCallback(
     async (q: string): Promise<ComboHit[]> => {
       const local: ComboHit[] = (listItems ?? [])
@@ -334,12 +343,15 @@ export default function MatchupExplorer({
   const facedCodes = faced && faced.key === scopeKey ? new Set(faced.codes) : null;
   const visibleFranchises = visibleOpponentFranchises(franchises, facedCodes, team);
 
-  const pairReady = pair && qOpp === opp && pairGot === pairFor; // 換對手或範圍、還在確認本季時，手上仍是上一份
+  const pairCurrent = qOpp === opp && pairGot === pairFor; // 換對手或範圍、還在確認本季時，手上仍是上一份
+  const pairReady = pair && pairCurrent;
+  const pairFailed = pairErr && pairCurrent;
+  const insightsCurrent = !listStale && insightsGot === insightsFor;
   // 單組對決的歷史實績（有無 tab 都是同一份內容）。對決卡自身分 A/C/E 段呈現，範圍標籤只帶資料範圍不帶賽事類型。
   const pairHistory = (
     <>
-      {pairErr && <ErrorState>對決資料載入失敗，請重試。</ErrorState>}
-      {!pairReady && !pairErr && <TableSkeleton rows={4} cols={4} />}
+      {pairFailed && <ErrorState>對決資料載入失敗，請重試。</ErrorState>}
+      {!pairReady && !pairFailed && <TableSkeleton rows={4} cols={4} />}
       {pairReady && <PairCard data={pair} role={role} scopeLabel={scopeLabel} kind={kind} />}
     </>
   );
@@ -493,6 +505,7 @@ export default function MatchupExplorer({
               {pairView === "history" && pairHistory}
               {enablePaSim && pairView === "simulation" && (
                 <PaSimPanel
+                  key={`${role}|${pid}|${opp}`}
                   hitterId={role === "batting" ? pid : opp}
                   pitcherId={role === "batting" ? opp : pid}
                   hitterName={role === "batting" ? subjectName : names[opp] ?? null}
@@ -574,10 +587,10 @@ export default function MatchupExplorer({
             )}
           </section>
 
-          {insightsErr && !listStale && (
+          {insightsErr && insightsCurrent && (
             <p className="mt-8 text-sm text-faint">洞察服務暫時無法載入；基礎實績不受影響。</p>
           )}
-          {insights && !listStale && (
+          {insights && insightsCurrent && (
             <InsightSection
               data={insights}
               role={role}

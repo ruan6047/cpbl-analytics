@@ -87,6 +87,7 @@ export function installMiniDom(): () => void {
   const html = make(1, "HTML");
   Object.assign(doc, {
     defaultView: win, documentElement: html, body: make(1, "BODY"), activeElement: null, visibilityState: "visible",
+    oninput: null, // react-dom 載入時用它判斷支不支援 input 事件
     createElement: (n: string) => make(1, n.toUpperCase()),
     createElementNS: (ns: string, n: string) => Object.assign(make(1, n), { namespaceURI: ns }),
     createTextNode: (d: string) => Object.assign(make(3, "#text"), { data: String(d) }),
@@ -151,6 +152,18 @@ export async function mount(element: ReactNode) {
       if (!target) throw new Error(`找不到有選項「${value}」的下拉選單`);
       await fire("change", Object.assign(target, { value }));
       if (wait) await settleEffects();
+    },
+    /** 在文字相符的清單選項上按下滑鼠。 */
+    press: async (label: string) => {
+      const target = walk(box).find((n) => n.nodeName === "LI" && n.textContent === label);
+      if (!target) throw new Error(`找不到選項「${label}」：${walk(box).filter((n) => n.nodeName === "LI").map((n) => n.textContent).join("、")}`);
+      await fire("mousedown", target);
+    },
+    /** 在 aria-label 相符的輸入框打字。 */
+    type: async (label: string, value: string) => {
+      const target = walk(box).find((n) => n.nodeName === "INPUT" && n.getAttribute("aria-label") === label);
+      if (!target) throw new Error(`找不到輸入框「${label}」`);
+      await fire("input", Object.assign(target, { type: "text", value }));
     },
     unmount: () => act(async () => root.unmount()),
   };
