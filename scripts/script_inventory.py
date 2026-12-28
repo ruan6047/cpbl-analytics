@@ -2158,6 +2158,7 @@ PURPOSE_VERIFIED: dict[str, str] = {
     "scripts/verify_refresh_info.py": "同步後打 /api/info 驗證，唯讀",
     "scripts/pa_transition_taxonomy.py": "canonical taxonomy 的產生器（唯讀）；產物勿手改，改了要重跑",
     "scripts/reconcile_scoreless_streak.py": "窮舉對帳；AI_RUNBOOK:380 寫「改動演算法後必跑」，義務靠人記得",
+    "scripts/results_check.py": "預設只查、不寫；加 --create 會在 GitHub 開、指派 Issue 與留言（不寫資料庫），只給 results-check.yml 的排程用",
     "scripts/ability_snapshot.py": "能力值卡回歸抽驗；docstring 明寫改前後各跑一次再 diff",
     # --- CLI：高後果／訊號互斥 ---
     "cpbl-refresh-recent": "每日鏈主要寫入者；參數解析在任何副作用之前（#416），--plan 轉交 daily_gate",

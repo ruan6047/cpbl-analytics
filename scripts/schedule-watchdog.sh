@@ -48,7 +48,7 @@ usage() {
 scripts/schedule-watchdog.sh — 排程缺席／失敗偵測器的 launchd 入口
 
 在做什麼：依 scripts/schedule-registry.json 宣告的節奏，回頭判定每個 launchd job 的
-          「上一個應該完成的週期」跑了沒、跑成怎樣；另讀生產 /api/info 的停擺訊號。
+          「上一個應該完成的週期」跑了沒、跑成怎樣；另讀生產 /api/info 的缺賽果訊號。
           唯讀：不取 refresh lock、不連資料庫、不觸發任何爬蟲。
 
 會寫什麼：logs/schedule-watchdog/last-run.json（每次執行）
@@ -65,7 +65,7 @@ scripts/schedule-watchdog.sh — 排程缺席／失敗偵測器的 launchd 入�
           想看判定細節但不要通知／不要產物：scripts/schedule_watch.py --api-url none
 
 退出碼：0 正常｜2 缺席或應裝未裝｜3 失敗｜4 跑到一半死掉｜5 連續被跳過
-        ｜6 登記表不可信或歷史毀損｜7 取不到生產訊號｜8 生產同步停擺
+        ｜6 登記表不可信或歷史毀損｜7 取不到生產訊號｜8 正式站缺賽果
         ｜9 RunAtLoad 未兌現｜64 參數錯誤
 EOF
 }

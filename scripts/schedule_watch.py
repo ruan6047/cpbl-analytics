@@ -127,7 +127,7 @@ USER_AGENT = "cpbl-schedule-watchdog/1.0 (+OPS-SCHEDULE-FAILURE-BLIND1)"
 # `if os.environ.get("XPC_SERVICE_NAME")` 會**恆為真**——手動跑也會被記成排程跑。
 TRIGGER_ENV = "SCHEDULE_WATCH_TRIGGER"
 DEFAULT_LOOKBACK_CYCLES = 60
-# 開機後多久內沒有本偵測器的執行紀錄，就算 RunAtLoad 沒兌現。launchd 在登入態載入
+# 開機後第一次登入起多久內沒有本偵測器的執行紀錄，就算 RunAtLoad 沒兌現。launchd 在登入態載入
 # LaunchAgent 有排隊延遲，30 分鐘是寬鬆側的取捨，不是量測結果。
 RUNATLOAD_GRACE_MINUTES = 30
 REQUIRED_JOB_FIELDS = (
@@ -660,7 +660,7 @@ def alert_findings(registry: dict, repo: Path, probe=None) -> list[dict]:
 # ------------------------------------------------------------- 偵測器 B（生產側）
 
 def probe_production(api_url: str, timeout: float) -> dict:
-    """讀生產 `/api/info` 的停擺訊號。**這不是即時告警**——讀者是本偵測器，訊號會遲到
+    """讀生產 `/api/info` 的缺賽果訊號（#477：欄位名沿用 `prod_sync_stalled`）。**這不是即時告警**——讀者是本偵測器，訊號會遲到
     到下次開機／下次排程執行（需求方 2026-08-15 裁定二，明確接受此代價）。"""
     if api_url in ("", "none"):
         return {"state": "disabled"}
@@ -680,9 +680,7 @@ def probe_production(api_url: str, timeout: float) -> dict:
                 "error": "/api/info 沒有 prod_sync_stalled 欄位（偵測器 B 尚未部署？）"}
     return {
         "state": "stalled" if metrics.get("prod_sync_stalled") else "ok",
-        "last_at": metrics.get("prod_sync_last_at"),
-        "age_hours": metrics.get("prod_sync_age_hours"),
-        "stall_after_hours": metrics.get("prod_sync_stall_after_h"),
+        "pending_games": metrics.get("results_pending_games"),
     }
 
 
@@ -690,13 +688,22 @@ def probe_production(api_url: str, timeout: float) -> dict:
 
 def last_boot_times(limit: int = 20) -> list[datetime]:
     """`last reboot` 讀 wtmp（實測可回溯 5 個月；`pmset -g log` 只有 7 天，不可用）。"""
+    return _wtmp_times("reboot", r"reboot\s+\S+")[:limit]
+
+
+def last_login_times() -> list[datetime]:
+    """主控台（圖形介面）登入時刻，新到舊。查不到時回空清單，由呼叫端照舊從開機起算。"""
+    return _wtmp_times("console", r"\S+\s+console")
+
+
+def _wtmp_times(target: str, prefix: str) -> list[datetime]:
     try:
-        proc = subprocess.run(["last", "reboot"], stdout=subprocess.PIPE,
+        proc = subprocess.run(["last", target], stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, text=True, check=False)
     except (OSError, subprocess.SubprocessError):
         return []
-    boots: list[datetime] = []
-    pattern = re.compile(r"^reboot\s+\S+\s+(\w{3})\s+(\w{3})\s+(\d+)\s+(\d{2}):(\d{2})")
+    moments: list[datetime] = []
+    pattern = re.compile("^" + prefix + r"\s+(\w{3})\s+(\w{3})\s+(\d+)\s+(\d{2}):(\d{2})")
     months = {m: i + 1 for i, m in enumerate(
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])}
     today = datetime.now(TAIPEI).date()
@@ -714,15 +721,17 @@ def last_boot_times(limit: int = 20) -> list[datetime]:
             continue
         if moment.date() > today:      # wtmp 不記年份；未來的日期一定是去年的
             moment = moment.replace(year=year - 1)
-        boots.append(moment)
-        if len(boots) >= limit:
-            break
-    return boots
+        moments.append(moment)
+    return moments
 
 
 def runatload_findings(repo: Path, watchdog_job: dict | None, now: datetime,
-                       boot_probe=None, anchor: date | None = None) -> list[dict]:
-    """**會自己舉手的可證偽預測**：`RunAtLoad` 若沒兌現，開機後就不會有本偵測器的紀錄。
+                       boot_probe=None, anchor: date | None = None, login_probe=None) -> list[dict]:
+    """**會自己舉手的可證偽預測**：`RunAtLoad` 若沒兌現，登入後就不會有本偵測器的紀錄。
+
+    起算點是該次開機後的**第一次主控台登入**：LaunchAgent 在登入後才載入，沒人登入之前
+    不可能執行（2026-11-23 14:35 開機、16:43 才登入、16:44 執行，從開機算會誤報，#477）。
+    查不到登入時間時刻意照舊從開機起算並回報，不得當成沒事。
 
     bootout/bootstrap 只證明「load 時會啟動」；一次真正的冷開機本卡沒有觀測到（實測
     本機已連續開機近 30 天，無自然實驗）。這個不變量把那個變成下次開機自動驗證。
@@ -737,16 +746,22 @@ def runatload_findings(repo: Path, watchdog_job: dict | None, now: datetime,
     records, _ = load_history(repo / watchdog_job["history_path"])
     runs = sorted(parse_timestamp(r["started_at"]) for r in records)
     findings = []
-    for boot in (boot_probe or last_boot_times)():
-        if boot.date() < floor_day or boot > now:
-            continue
-        deadline = boot + timedelta(minutes=RUNATLOAD_GRACE_MINUTES)
+    boots = [b for b in (boot_probe or last_boot_times)() if b.date() >= floor_day and b <= now]
+    logins = (login_probe or last_login_times)() if boots else []
+    for boot in boots:
+        until = min((b for b in boots if b > boot), default=now + timedelta(minutes=1))
+        login = min((t for t in logins if boot <= t < until), default=None)
+        start = login or boot
+        deadline = start + timedelta(minutes=RUNATLOAD_GRACE_MINUTES)
         if now < deadline:
-            continue  # 開機不久，還在寬限期內
-        if not any(boot <= run <= deadline for run in runs):
+            continue  # 登入（或開機）不久，還在寬限期內
+        # 只認這一次開機期間的紀錄：重開之後的執行是後一次的，不能抵前一次的缺跑。
+        if not any(start <= run <= deadline and run < until for run in runs):
+            since = (f"{boot.isoformat()} 開機、{login.isoformat()} 登入後" if login
+                     else f"{boot.isoformat()} 開機後（查不到這次開機後的登入時間，從開機起算）")
             findings.append({
                 "verdict": "RUNATLOAD_NOT_HONORED",
-                "detail": f"{boot.isoformat()} 開機後 {RUNATLOAD_GRACE_MINUTES} 分鐘內"
+                "detail": f"{since} {RUNATLOAD_GRACE_MINUTES} 分鐘內"
                           "沒有 watchdog 執行紀錄——RunAtLoad 未兌現",
             })
     return findings
@@ -765,7 +780,7 @@ _VERDICT_TEXT = {
     "REGISTRY_INCOMPLETE": "登記表不完整",
     "REGISTRY_CONFLICT": "登記表與實況衝突",
     "RUNATLOAD_NOT_HONORED": "RunAtLoad 未兌現",
-    "B_STALLED": "生產同步停擺",
+    "B_STALLED": "正式站缺賽果",
     "B_UNREACHABLE": "取不到生產訊號",
     "B_UNAVAILABLE": "生產訊號欄位缺失",
     "ALERT_NOT_CONFIGURED": "外部告警未設定",
@@ -1109,7 +1124,7 @@ def notify(title: str, message: str, *, verify: bool = True) -> dict:
 
 def evaluate(registry: dict, repo: Path, now: datetime, api_url: str, api_timeout: float,
              lookback: int, installed_probe=None, listing_probe=None,
-             boot_probe=None, alert_probe=None) -> dict:
+             boot_probe=None, alert_probe=None, login_probe=None) -> dict:
     registry_findings = check_registry(registry, repo, now.date(),
                                        installed_probe=installed_probe,
                                        listing_probe=listing_probe)
@@ -1143,7 +1158,8 @@ def evaluate(registry: dict, repo: Path, now: datetime, api_url: str, api_timeou
         report["jobs"].append(evaluate_job(job, now, repo, lookback, anchor))
 
     report["global_findings"].extend(
-        runatload_findings(repo, watchdog_job, now, boot_probe=boot_probe, anchor=anchor))
+        runatload_findings(repo, watchdog_job, now, boot_probe=boot_probe, anchor=anchor,
+                           login_probe=login_probe))
     report["global_findings"].extend(alert_findings(registry, repo, probe=alert_probe))
 
     production = probe_production(api_url, api_timeout)
@@ -1157,9 +1173,9 @@ def evaluate(registry: dict, repo: Path, now: datetime, api_url: str, api_timeou
     elif production["state"] == "stalled":
         report["global_findings"].append({
             "verdict": "B_STALLED",
-            "detail": f"生產最後一次 prod-sync 是 {production.get('last_at')}"
-                      f"（{production.get('age_hours')}h 前，門檻 "
-                      f"{production.get('stall_after_hours')}h）",
+            # 沒有場數＝正式站後端還是舊版，那時 `prod_sync_stalled` 只代表停用的標記太舊。
+            "detail": "沒有回報場數，後端若還沒換版就是舊標記造成的" if production.get("pending_games") is None
+                      else f"{production['pending_games']} 場過了隔天中午還沒有賽果",
         })
 
     all_verdicts = [f["verdict"] for f in registry_findings]
@@ -1441,7 +1457,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "在做什麼：依 scripts/schedule-registry.json 宣告的節奏，判定每個 launchd job 的"
             "『上一個已封閉週期』（以及已是終態的當前週期）跑了沒、跑成怎樣；"
-            "另讀生產 /api/info 的停擺訊號。\n"
+            "另讀生產 /api/info 的缺賽果訊號。\n"
             "會寫什麼：--notify 時才寫 logs/schedule-alert.json、logs/schedule-watchdog/"
             "last-run.json 與 logs/schedule-history/com.cpbl.schedule-watchdog.jsonl；"
             "否則只印 JSON 到 stdout。不碰 refresh lock、不連 DB、不觸發任何爬蟲。\n"

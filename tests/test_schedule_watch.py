@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -115,12 +117,12 @@ def _record(started: str, state: str, *, trigger="launchd", exit_code=None,
 
 
 def _evaluate(repo: Path, registry: dict, now: str, *, installed=True, listing=(),
-              api_url="none", boots=()) -> dict:
+              api_url="none", boots=(), logins=()) -> dict:
     return sw.evaluate(
         registry, repo, sw.parse_timestamp(now), api_url, 1.0, 60,
         installed_probe=(installed if callable(installed) else (lambda _label: installed)),
         listing_probe=lambda: list(listing),
-        boot_probe=lambda: list(boots),
+        boot_probe=lambda: list(boots), login_probe=lambda: list(logins),
     )
 
 
@@ -440,14 +442,25 @@ def _api_fixture(tmp_path: Path, metrics: dict) -> str:
 def test_mutation_production_stall_is_reported(tmp_path: Path) -> None:
     job = _job("com.cpbl.daily", DAILY, history_from="2026-08-15")
     repo, registry = _build_repo(tmp_path, [job])
-    api = _api_fixture(tmp_path, {"prod_sync_stalled": True, "prod_sync_age_hours": 51.2,
-                                  "prod_sync_last_at": "2026-08-13T10:40:00+08:00",
-                                  "prod_sync_stall_after_h": 36})
+    api = _api_fixture(tmp_path, {"prod_sync_stalled": True, "results_pending_games": 2,
+                                  "prod_sync_age_hours": 1371.4,
+                                  "prod_sync_last_at": "2026-10-30T10:16:58+08:00"})
     report = _evaluate(repo, registry, "2026-08-15T21:10:00+0800", api_url=api)
 
     assert "B_STALLED" in _verdicts(report)
+    assert report["exit_code"] == sw.EXIT_B_STALLED == 8
+    assert "正式站缺賽果" in report["message"] and "2 場" in report["message"]
+    assert "1371.4" not in report["message"], "停用的標記不得再出現在訊息裡（#477）"
+
+
+def test_production_stall_without_a_count_is_still_reported(tmp_path: Path) -> None:
+    """正式站還是舊版時沒有場數：照報，但說明可能只是舊標記。"""
+    job = _job("com.cpbl.daily", DAILY, history_from="2026-08-15")
+    repo, registry = _build_repo(tmp_path, [job])
+    report = _evaluate(repo, registry, "2026-08-15T21:10:00+0800",
+                       api_url=_api_fixture(tmp_path, {"prod_sync_stalled": True}))
     assert report["exit_code"] == sw.EXIT_B_STALLED
-    assert "51.2" in report["message"]
+    assert "None" not in report["message"] and "舊標記" in report["message"]
 
 
 def test_production_healthy_is_silent(tmp_path: Path) -> None:
@@ -510,6 +523,110 @@ def test_mutation_boot_without_a_watchdog_run_proves_runatload_failed(tmp_path: 
     ])
     healed = _evaluate(repo, registry, "2026-08-15T21:10:00+0800", boots=[boot])
     assert "RUNATLOAD_NOT_HONORED" not in _verdicts(healed)
+
+
+_BOOT_1123 = datetime(2026, 11, 23, 14, 35, tzinfo=TAIPEI)
+_LOGIN_1123 = datetime(2026, 11, 23, 16, 43, tzinfo=TAIPEI)
+
+
+@pytest.mark.parametrize("name,logins,run,now,reported", [
+    ("2026-11-23 實況：開機兩小時後才登入，登入後一分鐘就執行",
+     [_LOGIN_1123, datetime(2026, 10, 23, 22, 16, tzinfo=TAIPEI)], "2026-11-23T16:44:21+0800",
+     "2026-12-26T21:10:00+0800", False),
+    ("登入後真的沒執行", [_LOGIN_1123], None, "2026-12-26T21:10:00+0800", True),
+    ("登入後太晚才執行", [_LOGIN_1123], "2026-11-23T17:14:00+0800", "2026-12-26T21:10:00+0800", True),
+    ("登入還在寬限期內", [_LOGIN_1123], None, "2026-11-23T17:00:00+0800", False),
+    ("只認第一次登入：之後再登入不會把起算點往後推",
+     [_LOGIN_1123 + timedelta(hours=4, minutes=20), _LOGIN_1123], "2026-11-23T21:10:06+0800",
+     "2026-12-26T21:10:00+0800", True),
+    ("查不到登入時間：照舊從開機起算並回報", [], "2026-11-23T16:44:21+0800", "2026-12-26T21:10:00+0800", True),
+    ("只有上一次開機期間的登入：等同查不到",
+     [datetime(2026, 10, 23, 22, 16, tzinfo=TAIPEI)], "2026-11-23T16:44:21+0800", "2026-12-26T21:10:00+0800", True),
+])
+def test_runatload_is_judged_from_the_first_login_after_boot(
+        tmp_path: Path, name, logins, run, now, reported) -> None:
+    """watchdog 是登入後才載入的 LaunchAgent，沒人登入之前不可能執行（#477 裁定 4）。"""
+    job = _job("com.cpbl.schedule-watchdog", {"kind": "daily", "hour": 21, "minute": 10})
+    repo, registry = _build_repo(tmp_path, [job])
+    if run:
+        _write_history(repo, "com.cpbl.schedule-watchdog", [_record(run, "succeeded", exit_code=0)])
+    report = _evaluate(repo, registry, now, boots=[_BOOT_1123], logins=logins)
+    assert ("RUNATLOAD_NOT_HONORED" in _verdicts(report)) is reported, name
+    if not logins:
+        assert "查不到這次開機後的登入時間" in json.dumps(report, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("login", [_LOGIN_1123, _BOOT_1123])   # 後者＝開機同一分鐘就登入（10-23 實況）
+def test_login_of_a_later_boot_does_not_excuse_an_earlier_boot(tmp_path: Path, login) -> None:
+    """開機沒人登入又重開：後一次的登入與執行不得算成前一次的。"""
+    job = _job("com.cpbl.schedule-watchdog", {"kind": "daily", "hour": 21, "minute": 10})
+    repo, registry = _build_repo(tmp_path, [job])
+    _write_history(repo, "com.cpbl.schedule-watchdog",
+                   [_record((login + timedelta(minutes=1)).isoformat(), "succeeded", exit_code=0)])
+    earlier = _BOOT_1123 - timedelta(hours=5)
+    report = _evaluate(repo, registry, "2026-12-26T21:10:00+0800",
+                       boots=[_BOOT_1123, earlier], logins=[login])
+    found = [f["detail"] for f in report["global_findings"] if f["verdict"] == "RUNATLOAD_NOT_HONORED"]
+    assert len(found) == 1 and earlier.isoformat() in found[0]
+
+
+def test_a_run_after_the_next_boot_does_not_excuse_the_earlier_boot(tmp_path: Path) -> None:
+    """登入後沒跑、30 分鐘內又重開：重開之後的執行只算後一次的（#477 審核第 1 輪）。"""
+    job = _job("com.cpbl.schedule-watchdog", {"kind": "daily", "hour": 21, "minute": 10})
+    repo, registry = _build_repo(tmp_path, [job])
+    first, second = (datetime(2026, 12, 1, 16, m, tzinfo=TAIPEI) for m in (30, 50))
+    _write_history(repo, "com.cpbl.schedule-watchdog", [_record("2026-12-01T16:51:00+0800", "succeeded", exit_code=0)])
+
+    def missed(logins):
+        report = _evaluate(repo, registry, "2026-12-26T21:10:00+0800", boots=[second, first], logins=logins)
+        return [f["detail"][:16] for f in report["global_findings"] if f["verdict"] == "RUNATLOAD_NOT_HONORED"]
+    assert missed([second, first + timedelta(minutes=1)]) == ["2026-12-01T16:30"]
+    assert missed([second]) == ["2026-12-01T16:30"]                  # 前一次查不到登入時間也一樣
+    # 兩次都有自己的紀錄就都不報
+    _write_history(repo, "com.cpbl.schedule-watchdog", [_record("2026-12-01T16:32:00+0800", "succeeded", exit_code=0),
+                                                         _record("2026-12-01T16:51:00+0800", "succeeded", exit_code=0)])
+    assert missed([second, first + timedelta(minutes=1)]) == []
+
+
+@pytest.mark.parametrize(("label", "kept"), [
+    ("com.cpbl.scrape-daily", ["OPS-REFRESH1 已部署", "src/cpbl/ingest/daily_gate.py", "沒有紀錄照樣是 MISSING，不是刻意略過。"]),
+    ("com.cpbl.weekly-box-revisions", ["DATA-BOX-REVISION-SNAPSHOT1 深度層已部署"]),
+    ("com.cpbl.weekly-game-pitches", ["需求方 2026-09-23 決定保留安裝。", "已於同一 PR 修掉。"]),
+    ("com.cpbl.postseason-evening", [
+        f"https://github.com/ruan6047/cpbl-analytics/issues/{ref}" for ref in (
+            "365#issuecomment-6361271444", "365#issuecomment-6361794329", "365#issuecomment-6361900121",
+            "268#issuecomment-6162203207", "268#issuecomment-6162265836")] + ["⛔ 不再於系列結束後改回 false。"]),
+])
+def test_stopped_jobs_keep_their_original_install_reason(label, kept) -> None:
+    """停用說明加在前面；當初為什麼安裝、誰裁定的，原文與連結都要留著（#477）。"""
+    job = next(j for j in json.loads((ROOT / "scripts/schedule-registry.json").read_text(encoding="utf-8"))["jobs"]
+               if j["label"] == label)
+    stopped, original = job["expected_installed_reason"].split("停用前的原文：")
+    assert job["expected_installed"] is False
+    assert stopped.startswith("已停用：") and "issues/393#issuecomment-" in stopped
+    assert {"#393", "#517", "#477"} <= set(re.findall(r"#\d+", stopped))
+    assert [text for text in kept if text not in original] == []
+
+
+def test_boot_and_login_times_are_read_from_last_output(monkeypatch) -> None:
+    """本機 `last` 的真實輸出格式（帳號改名）；不記年份，未來的日期算去年。"""
+    out = {
+        "reboot": "reboot time                                Mon Nov 23 14:35\n"
+                  "reboot time                                Fri Oct 23 22:16\n\nwtmp begins Fri Oct 16 11:32:04 CST 2026\n",
+        "console": "someone    console                         Mon Nov 23 16:43   still logged in\n"
+                   "someone    console                         Fri Oct 23 22:16 - 14:34 (30+16:17)\n"
+                   "someone    ttys001                         Fri Dec 25 12:41   still logged in\n"
+                   "\nwtmp begins Fri Oct 16 11:32:04 CST 2026\n",
+    }
+    monkeypatch.setattr(sw.subprocess, "run", lambda args, **_: subprocess.CompletedProcess(args, 0, out[args[1]]))
+    assert [t.strftime("%m-%d %H:%M") for t in sw.last_boot_times()] == ["11-23 14:35", "10-23 22:16"]
+    assert [t.strftime("%m-%d %H:%M") for t in sw.last_login_times()] == ["11-23 16:43", "10-23 22:16"]
+    assert all(t.date() <= datetime.now(TAIPEI).date() for t in sw.last_login_times())
+
+    def broken(*_a, **_k):
+        raise OSError("last 不存在")
+    monkeypatch.setattr(sw.subprocess, "run", broken)
+    assert sw.last_login_times() == []
 
 
 def test_boot_inside_grace_window_is_not_yet_an_accusation(tmp_path: Path) -> None:
@@ -1254,36 +1371,39 @@ def test_interval_cadence_drift_and_unregistered_ops_plist_alarm_the_registry(tm
 
 
 MAKING_RULING = "6160858879"   # 「製作啟用包」的裁定，不是啟用授權本身
+STOP_EVIDENCE = "7210934512"   # #393 結案留言：每日與晚間更新改由 VPS／樹莓派執行，Mac 排程停用
 
 
 def _evening_registration_problems(job: dict) -> list[str]:
-    """晚間 job 登記只有兩種合法形狀（#268 審核二 F1）：
+    """晚間 job 登記只有三種合法形狀（#268 審核二 F1；#477 加第三種）：
 
     * **休眠**（授權前）：`expected_installed=false` 且 `effective_from=null`。未授權卻被安裝由偵測器
       執行期報 REGISTRY_CONFLICT（見 test_dormant_interval_job_is_silent_and_unauthorised_install_is_a_conflict）。
     * **已授權啟用**（操作包 §1.3 的 PR）：`expected_installed=true`、`effective_from` 為不早於
       `history_from` 的日期，且 `expected_installed_reason` 引用需求方**啟用授權**留言
       `issuecomment-<id>`（不得只引製作裁定 6160858879）。
+    * **已停用**（#477）：`expected_installed=false`、保留 `effective_from`（`scripts/jobs.py` 的 Linux 模式仍讀它），
+      且 `expected_installed_reason` 引用停用依據 STOP_EVIDENCE。
 
     其他（半翻轉、無授權來源的翻轉、非 bool）一律是問題——CI 擋的是「沒有授權來源的翻轉」，
     不是「翻轉本身」，所以核定的啟用 PR 能綠。"""
-    import re
-
     problems = []
     if job.get("cadence") != INTERVAL:
         problems.append("cadence 必須是 interval 300")
     if job.get("status_path") != "logs/last-postseason-evening.json":
         problems.append("status_path 必須是晚間鏈的最終狀態檔")
     installed, effective = job.get("expected_installed"), job.get("effective_from")
+    refs = set(re.findall(r"issuecomment-(\d+)", job.get("expected_installed_reason") or ""))
     if installed is False:
-        if effective is not None:
-            problems.append("休眠宣告不得帶 effective_from（半翻轉）")
+        if effective is not None and STOP_EVIDENCE not in refs:
+            problems.append("不安裝卻帶 effective_from：不是休眠，也沒有引用停用依據")
     elif installed is True:
         if not effective:
             problems.append("啟用須填 effective_from（實際 bootstrap 日）")
         elif datetime.fromisoformat(effective).date() < datetime.fromisoformat(job["history_from"]).date():
             problems.append("effective_from 不得早於 history_from")
-        refs = set(re.findall(r"issuecomment-(\d+)", job.get("expected_installed_reason") or ""))
+        if STOP_EVIDENCE in refs:   # 停用說明後面留著當年的授權連結，那不能拿來重新安裝
+            problems.append("還寫著停用依據：重新啟用要換成新的授權")
         if not refs - {MAKING_RULING}:
             problems.append("啟用須引用需求方啟用授權留言 issuecomment-<id>（不是製作裁定）")
     else:
@@ -1326,22 +1446,22 @@ def test_unauthorised_or_half_flips_are_caught(overrides: dict) -> None:
     assert _evening_registration_problems(_activation_pr(_shipped_evening_job(), **overrides))
 
 
-def test_dormant_registration_must_not_carry_an_effective_date() -> None:
-    assert _evening_registration_problems({**_shipped_evening_job(), "expected_installed": False,
-                                           "effective_from": "2026-10-16"})
+@pytest.mark.parametrize("reason", [None, "先關掉", f"依 issuecomment-{MAKING_RULING}"])
+def test_an_uninstalled_registration_with_a_date_needs_the_stop_evidence(reason) -> None:
+    assert _evening_registration_problems({**_shipped_evening_job(), "expected_installed_reason": reason})
 
 
-# —— #365 S6：晚間鏈常設化（registry 長期 expected_installed=true；休賽季靠動作條件靜默）——
+def test_the_stop_evidence_does_not_authorise_an_installation() -> None:
+    assert _evening_registration_problems({**_shipped_evening_job(), "expected_installed": True})
 
-STANDING_RULING = "6361271444"   # #365 需求完成卡：晚間鏈常設化、合併時即安裝
 
+# —— #365 S6 常設化，#477 改為已停用 ——
 
-def test_shipped_evening_registration_is_standing() -> None:
-    """常設化後登記表只剩「已授權啟用」一種形狀，且不再寫「系列結束 bootout 後改回 false」的例行步驟。"""
+def test_shipped_evening_registration_is_stopped() -> None:
+    """晚間鏈曾是常設安裝（#365），#393 後停用：不安裝，但保留生效日與其他欄位。"""
     job = _shipped_evening_job()
-    assert job["expected_installed"] is True and _evening_registration_problems(job) == []
-    assert f"issuecomment-{STANDING_RULING}" in job["expected_installed_reason"]
-    assert "系列結束 bootout 後改回 false" not in job["expected_installed_reason"]
+    assert job["expected_installed"] is False and job["effective_from"] == "2026-10-14"
+    assert _evening_registration_problems(job) == []
 
 
 @pytest.mark.parametrize("overrides", [
@@ -1350,7 +1470,7 @@ def test_shipped_evening_registration_is_standing() -> None:
     {"effective_from": ""},
 ])
 def test_standing_registration_without_authorisation_or_date_is_caught(overrides: dict) -> None:
-    assert _evening_registration_problems({**_shipped_evening_job(), **overrides})
+    assert _evening_registration_problems(_activation_pr(_shipped_evening_job(), **overrides))
 
 
 def test_standing_evening_job_with_no_status_file_is_silent(tmp_path: Path) -> None:
@@ -1368,3 +1488,49 @@ def test_standing_evening_job_with_no_status_file_is_silent(tmp_path: Path) -> N
     assert stale["exit_code"] == 0, stale["message"]
     evening = next(j for j in stale["jobs"] if j["label"] == EVENING)
     assert evening["findings"] == [] and evening["cycles"] == []
+
+
+# —— #477：Mac 停用四支排程後，watchdog 對真實登記表的判定 ——
+
+MAC_STOPPED = {"com.cpbl.scrape-daily", "com.cpbl.weekly-box-revisions", "com.cpbl.weekly-game-pitches", EVENING}
+MAC_ACTIVE = {"com.cpbl.schedule-watchdog", "com.cpbl.alert-watch"}
+
+
+def test_shipped_registry_marks_the_stopped_mac_jobs() -> None:
+    jobs = {j["label"]: j for j in json.loads(REAL_REGISTRY.read_text(encoding="utf-8"))["jobs"]}
+    assert {label for label, job in jobs.items() if not job["expected_installed"]} == MAC_STOPPED
+    assert {label for label, job in jobs.items() if job["expected_installed"]} == MAC_ACTIVE
+    for label in MAC_STOPPED:
+        assert STOP_EVIDENCE in jobs[label]["expected_installed_reason"], label
+        assert jobs[label]["effective_from"], f"{label}：Linux 模式要用生效日，不得清空"
+
+
+@pytest.mark.parametrize(("name", "installed", "production", "verdict", "exit_code"), [
+    ("休季正常", MAC_ACTIVE, {"state": "ok"}, "OK", 0),
+    ("alert-watch 沒載入", {"com.cpbl.schedule-watchdog"}, {"state": "ok"}, "JOB_NOT_INSTALLED", 2),
+    ("停用的排程被載回", MAC_ACTIVE | {"com.cpbl.scrape-daily"}, {"state": "ok"}, "REGISTRY_CONFLICT", 6),
+    ("缺賽果", MAC_ACTIVE, {"state": "stalled", "pending_games": 1}, "B_STALLED", 8),
+    ("正式站連不上", MAC_ACTIVE, {"state": "unreachable", "error": "x"}, "B_UNREACHABLE", 7),
+])
+def test_shipped_registry_only_reports_real_problems(tmp_path, monkeypatch, name, installed, production,
+                                                     verdict, exit_code) -> None:
+    import shutil
+
+    registry = json.loads(REAL_REGISTRY.read_text(encoding="utf-8"))
+    for job in registry["jobs"]:
+        (tmp_path / job["plist"]).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / job["plist"], tmp_path / job["plist"])
+    now = "2026-12-26T21:10:00+0800"
+    anchor = tmp_path / sw.ANCHOR_PATH
+    anchor.parent.mkdir(parents=True, exist_ok=True)
+    anchor.write_text(json.dumps({"anchor_date": "2026-08-16", "anchor_at": "2026-08-16T00:00:00+08:00"}), encoding="utf-8")
+    _write_history(tmp_path, "com.cpbl.schedule-watchdog", [
+        _record(f"2026-{day:%m-%d}T21:10:00+0800", "succeeded", exit_code=0)
+        for day in (datetime(2026, 8, 16) + timedelta(days=n) for n in range(133))
+    ] + [_record("2026-11-23T16:44:21+0800", "succeeded", exit_code=0)])
+    monkeypatch.setattr(sw, "probe_production", lambda *_: production)
+    report = sw.evaluate(registry, tmp_path, sw.parse_timestamp(now), "x", 1.0, 60,
+                         installed_probe=lambda label: label in installed, listing_probe=lambda: sorted(installed),
+                         boot_probe=lambda: [_BOOT_1123], login_probe=lambda: [_LOGIN_1123],
+                         alert_probe=lambda *_: [])
+    assert (report["verdict"], report["exit_code"]) == (verdict, exit_code), (name, report["message"])
