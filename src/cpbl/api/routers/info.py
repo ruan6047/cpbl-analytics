@@ -180,6 +180,7 @@ def _collect(scalar: Scalar, metrics: dict[str, Any]) -> str:
 _UNRESOLVED_SQL = f"""
 SELECT json_agg(json_build_object(
          'year', g.year, 'kind_code', g.kind_code, 'game_sno', g.game_sno, 'game_date', g.game_date,
+         'away_team_name', g.away_team_name, 'home_team_name', g.home_team_name,
          'delay_kind', g.delay_kind, 'orig_date', g.orig_date,
          'raw_present_status', r.raw_present_status, 'raw_game_result', r.raw_game_result))
 FROM cpbl.games g
@@ -202,31 +203,34 @@ def _major_not_needed() -> frozenset:
     return season_close.not_needed_keys(closures)
 
 
-# 缺賽果查不到時，`prod_sync_stalled` 與 `results_pending_games` 都不出現，不填 False：watchdog 把欄位缺席判成
-# B_UNAVAILABLE，與「一切正常」分開。
-_RESULTS_KEYS = ("prod_sync_stalled", "results_pending_games")
+# 缺賽果的四欄同時出現或同時不出現。查不到時不填 False 或 0：watchdog 把欄位缺席判成 B_UNAVAILABLE，
+# GitHub 每日檢查則以失敗結束，都與「算過，一場都不缺」分開。讀的人不必、也不要自己再判一次缺不缺。
+_RESULTS_KEYS = ("prod_sync_stalled", "results_pending_games", "results_pending_list", "results_checked_at")
+
 
 def _unresolved_games(scalar: Scalar) -> list[dict] | None:
     """最近沒有賽果的場次，帶官方狀態；查不到回 None。"""
     try:
         return [{**r, "status": official_status([r])[0]} for r in scalar(_UNRESOLVED_SQL) or ()]
-    except Exception as exc:  # noqa: BLE001 — 只少這兩欄，其他 metrics 照常
+    except Exception as exc:  # noqa: BLE001 — 只少缺賽果那幾欄，其他 metrics 照常
         log.warning("/api/info 查不到未定案場次：%s", type(exc).__name__)
         return None
 
 
-def _fill_results(metrics: dict[str, Any], games: list[dict]) -> None:
-    """依「缺賽果」填 `prod_sync_stalled` 與 `results_pending_games`（#477）。"""
+def _fill_results(metrics: dict[str, Any], games: list[dict], checked_at: datetime) -> None:
+    """填 `_RESULTS_KEYS`（#477）。``checked_at`` 是查詢之前取的時刻：寬限用它算，也原樣回報，讓讀的人知道新舊。"""
     try:
-        overdue = results_overdue(games, now=_utcnow(), grace_hours=PROD_SYNC_STALL_AFTER_HOURS)
+        overdue = results_overdue(games, now=checked_at, grace_hours=PROD_SYNC_STALL_AFTER_HOURS)
         if any(g["kind_code"] in POSTSEASON_OFFICIAL_KINDS for g in overdue):
             skip = _major_not_needed()
             overdue = [g for g in overdue if (g["year"], g["kind_code"], g["game_sno"]) not in skip]
+        listed = [{"season": g["year"], "kind_code": g["kind_code"], "game_sno": g["game_sno"],
+                   "game_date": g["game_date"], "away_team_name": g["away_team_name"] or "未定",
+                   "home_team_name": g["home_team_name"] or "未定"} for g in overdue]
     except Exception as exc:  # noqa: BLE001 — 分不出是不是取消場就不宣稱
         log.warning("/api/info 判不出是否缺賽果：%s", type(exc).__name__)
         return
-    metrics["results_pending_games"] = len(overdue)
-    metrics["prod_sync_stalled"] = bool(overdue)
+    metrics.update(zip(_RESULTS_KEYS, (bool(listed), len(listed), listed, checked_at.isoformat()), strict=True))
 
 
 def _compute() -> _Snapshot:
@@ -234,11 +238,12 @@ def _compute() -> _Snapshot:
     at = _wall()
     metrics: dict[str, Any] = {}
     try:
+        checked_at = _utcnow()
         with _open_scalar() as scalar:
             status = _collect(scalar, metrics)
             unresolved = _unresolved_games(scalar)
-        if unresolved is not None:
-            _fill_results(metrics, unresolved)   # 收官判定另借連線，等這一條歸還之後才做
+        if unresolved is not None and metrics["games_indexed"]:   # 沒有任何賽程時不宣稱「0 場」
+            _fill_results(metrics, unresolved, checked_at)   # 收官判定另借連線，等這一條歸還之後才做
         return _Snapshot(at, True, status, metrics)
     except Exception:  # noqa: BLE001
         return _Snapshot(at, False, "maintenance", metrics)

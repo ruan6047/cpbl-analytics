@@ -136,8 +136,14 @@ def _completed(row: dict, as_of: date) -> bool:
     記載的數字一致。等價性由 `tests/test_daily_summary.py` 的全庫對帳測試釘住。
 
     2026 起的季後 E／C 只認官方 final／證據（#237），與 SQL 版 CASE 分支同一個範圍判定。
+
+    只有一邊有比分時當作沒有比分（#477）：SQL 版的 ``NULL + 3`` 是 NULL、不算完賽，共用判準卻把空值當 0。
+    在這裡處理而不改共用判準，因為賽果預測特徵也用它。
     """
-    return is_completed_game(row["home_score"], row["away_score"],
+    home, away = row["home_score"], row["away_score"]
+    if home is None or away is None:
+        home = away = None
+    return is_completed_game(home, away,
                              row["game_date"], as_of, bool(row["has_evidence"]),
                              official_final=bool(row["official_final"]),
                              official_required=requires_official_completion(
