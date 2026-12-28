@@ -82,7 +82,7 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(module.alert_watch, "_linux_services", lambda:
                         {"postgres": "running", "redis": "running", "api": "running"})
     monkeypatch.setattr(module.alert_watch, "_linux_continuity", lambda: ["boot", "namespace"])
-    for name in ("launchctl_installed", "launchctl_cpbl_labels", "last_boot_times", "notify"):
+    for name in ("launchctl_installed", "launchctl_cpbl_labels", "last_boot_times", "last_login_times", "notify"):
         monkeypatch.setattr(module.schedule_watch, name, forbidden)
     monkeypatch.setattr(module.alert_watch.urllib.request, "urlopen", forbidden)
     monkeypatch.setattr(subprocess, "run", forbidden)
