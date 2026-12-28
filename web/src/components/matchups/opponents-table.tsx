@@ -2,10 +2,11 @@
 
 // 對手清單（基礎實績 hero）：緊湊欄位、server-side 排序（截斷時客端排序會誤導
 // top-N，故排序一律重新查詢）、點列進單組對決。取代舊版 14 欄寬表。
+import { fixed } from "@/lib/format";
 import type { MatchupRow, Role, SortKey } from "./api";
 import OpponentTeamMark from "./opponent-team-mark";
 
-const fmt3 = (v: number | null) => (v == null ? "—" : v.toFixed(3).replace(/^0\./, "."));
+const fmt3 = (v: number | null) => (v == null ? "—" : fixed(v, 3).replace(/^0\./, "."));
 
 const COLS: { key: SortKey; label: (role: Role) => string }[] = [
   { key: "plate_appearances", label: (r) => (r === "batting" ? "打席" : "面對打席") },

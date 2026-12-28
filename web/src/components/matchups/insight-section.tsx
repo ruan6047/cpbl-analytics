@@ -5,6 +5,7 @@
 // 統計判定全由 API 完成，此處只讀 API 明示欄位（T4 紅線）。
 import { useId } from "react";
 import { Card, dotNotes, InfoDot } from "@/components/ui";
+import { fixed } from "@/lib/format";
 import type { InsightItem, InsightsResponse, Role } from "./api";
 import {
   INSIGHT_COPY,
@@ -16,7 +17,7 @@ import {
 import OpponentTeamMark from "./opponent-team-mark";
 
 const fmt3 = (v: number | null | undefined) =>
-  v == null ? "—" : v.toFixed(3).replace(/^0\./, ".");
+  v == null ? "—" : fixed(v, 3).replace(/^0\./, ".");
 
 /** 覆蓋率量尺：以 API 回傳的 ratio/gate 畫刻度，不自創閾值。 */
 function CoverageMeter({ ratio, gate, passed }: { ratio: number; gate: number; passed: boolean }) {

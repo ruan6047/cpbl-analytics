@@ -1,6 +1,6 @@
 // 球員頁共用：格式化工具、指標/進階/分項常數、型別。純資料與函式（無 JSX）。
 import { type StatRow, type detail } from "@/lib/client";
-import { fmtIPParts } from "@/lib/format";
+import { fixed, fmtIPParts } from "@/lib/format";
 
 export type Role = "batting" | "pitching";
 export type CareerStats = Awaited<ReturnType<typeof detail.careerStats>>;
@@ -30,7 +30,7 @@ export type Tenure = { team: string; role: string | null; from: number | null; t
 export const n0 = (v: number | string | null | undefined) => (v === null || v === undefined ? "—" : String(v));
 export const f3 = (v: number | string | null | undefined) => {
   const x = numOf(v);
-  return x === null ? "—" : x.toFixed(3).replace(/^0\./, ".");
+  return x === null ? "—" : fixed(x, 3).replace(/^0\./, ".");
 };
 export const ipOf = (r: StatRow) => {
   const c = numOf(r.inning_pitched_cnt);

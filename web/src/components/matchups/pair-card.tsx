@@ -3,12 +3,13 @@
 // 單組打者×投手對決卡：首屏只放核心結果，進階計數與比例主動展開。
 // 資料為官網逐年彙總（本季年度列＋生涯彙總列），非逐打席事件流。
 import Link from "next/link";
+import { fixed } from "@/lib/format";
 import { Card, EmptyState, ENTITY_LINK, InfoDot, StatGrid, TeamLogo } from "@/components/ui";
 import { KIND_LABEL } from "@/lib/client";
 import type { Kind, PairDetail, PairRow, Role, YearCoverage } from "./api";
 import OpponentTeamMark from "./opponent-team-mark";
 
-const fmt3 = (v: number | null) => (v == null ? "—" : v.toFixed(3).replace(/^0\./, "."));
+const fmt3 = (v: number | null) => (v == null ? "—" : fixed(v, 3).replace(/^0\./, "."));
 const fmtPct = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}%`);
 const KIND_ORDER: Kind[] = ["A", "E", "C"];
 

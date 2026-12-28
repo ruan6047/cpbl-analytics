@@ -6,7 +6,7 @@ import { EmptyState, LetterBadge, divBg } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { PIE_COLORS } from "@/lib/chart-theme";
 import { type StatRow } from "@/lib/client";
-import { fmtIP } from "@/lib/format";
+import { fixed, fmtIP } from "@/lib/format";
 import { codeFromName, eraBadge, teamShort } from "@/lib/teams";
 import { type PitchType, type Role, type Tenure, eraOf, f3, ipOf, ipText, n0, numOf } from "./lib";
 
@@ -177,7 +177,7 @@ export function SplitsTable({ rows, role }: { rows: StatRow[]; role: Role }) {
         { header: "四壞", cell: (r) => String(r.bb ?? "—"), className: "text-muted" },
         { header: "三振", cell: (r) => String(r.so ?? "—") },
         { header: "自責", cell: (r) => String(r.earned_runs ?? "—"), className: "text-muted" },
-        { header: "ERA", cell: (r) => eraOf(r)?.toFixed(2) ?? "—", className: "font-medium text-ink", cellStyle: (r) => divBg(eraOf(r), eras, true) },
+        { header: "ERA", cell: (r) => { const v = eraOf(r); return v == null ? "—" : fixed(v, 2); }, className: "font-medium text-ink", cellStyle: (r) => divBg(eraOf(r), eras, true) },
       ];
   return <DataTable columns={columns} rows={rows} rowKey={(r) => String(r.item_name)} dense bare />;
 }

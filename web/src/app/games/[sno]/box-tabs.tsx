@@ -15,7 +15,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { detail, type StatRow } from "@/lib/client";
-import { fmtIPParts } from "@/lib/format";
+import { fixed, fmtIPParts } from "@/lib/format";
 import { Card, InfoDot, PlayerLink, TeamLogo, Skeleton, ErrorState, EmptyState, ENTITY_LINK } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { chartAxis, chartTooltip, useChartTheme } from "@/lib/chart-theme";
@@ -65,7 +65,7 @@ type UmpireCardData = {
 
 const n = (v: StatRow[string] | undefined) => Number(v) || 0;
 const i0 = (v: StatRow[string]) => (v === null || v === undefined ? "—" : String(v));
-const avg3 = (v: number) => v.toFixed(3).replace(/^0/, "");
+const avg3 = (v: number) => fixed(v, 3).replace(/^0/, "");
 const ipTxt = (r: StatRow) => fmtIPParts(r.inning_pitched_cnt as number | null, r.inning_pitched_div3 as number | null);
 const tint = (c: string) => `color-mix(in srgb, ${c} 35%, transparent)`; // 同隊次要段（壞球）
 
@@ -392,7 +392,7 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
     return { a: calc("1"), h: calc("2") };
   }, [data.pitching, derived]);
 
-  const rate3 = (v: number) => v.toFixed(3).replace(/^0/, "");
+  const rate3 = (v: number) => fixed(v, 3).replace(/^0/, "");
   const pct0 = (v: number) => `${Math.round(v * 100)}%`;
   const offRows: CmpItem[] = [
     { label: "上壘率", a: rates.a.obp, h: rates.h.obp, fmt: rate3 },
@@ -405,8 +405,8 @@ export default function BoxTabs({ data, tab: controlledTab, onTabChange, showTab
     { label: "好球率", a: pRates.a.strike, h: pRates.h.strike, fmt: pct0 },
     { label: "首球好球率", a: pRates.a.fps, h: pRates.h.fps, fmt: pct0 },
     { label: "揮空率", a: pRates.a.whiff, h: pRates.h.whiff, fmt: pct0 },
-    { label: "每打席用球", a: pRates.a.ppa, h: pRates.h.ppa, fmt: (v) => v.toFixed(1), lowBetter: true },
-    { label: "WHIP", a: pRates.a.whip, h: pRates.h.whip, fmt: (v) => v.toFixed(2), lowBetter: true },
+    { label: "每打席用球", a: pRates.a.ppa, h: pRates.h.ppa, fmt: (v) => fixed(v, 1), lowBetter: true },
+    { label: "WHIP", a: pRates.a.whip, h: pRates.h.whip, fmt: (v) => fixed(v, 2), lowBetter: true },
   ];
 
   // C3 投手用球（堆疊：好球=隊色、壞球=同隊 tint；好球=總−壞）
