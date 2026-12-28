@@ -180,7 +180,7 @@ export type SeasonClosedChampion = {
   teamCode: string;
   /** 決勝場（「台灣大賽 G6・10/26」）；沒有決勝場資訊時 null。 */
   decidedLabel: string | null;
-  /** 決勝場單場頁；二軍總冠軍賽沒有單場頁（2018 前資料粒度同理）時 null。 */
+  /** 決勝場單場頁；目前只連台灣大賽，二軍總冠軍賽一律 null。 */
   decidedHref: string | null;
 };
 

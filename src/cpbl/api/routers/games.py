@@ -128,7 +128,7 @@ def _build_game_status(
 def game_status(
     game_sno: int,
     season: int = Query(default_factory=current_season),
-    kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
+    kind_code: str = Query("A", pattern="^(A|C|E|D|F)$"),
 ) -> dict:
     """單場官方 raw 狀態與各來源 freshness；證據不足時 fail closed。"""
     with conn() as c:
@@ -343,7 +343,7 @@ def _as_of_hitter_ids(livelog: list[dict], batting: list[dict], snapshot: dict |
 def game_live(
     game_sno: int,
     season: int = Query(default_factory=current_season),
-    kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
+    kind_code: str = Query("A", pattern="^(A|C|E|D|F)$"),
 ) -> dict:
     """單場賽況：賽事資訊 + 逐局比分 + 逐打席事件流 + 雙方 box score + 關鍵球員。"""
     return _game_live(game_sno=game_sno, season=season, kind_code=kind_code)
@@ -413,8 +413,19 @@ def _game_live(game_sno: int, season: int, kind_code: str) -> dict:
             if ids:
                 cur.execute("SELECT id, name FROM cpbl.players WHERE id = ANY(%s)", (ids,))
                 people = {pid: nm for pid, nm in cur.fetchall()}
+                missing = [i for i in ids if i not in people]
+                if missing:  # 只在二軍出賽的投手不一定在主檔，改用最近一場登錄的姓名
+                    cur.execute(
+                        "SELECT DISTINCT ON (id) id, name FROM ("
+                        " SELECT pitcher_acnt id, pitcher_name name, year, game_sno "
+                        "   FROM cpbl.pitching_gamelog WHERE pitcher_acnt = ANY(%(ids)s)"
+                        " UNION ALL SELECT hitter_acnt, hitter_name, year, game_sno "
+                        "   FROM cpbl.batting_gamelog WHERE hitter_acnt = ANY(%(ids)s)) x "
+                        "WHERE name IS NOT NULL ORDER BY id, year DESC, game_sno DESC", {"ids": missing})
+                    people.update({pid: clean_name(nm) for pid, nm in cur.fetchall()})
         # 兩隊本季戰績（W-L + 近 10 場）與出賽打者本季打擊率，缺則不放。
         # 一軍例行賽截至該場（#394）；其餘賽別維持全季累計與 batting_current（該場球季那一年）。
+        # 二軍總冠軍賽（F）兩者都不給：這兩個來源只有一軍，掛在二軍球隊上是錯的（#532）。
         records: dict[str, dict] = {}
         batter_avg: dict[str, float] = {}
         if g and kind_code == "A":
@@ -424,7 +435,7 @@ def _game_live(game_sno: int, season: int, kind_code: str) -> dict:
                 cur, *cutoff, [g[0]["away_team_code"], g[0]["home_team_code"]], **team_opts)
             batter_avg = as_of.batter_avg_as_of(
                 cur, *cutoff, _as_of_hitter_ids(livelog, batting, snapshot), **bat_opts)
-        else:
+        elif kind_code != "F":
             bids = sorted({str(r["hitter_acnt"]) for r in livelog if r.get("hitter_acnt")})
             if bids:
                 cur.execute("SELECT player_id, avg FROM cpbl.batting_current "
@@ -501,7 +512,7 @@ def _game_live(game_sno: int, season: int, kind_code: str) -> dict:
         gd = _dicts(cur)
     # 非一軍例行賽的兩隊戰績：team_stats 會自借連線，所以在上面那條連線歸還後才呼叫
     # （#448：⛔ 不要搬回 `with conn()` 內——池滿時拿著一條等第二條會放大 PoolTimeout）。
-    if g and kind_code != "A":
+    if g and kind_code not in ("A", "F"):
         ts = matchup.team_stats(season)
         for code in (g[0].get("away_team_code"), g[0].get("home_team_code")):
             if code in ts:
@@ -586,7 +597,7 @@ def _wp_tables(span: str, kind: str):
 def game_winprob(
     game_sno: int,
     season: int = Query(default_factory=current_season),
-    kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
+    kind_code: str = Query("A", pattern="^(A|C|E|D|F)$"),
 ) -> dict:
     """逐打席主隊勝率（推算）：自建 run_dist × WE 邊界 DP（span 2018-2025 一軍）。
 
@@ -731,7 +742,7 @@ def _record_text(pre: int, this: int, other_max: int, label: str, unit: str) -> 
 def game_milestones(
     game_sno: int,
     season: int = Query(default_factory=current_season),
-    kind_code: str = Query("A", pattern="^(A|C|E|D)$"),
+    kind_code: str = Query("A", pattern="^(A|C|E|D|F)$"),
 ) -> dict:
     """本場達成的生涯里程碑（安×500/轟×50/打點×500/盜×100/出賽×500；投手 K×500/出賽×500/勝投×50）
     ＋中職史上紀錄（生涯累計 8 項的打破/追平/刷新，置頂；單場型紀錄因 gamelog 僅 2018+ 不做）。"""
