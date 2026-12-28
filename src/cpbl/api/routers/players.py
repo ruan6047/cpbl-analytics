@@ -11,7 +11,15 @@ from cpbl import farm_championships as farm_champs
 from cpbl import head_managers, imports
 from cpbl.api import coach_history as history_reader
 from cpbl.api import staff_championships
-from cpbl.api.helpers import _dicts, _ip_disp, _real_ip, _round, batting_rates, pitching_rates
+from cpbl.api.helpers import (
+    _dicts,
+    _ip_disp,
+    _real_ip,
+    _round,
+    batting_rates,
+    pitching_rates,
+    raw_ops,
+)
 from cpbl.api.matchup_teams import (
     annotate_career_opponent_teams,
     career_team_evidence,
@@ -1352,8 +1360,10 @@ def _insight_item(candidate: InsightCandidate, display: dict[str, dict]) -> dict
         },
         "plate_appearances": meta.get("plate_appearances"),
         "opportunities": candidate.opportunities,
-        "avg": meta.get("avg"),
-        "ops": meta.get("ops"),
+        # 由計數一次捨入到顯示的三位；清單的四位值再縮成三位會多進一次（#532）
+        "avg": round_half_up(meta["hits"] / meta["at_bats"], 3) if meta.get("at_bats") else None,
+        "ops": round_half_up(raw_ops(meta.get("at_bats"), meta.get("hits"), meta.get("bb"), meta.get("hbp"),
+                                     meta.get("sac_fly"), meta.get("total_bases")), 3),
         "observed_woba": _round(candidate.observed, 4),
         "expected_woba": _round(candidate.expected, 4),
         "delta_shrunk": _round(candidate.shrunk.delta_shrunk, 4),

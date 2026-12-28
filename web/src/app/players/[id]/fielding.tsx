@@ -5,6 +5,7 @@ import { type StatRow } from "@/lib/client";
 import { DataTable, type Column } from "@/components/table";
 import { FieldDiagram } from "@/components/field-diagram";
 import { InfoDot, dotNotes } from "@/components/ui";
+import { fixed } from "@/lib/format";
 import { n0, numOf } from "./lib";
 import {
   type PosGroup, fieldingCells, innings, isMultiPosition, isQualified, per9,
@@ -34,13 +35,13 @@ function ValueRow({ metric, value, league, dp }: {
     <div className="flex items-baseline justify-between gap-3 border-b border-line/60 py-1.5 last:border-0">
       <span title={meta.tip} className="cursor-help text-xs text-muted">{meta.label}</span>
       <span className="flex items-baseline gap-2 font-mono text-sm text-ink">
-        {value != null ? value.toFixed(dp) : "—"}
+        {value != null ? fixed(value, dp) : "—"}
         {league != null && (
           <span className="text-[11px] font-sans text-faint">
-            聯盟 {league.toFixed(dp)}
+            聯盟 {fixed(league, dp)}
             {diff != null && (
               <span className={diff >= 0 ? "ml-1.5 text-up" : "ml-1.5 text-down"}>
-                {diff >= 0 ? "+" : ""}{diff.toFixed(dp)}
+                {diff >= 0 ? "+" : ""}{fixed(diff, dp)}
               </span>
             )}
           </span>

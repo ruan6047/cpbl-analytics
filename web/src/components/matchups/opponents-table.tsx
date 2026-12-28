@@ -2,7 +2,7 @@
 
 // 對手清單（基礎實績 hero）：緊湊欄位、server-side 排序（截斷時客端排序會誤導
 // top-N，故排序一律重新查詢）、點列進單組對決。取代舊版 14 欄寬表。
-import { fixed } from "@/lib/format";
+import { battingRates, fixed } from "@/lib/format";
 import type { MatchupRow, Role, SortKey } from "./api";
 import OpponentTeamMark from "./opponent-team-mark";
 
@@ -80,8 +80,8 @@ export default function OpponentsTable({
                 </button>
               </td>
               <td className="px-2 py-2 text-right font-mono tabular-nums">{r.plate_appearances}</td>
-              <td className="px-2 py-2 text-right font-mono tabular-nums">{fmt3(r.avg)}</td>
-              <td className="px-2 py-2 text-right font-mono tabular-nums">{fmt3(r.ops)}</td>
+              <td className="px-2 py-2 text-right font-mono tabular-nums">{fmt3(battingRates(r).avg)}</td>
+              <td className="px-2 py-2 text-right font-mono tabular-nums">{fmt3(battingRates(r).ops)}</td>
               <td className="px-2 py-2 text-right font-mono tabular-nums">{r.home_runs}</td>
               <td className="px-2 py-2 text-right font-mono tabular-nums">{r.so}</td>
               <td className="px-2 py-2 text-right font-mono tabular-nums">{r.hits}</td>

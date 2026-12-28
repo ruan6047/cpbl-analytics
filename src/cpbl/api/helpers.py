@@ -76,6 +76,15 @@ def batting_rates(r: Mapping[str, Any]) -> dict[str, float | None]:
             "ops": round_half_up(obp + slg, 3) if obp is not None and slg is not None else None}
 
 
+def raw_ops(ab: int | None, h: int | None, bb: int | None, hbp: int | None,
+            sf: int | None, tb: int | None) -> float | None:
+    """未捨入的上壘率加長打率，由呼叫端一次捨入到顯示位數；沒有打數時沒有值。
+
+    給對戰與球場用，那裡的 OPS 不是「捨入後相加」（季成績才是，見 :func:`batting_rates`）。"""
+    ab, h, bb, hbp, sf, tb = (x or 0 for x in (ab, h, bb, hbp, sf, tb))
+    return (h + bb + hbp) / (ab + bb + hbp + sf) + tb / ab if ab else None
+
+
 def pitching_rates(r: Mapping[str, Any], ip: float | None) -> dict[str, float | None]:
     """投球計數＋真實局數 → 防禦率／WHIP／K9，共用理由同 :func:`batting_rates`。
 

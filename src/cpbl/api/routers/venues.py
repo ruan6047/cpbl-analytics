@@ -21,6 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from cpbl.api.helpers import raw_ops
 from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
@@ -111,7 +112,8 @@ GROUP BY b.year ORDER BY b.year
 # 選手生涯（官方 9999，涵蓋 2018 前）在該球場 vs 自身生涯總體（主客 family 合計）
 _BAT_EXTREME_SQL = """
 WITH v AS (
-    SELECT acnt, plate_appearances AS pa, home_runs AS hr, avg, ops
+    SELECT acnt, plate_appearances AS pa, home_runs AS hr, avg,
+           at_bats AS ab, hits AS h, total_bases AS tb, bb, hbp, sac_fly AS sf
     FROM cpbl.batting_splits
     WHERE year = 9999 AND kind_code = 'A' AND item_group_code = '9'
       AND item_name = %(item)s AND plate_appearances >= %(min_pa)s
@@ -123,7 +125,7 @@ tot AS (
     WHERE year = 9999 AND kind_code = 'A' AND item_group_code = '1'
     GROUP BY acnt
 )
-SELECT v.acnt, p.name, v.pa, v.hr, v.avg, v.ops,
+SELECT v.acnt, p.name, v.pa, v.hr, v.avg, v.ab, v.h, v.tb, v.bb, v.hbp, v.sf,
        tot.pa AS c_pa, tot.ab AS c_ab, tot.h AS c_h,
        tot.tb AS c_tb, tot.bb AS c_bb, tot.hbp AS c_hbp, tot.sf AS c_sf
 FROM v JOIN tot USING (acnt) JOIN cpbl.players p ON p.id = v.acnt
@@ -310,20 +312,21 @@ def venue_players(venue: str, role: str = Query("batting", pattern="^(batting|pi
 
     items = []
     if role == "batting":
-        for (acnt, name, pa, hr, avg, ops,
+        for (acnt, name, pa, hr, avg, ab, h, tb, bb, hbp, sf,
              c_pa, c_ab, c_h, c_tb, c_bb, c_hbp, c_sf) in rows:
-            den = (c_ab or 0) + (c_bb or 0) + (c_hbp or 0) + (c_sf or 0)
-            c_obp = _rt((c_h or 0) + (c_bb or 0) + (c_hbp or 0), den, 4)
-            c_slg = _rt(c_tb or 0, c_ab or 0, 4)
-            if ops is None or c_obp is None or c_slg is None:
+            # 由計數一次捨入到畫面顯示的三位；先捨入到四位再縮位會多進一次（#532）
+            ops = raw_ops(ab, h, bb, hbp, sf, tb)
+            c_ops = raw_ops(c_ab, c_h, c_bb, c_hbp, c_sf, c_tb)
+            if ops is None or c_ops is None:
                 continue
-            c_ops = round_half_up(c_obp + c_slg, 4)
             items.append({"player_id": acnt, "name": name,
-                          "venue_pa": pa, "venue_avg": avg, "venue_ops": ops,
+                          "venue_pa": pa, "venue_avg": avg, "venue_ops": round_half_up(ops, 3),
                           "venue_hr": hr,
-                          "career_pa": c_pa, "career_ops": c_ops,
-                          "delta_ops": round_half_up(ops - c_ops, 4)})
+                          "career_pa": c_pa, "career_ops": round_half_up(c_ops, 3),
+                          "delta_ops": ops - c_ops})
         items.sort(key=lambda x: -x["delta_ops"])
+        for x in items:   # 排完序才捨入，排名不受影響
+            x["delta_ops"] = round_half_up(x["delta_ops"], 3)
     else:
         for (acnt, name, outs, bf, so, er, c_outs, c_er) in rows:
             if not outs or not c_outs:
