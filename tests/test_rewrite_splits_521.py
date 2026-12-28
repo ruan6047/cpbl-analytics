@@ -1,5 +1,6 @@
-"""#521：一次性重寫腳本的保護——雜湊不同就不寫、只動該動的列、每格仍是「基底＋2026＝生涯」。
+"""#521：一次性重寫腳本的保護——雜湊不同就不寫、只動該動的列、每格仍是「基底＋2026＝生涯」；還原不得蓋掉較新的列。
 
+還原檔由 ``psql`` 執行：CI 沒有這支程式就失敗，本機沒裝才略過那幾項。
 需要 ``CPBL_ISOLATED_TEST_DSN``（隔離 PostgreSQL）；資料沿用 test_zero_pitch_pa_521 的假球季。
 """
 
@@ -7,14 +8,21 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
 import pytest
+from psycopg_pool import ConnectionPool
 
 from cpbl import db
-from cpbl.ingest import splits_calc
+from cpbl.ingest import splits_calc, splits_pa_merge
 from tests.test_career_rollover_478 import isolated_db  # noqa: F401  只在 CPBL_ISOLATED_TEST_DSN 指到隔離庫時執行
 from tests.test_zero_pitch_pa_521 import _insert, _seed
 
@@ -35,6 +43,7 @@ def _all():
 @pytest.fixture
 def before(isolated_db, monkeypatch):  # noqa: F811
     """現存列＝改前程式算的：零投球打席沒算、也沒有核對；另有舊年份、季後賽生涯與歷史基底。"""
+    monkeypatch.setenv("PGOPTIONS", "")          # 腳本會設定這個環境變數，測試後復原
     _seed(("A", "D"))
     with db.conn() as c:
         for kind in "ADC":
@@ -149,3 +158,210 @@ def test_a_connection_lost_at_commit_is_reported_as_unknown(before, capsys, monk
     assert unknown["before"] == planned["kinds"]["A"]["rows"] and unknown["before"] != unknown["after"]
     assert _cli(capsys, "plan")[1]["kinds"]["A"]["rows"] == unknown["after" if saved else "before"]
     assert (_all() == before) is not saved
+
+
+# ── 整份收據遺失：不靠提交回覆，也能判定現在是重寫前、重寫後或都不是 ─────────────────
+
+def _check(capsys, approved, kind="A"):
+    code, found = _cli(capsys, "check", "--kind", kind, "--before", approved["content"]["before"], "--after", approved["content"]["after"])
+    return code, found["state"]
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["committed", "not-committed"])
+def test_the_result_is_known_without_any_receipt(before, capsys, monkeypatch, saved):
+    _, planned = _cli(capsys, "plan")
+    approved = _apply(capsys, planned)[1]                          # 演練核准的結果；正式執行的輸出則整份沒收到
+    assert approved["content"]["before"] == planned["kinds"]["A"]["content"] != approved["content"]["after"]
+    assert _check(capsys, approved) == (4, "before")
+
+    commit, lost = psycopg.Connection.commit, []
+
+    def vanish(connection):
+        if lost or not connection.execute("SELECT to_regclass('pg_temp.cpbl521_before')").fetchone()[0]:
+            return commit(connection)
+        lost.append(connection)
+        if saved:
+            commit(connection)
+        raise KeyboardInterrupt                                    # 行程連同輸出一起消失
+
+    monkeypatch.setattr(psycopg.Connection, "commit", vanish)
+    with pytest.raises(KeyboardInterrupt):
+        rewrite.main(["apply", "--kind", "A", "--plan", planned["kinds"]["A"]["plan"], "--expect", approved["diff"]])
+    assert capsys.readouterr().out == "" and len(lost) == 1
+    now = _all()
+    assert _check(capsys, approved) == ((0, "after") if saved else (4, "before"))
+    assert _all() == now and (now == before) is not saved          # 判定本身不寫入
+
+    with db.conn() as c:                                           # 只有寫入時間不同仍是同一份內容；任何一格不同就都不是
+        c.execute("UPDATE cpbl.pitching_vs_team SET updated_at = now()")
+    assert _check(capsys, approved)[1] == ("after" if saved else "before")
+    with db.conn() as c:
+        c.execute("UPDATE cpbl.pitching_vs_team SET hits = hits + 1 WHERE kind_code = 'A'")
+    assert _check(capsys, approved) == (5, "neither")
+
+
+def test_the_check_refuses_two_identical_fingerprints(before, capsys):
+    code, refused = _cli(capsys, "check", "--kind", "A", "--before", "x", "--after", "x")
+    assert (code, refused["reason"]) == (1, "fingerprints_identical")
+
+
+# ── 核對過的輸入就是重算讀到的輸入 ─────────────────────────────────────────────
+
+SOURCES = ("games", "game_livelog", "batting_gamelog", "pitching_gamelog", "pitching_game_flags", "players")
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE cpbl.game_livelog SET content = coalesce(content, '') || '。' WHERE kind_code = 'A'",
+    "UPDATE cpbl.players SET throws = '左投' WHERE id = (SELECT min(id) FROM cpbl.players WHERE throws IS DISTINCT FROM '左投')",
+    "UPDATE cpbl.batting_splits SET updated_at = now() + interval '1 day' WHERE (year, kind_code) = (2026, 'A')",
+], ids=["livelog", "player", "same-content-newer-row"])
+def test_anything_changed_since_the_plan_still_stops_the_rewrite(before, capsys, change):
+    _, planned = _cli(capsys, "plan")
+    approved = _apply(capsys, planned)[1]
+    with db.conn() as c:
+        assert c.execute(change).rowcount
+    now = _all()
+    code, refused = _apply(capsys, planned, approved["diff"])
+    assert (code, refused["reason"]) == (1, "state_changed_since_plan") and _all() == now
+
+
+@pytest.mark.parametrize("table", SOURCES)
+def test_no_source_can_change_between_the_two_reads(before, isolated_db, capsys, monkeypatch, table):  # noqa: F811
+    """代打合併另開連線讀逐打席；這時別人要是改得動來源，合併邊界就會來自沒核對過的版本。"""
+    _, planned = _cli(capsys, "plan")
+    approved = _apply(capsys, planned)[1]["diff"]
+    merge, outcome = splits_calc.merge_plan, []
+    column = "name" if table == "players" else "kind_code"
+
+    def racing(*args):
+        with psycopg.connect(isolated_db, options="-c lock_timeout=200ms") as writer:
+            try:
+                writer.execute(f"UPDATE cpbl.{table} SET {column} = {column}")
+                writer.commit()
+                outcome.append("written")
+            except psycopg.errors.LockNotAvailable:
+                outcome.append("blocked")
+        return merge(*args)
+
+    monkeypatch.setattr(splits_calc, "merge_plan", racing)
+    code, done = _apply(capsys, planned, approved)
+    assert outcome == ["blocked"] and (code, done["state"], done["diff"]) == (0, "applied", approved)
+
+
+def test_every_table_the_rebuild_reads_is_locked(before, capsys, monkeypatch):
+    """交易讀過的表會留著讀取鎖到結束；兩條連線實際讀到的，都要在腳本擋寫入的清單裡。"""
+    read = set()
+    tables = ("SELECT 'cpbl.' || relname FROM pg_locks JOIN pg_class ON pg_class.oid = relation "
+              "WHERE pid = pg_backend_pid() AND relkind = 'r' AND relnamespace = 'cpbl'::regnamespace AND mode = 'AccessShareLock'")
+    career, opened = splits_calc.build_career, splits_pa_merge.conn
+
+    def finished(*args, **kwargs):
+        built = career(*args, **kwargs)
+        with splits_calc._connection() as c:
+            read.update(row[0] for row in c.execute(tables))
+        return built
+
+    @contextmanager
+    def second():
+        with opened() as c:
+            yield c
+            found = {row[0] for row in c.execute(tables)}
+            assert found == {"cpbl.game_livelog"}
+            read.update(found)
+
+    _, planned = _cli(capsys, "plan")
+    monkeypatch.setattr(splits_calc, "build_career", finished)
+    monkeypatch.setattr(splits_pa_merge, "conn", second)
+    assert _apply(capsys, planned)[1]["reason"] == "diff_not_approved"
+    assert {f"cpbl.{table}" for table in SOURCES} <= read
+    assert read == {f"cpbl.{table}" for table in (*rewrite.SOURCES, *rewrite.KEYS, *rewrite.BASES)}
+
+
+@pytest.mark.parametrize("queued", [False, True], ids=["writer-holds-it", "exclusive-request-queued"])
+def test_a_lock_that_cannot_be_had_stops_without_writing(before, isolated_db, capsys, monkeypatch, queued):  # noqa: F811
+    """寫入者還沒提交：等不到鎖就停。別人排隊等獨占鎖：另開的那條連線會排在它後面，也要逾時停下，不能互相等。"""
+    monkeypatch.setattr(rewrite, "LOCK_TIMEOUT", "500ms")
+    _, planned = _cli(capsys, "plan")
+    approved = _apply(capsys, planned)[1]["diff"]
+    # 正式執行時每條連線都是腳本啟動後才開的；這裡換一個新的連線池，不沿用測試準備資料時開的連線
+    fresh = ConnectionPool(isolated_db, min_size=0, max_size=2, open=True, configure=db._configure)
+    monkeypatch.setattr(db, "_pool", fresh)
+    with fresh, psycopg.connect(isolated_db, options="-c lock_timeout=5s") as other:
+        merge, waiting = splits_calc.merge_plan, []
+
+        def behind(*args):
+            waiting.append(threading.Thread(target=lambda: other.execute("LOCK TABLE cpbl.game_livelog IN ACCESS EXCLUSIVE MODE")))
+            waiting[0].start()
+            time.sleep(0.3)
+            return merge(*args)
+
+        if queued:
+            monkeypatch.setattr(splits_calc, "merge_plan", behind)
+        else:
+            other.execute("UPDATE cpbl.game_livelog SET content = content")
+        code, refused = _apply(capsys, planned, approved)
+        for thread in waiting:
+            thread.join()
+        other.rollback()
+        assert _all() == before
+    assert (code, refused["reason"]) == (1, "database_error") and "LockNotAvailable" in refused["message"]
+
+
+# ── 還原檔（由 psql 執行） ───────────────────────────────────────────────────
+
+def _psql(dsn, sql, *variables):
+    if not shutil.which("psql"):
+        assert not os.environ.get("CI"), "CI 必須有 psql，還原檔的保護不得略過"
+        pytest.skip("本機沒有 psql")
+    options = [part for name in variables for part in ("-v", name)]
+    done = subprocess.run(["psql", "-X", "-q", "-d", dsn, *options, "-f", "-"], input=sql, capture_output=True, text=True, timeout=60)
+    return done.returncode, done.stdout, done.stderr
+
+
+@pytest.fixture
+def rewritten(before, isolated_db, capsys):  # noqa: F811
+    """匯出還原檔之後，照核准的差異重寫完成。"""
+    code, saved, error = _psql(isolated_db, (HOME / "export_restore_2026.sql").read_text(encoding="utf-8"), "kind=A")
+    assert code == 0, error
+    _, planned = _cli(capsys, "plan")
+    approved = _apply(capsys, planned)[1]
+    assert _apply(capsys, planned, approved["diff"])[0] == 0
+    return saved, planned, approved["content"]
+
+
+def test_the_restore_brings_everything_back_once(before, rewritten, isolated_db, capsys):  # noqa: F811
+    saved, planned, content = rewritten
+    code, _, error = _psql(isolated_db, saved, f"expect={content['after']}")
+    assert code == 0 and _all() == before, error
+    assert _cli(capsys, "plan")[1]["kinds"] == planned["kinds"]
+    code, _, error = _psql(isolated_db, saved, f"expect={content['after']}")
+    assert code == 3 and "不是本次重寫留下的內容" in error and _all() == before
+
+
+def test_the_restore_needs_the_expected_content(rewritten, isolated_db):  # noqa: F811
+    saved, _, content = rewritten
+    written = _all()
+    for given, reason in (((), "ERROR:  要用 -v expect="), (("expect=",), "不是本次重寫留下的內容"), ((f"expect={content['before']}",), "不是本次重寫留下的內容")):
+        code, _, error = _psql(isolated_db, saved, *given)
+        assert code == 3 and reason in error and _all() == written, error
+
+
+@pytest.mark.parametrize("change", ["UPDATE cpbl.{0} SET hits = hits + 1, updated_at = now()", "DELETE FROM cpbl.{0}"], ids=["corrected", "removed"])
+@pytest.mark.parametrize("table", TABLES[:4])
+def test_the_restore_never_replaces_a_newer_row(rewritten, isolated_db, table, change):  # noqa: F811
+    """重寫之後又有合法更正：拒絕，較新的列原封不動。"""
+    saved, _, content = rewritten
+    with db.conn() as c:
+        assert c.execute((change + " WHERE ctid = (SELECT ctid FROM cpbl.{0} WHERE (year, kind_code) = (2026, 'A') LIMIT 1)").format(table)).rowcount == 1
+    newer = _all()
+    code, _, error = _psql(isolated_db, saved, f"expect={content['after']}")
+    assert code == 3 and "不是本次重寫留下的內容" in error and _all() == newer, error
+
+
+def test_the_restore_refuses_after_the_base_moved(rewritten, isolated_db):  # noqa: F811
+    saved, _, content = rewritten
+    with db.conn() as c:
+        c.execute("UPDATE cpbl.batting_splits_career_base SET hits = 1")
+    now = _all()
+    code, _, error = _psql(isolated_db, saved, f"expect={content['after']}")
+    assert code == 3 and "基底" in error and _all() == now

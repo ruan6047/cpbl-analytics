@@ -5,24 +5,31 @@
 
     docker exec -i prod_cpbl_api python - plan < rewrite_splits_2026.py
     docker exec -i prod_cpbl_api python - apply --kind D --plan <plan 雜湊> --expect <核准差異雜湊> < rewrite_splits_2026.py
+    docker exec -i prod_cpbl_api python - check --kind D --before <重寫前內容> --after <重寫後內容> < rewrite_splits_2026.py
 
 - ``plan`` 唯讀：各賽別的現存列、基底、輸入資料與程式檔的指紋。每個賽別合成一個雜湊，須與隔離演練完全相同。
 - ``apply`` 會重算並比對；任一項不符就整筆回滾、把原因與實際差異雜湊印出來。演練時先給一個假的 ``--expect``，
   就能拿到差異（``--show-diff``）而不留下任何寫入。
+- ``check`` 唯讀：現存四張表的內容是重寫前、重寫後，還是都不是。兩個指紋取自演練 ``apply`` 輸出的 ``content``，
+  不含更新時間，所以不靠正式執行的輸出；輸出整份遺失時用它判定有沒有寫進去。還原檔的 ``expect`` 用同一個 ``after``。
+- ``apply`` 從取快照前到提交，擋住別人寫入輸出表、基底與重算會讀的來源表（``SOURCES``），網站照常讀。代打合併會另開連線讀
+  逐打席；來源不能變，它讀到的就是核對過的那一份。任一個鎖等不到就停，資料不變。
 - 正式庫執行前，操作者要先取得主機上的寫入鎖、匯出原資料（``export_restore_2026.sql``），且不早於 2027-01-01；
   本檔不檢查這三件事。
 
-結束碼：0＝完成；1＝被擋下，資料庫未變更；3＝提交時斷線，結果不明——不得重跑，先用 ``plan`` 對照。
+結束碼：0＝完成（``check``：重寫後）；1＝被擋下，資料庫未變更；3＝提交時斷線，結果不明——不得重跑，先用 ``check`` 判定；
+``check`` 另有 4＝重寫前、5＝都不是。沒有收到輸出時一律當作 3。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import resource
 import sys
 from collections import Counter
-from hashlib import sha256
+from hashlib import md5, sha256
 from pathlib import Path
 
 import psycopg
@@ -35,6 +42,9 @@ from cpbl.models import pitcher_decisions
 
 YEAR, CAREER, KINDS = 2026, 9999, ("D", "A")
 BASES = tuple(f"{side}_splits_career_base" for side in SPLIT_COLUMNS)
+# 重算會讀、但不寫的表；測試用實際讀過的表核對這份清單。
+SOURCES = ("games", "game_livelog", "batting_gamelog", "pitching_gamelog", "pitching_game_flags", "players")
+LOCK_TIMEOUT, STATEMENT_TIMEOUT = "5s", "120s"
 PROGRAMS = (splits_calc, splits_pa_merge, pa_build, imports, pitcher_decisions)
 # 重算讀到的資料；更新時間不影響結果，所以不算。球員只取分項會用到的欄位。
 INPUTS = {
@@ -82,6 +92,15 @@ def _whole(table: str, where: str = "true") -> str:
     return f"SELECT to_jsonb(s) FROM cpbl.{table} s WHERE {where}"
 
 
+def _content(c, kind: str) -> str:
+    """四張表現存內容的指紋，不含更新時間：同樣的資料在演練庫與正式庫、第一次與再次重寫都相同。
+
+    ``export_restore_2026.sql`` 還原前用同一個算法與同樣的表順序；改這裡要一起改。
+    """
+    return md5(",".join(_mark(c, f"SELECT to_jsonb(s) - 'updated_at' FROM cpbl.{table} s WHERE {_scope(table)}", kind)
+                        for table in ("batting_splits", "pitching_splits", "batting_vs_team", "pitching_vs_team")).encode()).hexdigest()
+
+
 def observe(c, kind: str) -> dict:
     seen = {
         "programs": {module.__name__: sha256(Path(module.__file__).read_bytes()).hexdigest() for module in PROGRAMS},
@@ -89,7 +108,7 @@ def observe(c, kind: str) -> dict:
         "base": {table: _mark(c, _whole(table), kind) for table in BASES},
         "inputs": {name: _mark(c, rows, kind) for name, rows in INPUTS.items()},
     }
-    return {"plan": _sha(seen), **seen}
+    return {"plan": _sha(seen), "content": _content(c, kind), **seen}
 
 
 def _outside(c, kind: str) -> dict:
@@ -153,9 +172,10 @@ def _stale(c, kind: str) -> int:
 
 def _open(c, *, write: bool) -> None:
     c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-    c.execute("SET LOCAL lock_timeout = '5s'")
-    c.execute("SET LOCAL statement_timeout = '120s'")
-    if write:     # 取得快照之前先擋住其他寫入者；網站照常讀
+    c.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
+    c.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
+    if write:     # 取得快照之前先擋住其他寫入者；網站照常讀，重算另開的連線也只需要讀
+        c.execute(f"LOCK TABLE {', '.join(f'cpbl.{table}' for table in SOURCES)} IN SHARE MODE")
         c.execute(f"LOCK TABLE {', '.join(f'cpbl.{table}' for table in (*KEYS, *BASES))} IN SHARE ROW EXCLUSIVE MODE")
     else:
         c.execute("SET TRANSACTION READ ONLY")
@@ -165,6 +185,14 @@ def plan() -> dict:
     with conn() as c:
         _open(c, write=False)
         return {"state": "planned", "database": c.info.dbname, "kinds": {kind: observe(c, kind) for kind in KINDS}}
+
+
+def check(kind: str, before: str, after: str) -> dict:
+    _need(before != after, "fingerprints_identical")
+    with conn() as c:
+        _open(c, write=False)
+        content = _content(c, kind)
+        return {"state": {before: "before", after: "after"}.get(content, "neither"), "database": c.info.dbname, "kind": kind, "content": content}
 
 
 def apply(kind: str, planned: str, expect: str, *, show_diff: bool = False) -> dict:
@@ -180,7 +208,7 @@ def apply(kind: str, planned: str, expect: str, *, show_diff: bool = False) -> d
             except ValueError as error:
                 raise Refused("rebuild_refused", message=str(error)) from error
         changes = _changes(c, kind)
-        found = {"diff": _sha(changes), "summary": _summary(changes), **({"changes": changes} if show_diff else {})}
+        found = {"diff": _sha(changes), "summary": _summary(changes), "content": {"before": seen["content"], "after": _content(c, kind)}, **({"changes": changes} if show_diff else {})}
         _need(_outside(c, kind) == outside, "readback_outside_scope_changed", **found)
         unequal = _unequal(c, kind)
         _need(not unequal, "readback_career_not_base_plus_season", rows=unequal, **found)
@@ -204,16 +232,28 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--plan", required=True, help="演練核准的 plan 雜湊（該賽別）")
     command.add_argument("--expect", required=True, help="演練核准的差異雜湊")
     command.add_argument("--show-diff", action="store_true", help="輸出逐格差異")
+    command = commands.add_parser("check", help="唯讀：一個賽別現在是重寫前、重寫後，還是都不是")
+    command.add_argument("--kind", choices=KINDS, required=True)
+    command.add_argument("--before", required=True, help="演練核准的重寫前內容指紋")
+    command.add_argument("--after", required=True, help="演練核准的重寫後內容指紋")
     args = parser.parse_args(argv)
+    # 每條連線都要有逾時，包括重算另開的那條：別人排隊等獨占鎖時，它會排在後面，而那個人又在等本交易。
+    os.environ["PGOPTIONS"] = f"-c lock_timeout={LOCK_TIMEOUT} -c statement_timeout={STATEMENT_TIMEOUT}"
+    result: dict
     try:
-        result = plan() if args.command == "plan" else apply(args.kind, args.plan, args.expect, show_diff=args.show_diff)
+        if args.command == "plan":
+            result = plan()
+        elif args.command == "check":
+            result = check(args.kind, args.before, args.after)
+        else:
+            result = apply(args.kind, args.plan, args.expect, show_diff=args.show_diff)
     except Refused as refused:
         result = {"state": "refused", **refused.detail}
     except psycopg.Error as error:      # 等不到鎖、逾時、斷線：都在提交之前，交易已回滾
         result = {"state": "refused", "reason": "database_error", "message": f"{type(error).__name__}: {error}"}
     result["max_rss"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss      # Linux 為 KiB
     print(json.dumps(result, ensure_ascii=False, indent=1))
-    return {"planned": 0, "applied": 0, "commit_unknown": 3}.get(result["state"], 1)
+    return {"planned": 0, "applied": 0, "after": 0, "commit_unknown": 3, "before": 4, "neither": 5}.get(result["state"], 1)
 
 
 if __name__ == "__main__":
