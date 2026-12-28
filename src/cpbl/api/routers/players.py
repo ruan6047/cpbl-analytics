@@ -11,7 +11,7 @@ from cpbl import farm_championships as farm_champs
 from cpbl import head_managers, imports
 from cpbl.api import coach_history as history_reader
 from cpbl.api import staff_championships
-from cpbl.api.helpers import _dicts, _real_ip, _round
+from cpbl.api.helpers import _dicts, _ip_disp, _real_ip, _round, batting_rates, pitching_rates
 from cpbl.api.matchup_teams import (
     annotate_career_opponent_teams,
     career_team_evidence,
@@ -30,6 +30,12 @@ from cpbl.api.matchups import (
     sort_matchup_items,
 )
 from cpbl.api.response_cache import cached
+from cpbl.api.routers.trend import (
+    era_plus_raw,
+    league_batting_baseline,
+    league_era,
+    ops_plus_raw,
+)
 from cpbl.api.rows import (
     _ERA_SPLIT,
     _POS_CANON,
@@ -54,6 +60,7 @@ from cpbl.models.matchup_insights import (
     woba_line,
 )
 from cpbl.models.pitcher_decisions import official_closer_sql
+from cpbl.rounding import round_half_up
 
 router = APIRouter()
 
@@ -174,14 +181,10 @@ def player_batting(player_id: str) -> dict:
     seasons = []
     for y, teams, g, pa, ab, r, h, b2, b3, hr, rbi, sb, bb, so, tb, hbp, sf in rows:
         ab = ab or 0
-        ob_den = ab + (bb or 0) + (hbp or 0) + (sf or 0)
-        avg = round(h / ab, 3) if ab else None
-        obp = round(((h or 0) + (bb or 0) + (hbp or 0)) / ob_den, 3) if ob_den else None
-        slg = round((tb or 0) / ab, 3) if ab else None
-        ops = round(obp + slg, 3) if obp is not None and slg is not None else None
+        rates = batting_rates({"ab": ab, "h": h, "bb": bb, "hbp": hbp, "sf": sf, "tb": tb})
         seasons.append({"year": y, "teams": teams, "g": g, "pa": pa, "ab": ab, "r": r,
                         "h": h, "b2": b2, "b3": b3, "hr": hr, "rbi": rbi, "sb": sb,
-                        "bb": bb, "so": so, "avg": avg, "obp": obp, "slg": slg, "ops": ops})
+                        "bb": bb, "so": so, **rates})
     return {"player_id": player_id, "seasons": seasons}
 
 
@@ -431,11 +434,9 @@ def player_career(player_id: str) -> dict:
                        "w": int(pt["w"]), "l": int(pt["l"]), "sv": int(pt["sv"]), "hld": int(pt["hld"]),
                        "so": int(pt["so"]), "h": int(pt["h"]), "bb": int(pt["bb"]), "er": int(pt["er"]),
                        "ip": f"{outs // 3}.{outs % 3}",
-                       "winpct": round(pt["w"] / _wl, 3) if _wl else None,
-                       "era": round(pt["er"] * 9 / rip, 2) if rip else None,
-                       "whip": round((pt["bb"] + pt["h"]) / rip, 2) if rip else None,
-                       "k9": round(pt["so"] * 9 / rip, 2) if rip else None,
-                       "kbb": round(pt["so"] / pt["bb"], 2) if pt["bb"] else None}
+                       "winpct": round_half_up(pt["w"] / _wl, 3) if _wl else None,
+                       **pitching_rates(pt, rip),
+                       "kbb": round_half_up(pt["so"] / pt["bb"], 2) if pt["bb"] else None}
 
             def _pmax(idx: int):
                 cand = [(y, v) for y, v in pper.items() if v[idx]]
@@ -450,7 +451,7 @@ def player_career(player_id: str) -> dict:
                     continue
                 e = v[10] * 9 / r
                 if _pera is None or e < _pera["value"]:
-                    _pera = {"year": y, "value": round(e, 2)}
+                    _pera = {"year": y, "value": round_half_up(e, 2)}
             pbests = {"w": _pmax(2), "sv": _pmax(4), "so": _pmax(7), "era": _pera}
         # 教練團奪冠（#470）：獨立欄位，不併入上面的 championships 次數
         staff_champs = staff_championships.fetch_for_player(cur, player_id)
@@ -486,10 +487,10 @@ def player_career(player_id: str) -> dict:
     ab, h, bb, hbp, sf, tb = (tot[k] for k in ("ab", "h", "bb", "hbp", "sf", "tb"))
     od = ab + bb + hbp + sf
     career = {**{k: tot[k] for k in keys},
-              "avg": round(h / ab, 3) if ab else None,
-              "obp": round((h + bb + hbp) / od, 3) if od else None,
-              "slg": round(tb / ab, 3) if ab else None,
-              "ops": round((h + bb + hbp) / od + tb / ab, 3) if ab and od else None,
+              "avg": round_half_up(h / ab, 3) if ab else None,
+              "obp": round_half_up((h + bb + hbp) / od, 3) if od else None,
+              "slg": round_half_up(tb / ab, 3) if ab else None,
+              "ops": round_half_up((h + bb + hbp) / od + tb / ab, 3) if ab and od else None,
               "seasons": len(per)}
     # 最佳單季：HR/打點/盜壘最多、AVG/OPS 最佳（≥100 打席）
     def best(idx: int, *, rate: bool = False, minpa: int = 100):
@@ -509,7 +510,7 @@ def player_career(player_id: str) -> dict:
                 continue
             val = (h_ / ab_) if kind == "avg" else ((h_ + bb_ + hbp_) / (ab_ + bb_ + hbp_ + sf_) + tb_ / ab_)
             if out is None or val > out["value"]:
-                out = {"year": y, "value": round(val, 3)}
+                out = {"year": y, "value": round_half_up(val, 3)}
         return out
     bests = {"hr": best(6), "rbi": best(7), "sb": best(8), "avg": best_rate("avg"), "ops": best_rate("ops")}
     return {
@@ -543,14 +544,11 @@ def player_pitching(player_id: str) -> dict:
     seasons = []
     for y, teams, g, gs, w, l, sv, hld, rip, so, h, bb, er in rows:
         rip = float(rip) if rip is not None else 0.0
-        era = round((er or 0) * 9 / rip, 2) if rip else None
-        whip = round(((bb or 0) + (h or 0)) / rip, 2) if rip else None
-        k9 = round((so or 0) * 9 / rip, 2) if rip else None
+        rates = pitching_rates({"er": er, "h": h, "bb": bb, "so": so}, rip)
         outs = round(rip * 3)  # 真實局數 → 棒球 .1/.2 記法（.1=⅓、.2=⅔）
         ip_disp = f"{outs // 3}.{outs % 3}"
         seasons.append({"year": y, "teams": teams, "g": g, "gs": gs, "w": w, "l": l,
-                        "sv": sv, "hld": hld, "ip": ip_disp, "so": so,
-                        "era": era, "whip": whip, "k9": k9})
+                        "sv": sv, "hld": hld, "ip": ip_disp, "so": so, **rates})
     return {"player_id": player_id, "seasons": seasons}
 
 
@@ -789,9 +787,9 @@ def _traits_league(cur, season: int, role: str, league_cache: dict | None):
 
 def _traits_shape(me: dict | None, lg, season: int, role: str) -> dict:
     if me:
-        me["go_fo"] = round(me["go"] / me["fo"], 2) if me.get("fo") else None
+        me["go_fo"] = round_half_up(me["go"] / me["fo"], 2) if me.get("fo") else None
         if me.get("two_strike_pa"):
-            me["two_strike_k_pct"] = round(100 * me["two_strike_k"] / me["two_strike_pa"], 1)
+            me["two_strike_k_pct"] = round_half_up(100 * me["two_strike_k"] / me["two_strike_pa"], 1)
     return {"season": season, "role": role, "traits": me,
             "league": {"p_pa": float(lg[0]) if lg and lg[0] is not None else None,
                        "go_fo": float(lg[1]) if lg and lg[1] is not None else None,
@@ -850,11 +848,11 @@ def _merge_splits(rows: list[dict], role: str) -> list[dict]:
             bb, hbp, sf = g.get("bb") or 0, g.get("hbp") or 0, g.get("sac_fly") or 0
             tb, go, fo = g.get("total_bases") or 0, g.get("ground_outs"), g.get("fly_outs")
             obp_den = ab + bb + hbp + sf
-            g["avg"] = _round(h / ab, 3) if ab else None
-            g["obp"] = _round((h + bb + hbp) / obp_den, 4) if obp_den else None
-            g["slg"] = _round(tb / ab, 4) if ab else None
-            g["ops"] = _round((g["obp"] or 0) + (g["slg"] or 0), 4) if ab else None
-            g["goao"] = _round(go / fo, 2) if fo else None
+            g["avg"] = round_half_up(h / ab, 3) if ab else None
+            g["obp"] = round_half_up((h + bb + hbp) / obp_den, 4) if obp_den else None
+            g["slg"] = round_half_up(tb / ab, 4) if ab else None
+            g["ops"] = round_half_up((g["obp"] or 0) + (g["slg"] or 0), 4) if ab else None
+            g["goao"] = round_half_up(go / fo, 2) if fo else None
         else:
             outs = (g.get("inning_pitched_cnt") or 0) * 3 + (g.get("inning_pitched_div3") or 0)
             g["inning_pitched_cnt"], g["inning_pitched_div3"] = outs // 3, outs % 3
@@ -1394,20 +1392,10 @@ def _farm_season(player_id: str, season: int) -> dict:
     b = next((r for r in _batting_rows(season, "D") if r["player_id"] == player_id), None)
     p = next((r for r in _pitching_rows(season, "D") if r["player_id"] == player_id), None)
     if b:
-        ab, h, bb, hbp, sf, tb = (b.get(k) or 0 for k in ("ab", "h", "bb", "hbp", "sf", "tb"))
-        den = ab + bb + hbp + sf
-        b["avg"] = round(h / ab, 3) if ab else None
-        b["obp"] = round((h + bb + hbp) / den, 3) if den else None
-        b["slg"] = round(tb / ab, 3) if ab else None
-        b["ops"] = round((b["obp"] or 0) + (b["slg"] or 0), 3) if ab else None
-        out["batting"] = b
+        out["batting"] = {**b, **batting_rates(b)}
     if p:
-        rip = _real_ip(p.get("ip"))
-        er, hh, bbp, so = (p.get(k) or 0 for k in ("er", "h", "bb", "so"))
-        p["era"] = round(er * 9 / rip, 2) if rip else None
-        p["whip"] = round((hh + bbp) / rip, 2) if rip else None
-        p["k9"] = round(so * 9 / rip, 2) if rip else None
-        out["pitching"] = p
+        ip = float(p["ip"] or 0)  # _pitching_rows 已是真實局數，⛔ 不要再換算一次
+        out["pitching"] = {**p, "ip": _ip_disp(ip), **pitching_rates(p, ip)}
     return out
 
 
@@ -1416,6 +1404,7 @@ def player_season(player_id: str, season: int = Query(default_factory=current_se
                   kind: str = Query("A", pattern="^(A|D)$")) -> dict:
     """球員本季成績（kind=A 一軍 batting_current/pitching_current；kind=D 二軍 gamelog 彙整）。
     供個人頁成績卡；二軍選手預設採計二軍、可切換看一軍。
+    率值一律由計數現算，不用官方存值：與排行、逐年表共用算式，同一個人各頁才會相同（#532）。
     OPS+/ERA+/FIP 官網不提供，一軍於此用聯盟平均即時計算（park-neutral 標準公式）。"""
     if kind == "D":
         return _farm_season(player_id, season)
@@ -1430,15 +1419,9 @@ def player_season(player_id: str, season: int = Query(default_factory=current_se
         p = _dicts(cur)
 
         if b:
-            row = b[0]
-            cur.execute("SELECT sum(ab), sum(h), sum(bb), sum(hbp), sum(sf), sum(tb) "
-                        "FROM cpbl.batting_current WHERE year = %s", (season,))
-            ab, h, bb, hbp, sf, tb = (x or 0 for x in cur.fetchone())
-            lg_obp = (h + bb + hbp) / (ab + bb + hbp + sf) if (ab + bb + hbp + sf) else None
-            lg_slg = tb / ab if ab else None
-            o, s_ = row.get("obp"), row.get("slg")
-            if o is not None and s_ is not None and lg_obp and lg_slg:
-                row["ops_plus"] = round(100 * (float(o) / lg_obp + float(s_) / lg_slg - 1))
+            row = {**b[0], **batting_rates(b[0])}
+            row["ops_plus"] = round_half_up(
+                ops_plus_raw(row["obp"], row["slg"], *league_batting_baseline(cur, season)))
             out["batting"] = row
 
         if p:
@@ -1447,17 +1430,17 @@ def player_season(player_id: str, season: int = Query(default_factory=current_se
                         "WHERE year = %s AND ip IS NOT NULL", (season,))
             lr = cur.fetchall()
             lg_ip = sum(_real_ip(r[0]) for r in lr)
-            lg_era = sum(r[1] or 0 for r in lr) * 9 / lg_ip if lg_ip else None
+            lg_era = league_era(cur, season)
             fip_c = (lg_era - (13 * sum(r[2] or 0 for r in lr)
                               + 3 * sum((r[3] or 0) + (r[4] or 0) for r in lr)
                               - 2 * sum(r[5] or 0 for r in lr)) / lg_ip) if lg_ip and lg_era else None
-            era, rip = row.get("era"), _real_ip(row.get("ip"))
-            if lg_era and era is not None and float(era) > 0:
-                row["era_plus"] = round(100 * lg_era / float(era))
+            rip = _real_ip(row.get("ip"))
+            row.update(pitching_rates(row, rip))
+            row["era_plus"] = round_half_up(era_plus_raw(row["era"], lg_era))
             if rip and fip_c is not None:
-                row["fip"] = round((13 * (row.get("hr") or 0)
-                                    + 3 * ((row.get("bb") or 0) + (row.get("hbp") or 0))
-                                    - 2 * (row.get("so") or 0)) / rip + fip_c, 2)
+                row["fip"] = round_half_up((13 * (row.get("hr") or 0)
+                                            + 3 * ((row.get("bb") or 0) + (row.get("hbp") or 0))
+                                            - 2 * (row.get("so") or 0)) / rip + fip_c, 2)
             out["pitching"] = row
     return out
 
@@ -1507,10 +1490,10 @@ def _fielding_league(cur: Any, season: int, kind_code: str) -> dict[str, dict[st
     for pos, n, a9, dp9, tc9, fpct in cur.fetchall():
         out[_POS_ZH.get(pos, pos)] = {
             "n": n,
-            "a9": round(float(a9), 2) if a9 is not None else None,
-            "dp9": round(float(dp9), 2) if dp9 is not None else None,
-            "tc9": round(float(tc9), 2) if tc9 is not None else None,
-            "fpct": round(float(fpct), 3) if fpct is not None else None,
+            "a9": round_half_up(float(a9), 2) if a9 is not None else None,
+            "dp9": round_half_up(float(dp9), 2) if dp9 is not None else None,
+            "tc9": round_half_up(float(tc9), 2) if tc9 is not None else None,
+            "fpct": round_half_up(float(fpct), 3) if fpct is not None else None,
         }
     return out
 
@@ -1557,7 +1540,7 @@ def player_fielding(player_id: str, season: int = Query(default_factory=current_
                 den = (po or 0) + (a or 0) + (e or 0)
                 items.append({"pos": _POS_ZH.get(pos, pos), "g": g, "tc": tc, "po": po, "a": a,
                               "e": e, "dp": dp, "tp": tp, "pb": pb, "cs": cs, "sba": sba,
-                              "fpct": round(((po or 0) + (a or 0)) / den, 3) if den else None})
+                              "fpct": round_half_up(((po or 0) + (a or 0)) / den, 3) if den else None})
             return {"player_id": player_id, "scope": "career", "from_year": from_year, "items": items}
         cur.execute(
             """
@@ -1636,7 +1619,7 @@ def player_sabr(player_id: str,
             catcher = _dicts(cur)
             for r in catcher:  # 阻殺率：CS/(CS+被盜)；官方欄缺值年不算
                 att = (r.get("cs") or 0) + (r.get("sba") or 0)
-                r["cs_pct"] = round(100.0 * r["cs"] / att, 1) if r.get("cs") is not None and att else None
+                r["cs_pct"] = round_half_up(100.0 * r["cs"] / att, 1) if r.get("cs") is not None and att else None
             if catcher:
                 out["catcher"] = catcher
         else:

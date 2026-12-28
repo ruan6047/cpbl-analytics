@@ -25,6 +25,7 @@ from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.ingest.splits_calc import VENUE_OFFICIAL
+from cpbl.rounding import round_half_up
 
 router = APIRouter()
 
@@ -151,7 +152,7 @@ FROM v JOIN tot USING (acnt) JOIN cpbl.players p ON p.id = v.acnt
 
 
 def _rt(num: float, den: float, nd: int = 3) -> float | None:
-    return round(num / den, nd) if den else None
+    return round_half_up(num / den, nd) if den else None
 
 
 def _aggregate_factors(rows: list[tuple]) -> dict[str, Any]:
@@ -316,12 +317,12 @@ def venue_players(venue: str, role: str = Query("batting", pattern="^(batting|pi
             c_slg = _rt(c_tb or 0, c_ab or 0, 4)
             if ops is None or c_obp is None or c_slg is None:
                 continue
-            c_ops = round(c_obp + c_slg, 4)
+            c_ops = round_half_up(c_obp + c_slg, 4)
             items.append({"player_id": acnt, "name": name,
                           "venue_pa": pa, "venue_avg": avg, "venue_ops": ops,
                           "venue_hr": hr,
                           "career_pa": c_pa, "career_ops": c_ops,
-                          "delta_ops": round(ops - c_ops, 4)})
+                          "delta_ops": round_half_up(ops - c_ops, 4)})
         items.sort(key=lambda x: -x["delta_ops"])
     else:
         for (acnt, name, outs, bf, so, er, c_outs, c_er) in rows:
@@ -333,7 +334,7 @@ def venue_players(venue: str, role: str = Query("batting", pattern="^(batting|pi
                           "venue_ip": round(outs / 3, 1), "venue_era": era,
                           "venue_k_pct": _rt(100 * (so or 0), bf or 0, 1),
                           "career_ip": round(c_outs / 3, 1), "career_era": c_era,
-                          "delta_era": round(era - c_era, 2)})
+                          "delta_era": round_half_up(era - c_era, 2)})
         items.sort(key=lambda x: x["delta_era"])   # 越負＝該場防禦率越好
 
     return {"venue": _canon(venue), "item_name": item, "role": role,

@@ -7,8 +7,9 @@ from typing import LiteralString
 
 from fastapi import APIRouter, Query
 
-from cpbl.api.helpers import _ip_disp
+from cpbl.api.helpers import _ip_disp, batting_rates, pitching_rates
 from cpbl.api.response_cache import cached
+from cpbl.api.routers.trend import era_plus_raw, ops_plus_raw
 from cpbl.api.rows import (
     PERSONAL_CHAMPIONSHIPS_SQL,
     _batting_rows,
@@ -20,6 +21,7 @@ from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.franchises import franchise_of
 from cpbl.ingest.championships import championship_coverage, coverage_through_year
+from cpbl.rounding import round_half_up
 
 log = logging.getLogger("cpbl.api.records")
 router = APIRouter()
@@ -352,7 +354,7 @@ def postseason_records() -> dict:
             "runner_up": runner_up.get(code, 0),
             "appearances": len(years_seen.get(code, ())),
             "w": w, "l": ln, "g": g,
-            "win_pct": round(w / g, 3) if g else None,
+            "win_pct": round_half_up(w / g, 3) if g else None,
             "streak": streak[0], "streak_from": streak[1], "streak_to": streak[2],
         })
     # 依季後賽勝率排序（無出賽者殿後）；出賽年數欄可見樣本大小，誠實呈現
@@ -480,18 +482,13 @@ def batting_leaders(
     items = []
     for r in rows:
         r["pos"] = pos_map.get(r["player_id"])
-        ab, h, bb, hbp, sf, tb, pa = (r.get(k) or 0 for k in ("ab", "h", "bb", "hbp", "sf", "tb", "pa"))
+        pa, bb = r.get("pa") or 0, r.get("bb") or 0
         if pa < min_pa:
             continue
-        obp_den = ab + bb + hbp + sf
-        r["avg"] = round(h / ab, 3) if ab else None
-        r["obp"] = round((h + bb + hbp) / obp_den, 3) if obp_den else None
-        r["slg"] = round(tb / ab, 3) if ab else None
-        r["ops"] = round((r["obp"] or 0) + (r["slg"] or 0), 3) if ab else None
-        r["ops_plus"] = (round(100 * (r["obp"] / lg_obp + r["slg"] / lg_slg - 1))
-                         if lg_obp and lg_slg and r["obp"] is not None and r["slg"] is not None else None)
-        r["k_pct"] = round((r.get("so") or 0) / pa * 100, 1) if pa else None
-        r["bb_pct"] = round(bb / pa * 100, 1) if pa else None
+        r.update(batting_rates(r))
+        r["ops_plus"] = round_half_up(ops_plus_raw(r["obp"], r["slg"], lg_obp, lg_slg))
+        r["k_pct"] = round_half_up((r.get("so") or 0) / pa * 100, 1) if pa else None
+        r["bb_pct"] = round_half_up(bb / pa * 100, 1) if pa else None
         items.append(r)
     items.sort(key=lambda x: (x.get(sort) is not None, x.get(sort) or 0), reverse=True)
     return {"season": season, "sort": sort, "items": items[:limit]}
@@ -522,12 +519,9 @@ def pitching_leaders(
         ip = float(ip)
         if ip < min_ip:
             continue
-        er, h, bb, so = (r.get(k) or 0 for k in ("er", "h", "bb", "so"))
         r["ip"] = _ip_disp(ip)  # 顯示用 .1/.2 記法（era/whip/k9 仍用真實局數 ip）
-        r["era"] = round(er * 9 / ip, 2) if ip else None
-        r["whip"] = round((h + bb) / ip, 2) if ip else None
-        r["k9"] = round(so * 9 / ip, 2) if ip else None
-        r["era_plus"] = round(100 * lg_era / r["era"]) if lg_era and r["era"] and r["era"] > 0 else None
+        r.update(pitching_rates(r, ip))
+        r["era_plus"] = round_half_up(era_plus_raw(r["era"], lg_era))
         items.append(r)
     asc = sort in ("era", "whip")  # era/whip 越低越前
     present = sorted((x for x in items if x.get(sort) is not None), key=lambda x: x[sort], reverse=not asc)

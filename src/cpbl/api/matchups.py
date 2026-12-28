@@ -22,6 +22,7 @@ from cpbl.models.matchup_insights import (
     per_opportunity_variance,
     woba_line,
 )
+from cpbl.rounding import round_half_up
 
 CAREER_YEAR = 9999
 
@@ -84,7 +85,7 @@ _COUNT_FIELDS = (
 
 
 def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator else None
+    return round_half_up(numerator / denominator, 4) if denominator else None
 
 
 def aggregate_matchup_rows(
@@ -124,7 +125,7 @@ def aggregate_matchup_rows(
         item["obp"] = _rate(hits + bb + hbp, ab + bb + hbp + sf)
         item["slg"] = _rate(item["total_bases"], ab)
         item["ops"] = (
-            round(item["obp"] + item["slg"], 4)
+            round_half_up(item["obp"] + item["slg"], 4)
             if item["obp"] is not None and item["slg"] is not None
             else None
         )

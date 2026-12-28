@@ -19,6 +19,7 @@ from cpbl.db import conn
 from cpbl.franchises import FRANCHISE_MAP as _FRANCHISE
 from cpbl.franchises import franchise_of as _franchise_of
 from cpbl.models import special_records
+from cpbl.rounding import round_half_up
 
 router = APIRouter()
 
@@ -87,7 +88,7 @@ def team_eras(code: str, kind_code: str = Query("A")) -> dict:
         lo = sum(rec[(m, y)]["l"] for y in run)
         t = sum(rec[(m, y)]["t"] for y in run)
         return {"code": m, "name": name, "from": run[0], "to": run[-1],
-                "w": w, "l": lo, "t": t, "win_pct": round(w / (w + lo), 3) if w + lo else None}
+                "w": w, "l": lo, "t": t, "win_pct": round_half_up(w / (w + lo), 3) if w + lo else None}
 
     eras = []
     for m in members:
@@ -115,7 +116,7 @@ def team_eras(code: str, kind_code: str = Query("A")) -> dict:
     tw = sum(e["w"] for e in eras)
     tl = sum(e["l"] for e in eras)
     tt = sum(e["t"] for e in eras)
-    total = {"w": tw, "l": tl, "t": tt, "win_pct": round(tw / (tw + tl), 3) if tw + tl else None}
+    total = {"w": tw, "l": tl, "t": tt, "win_pct": round_half_up(tw / (tw + tl), 3) if tw + tl else None}
     # 最長連勝 / 連敗（時序）
     mw = ml = cw = cl = 0
     for res in seq:
@@ -127,7 +128,7 @@ def team_eras(code: str, kind_code: str = Query("A")) -> dict:
     def _era_name(year: int) -> str:
         return next((e["name"] for e in eras if e["from"] <= year <= e["to"]), fc)
     seasons = [{"year": y, "name": _era_name(y), "w": v["w"], "l": v["l"], "t": v["t"],
-                "win_pct": round(v["w"] / (v["w"] + v["l"]), 3)}
+                "win_pct": round_half_up(v["w"] / (v["w"] + v["l"]), 3)}
                for (cc, y), v in rec.items() if v["w"] + v["l"] >= 30]
     best = max(seasons, key=lambda s: s["win_pct"], default=None)
     worst = min(seasons, key=lambda s: s["win_pct"], default=None)
@@ -186,7 +187,7 @@ def franchises() -> dict:
         items.append({
             "code": fc, "name": names3.get(fc[:3], fc), "active": fc in active,
             "from": ys[0], "to": ys[-1], "w": w, "l": lo, "t": t,
-            "win_pct": round(w / (w + lo), 3) if w + lo else None, "eras": eras,
+            "win_pct": round_half_up(w / (w + lo), 3) if w + lo else None, "eras": eras,
         })
     items.sort(key=lambda x: (not x["active"], x["from"]))
     return {"items": items}
