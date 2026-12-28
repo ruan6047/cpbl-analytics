@@ -149,7 +149,7 @@ test("精簡卡補充行：MVP 缺值、非賽前狀態都有文字", () => {
   assert.equal(chipView({ ...g, display_status: "result_pending" }).foot, "賽果待更新");
 });
 
-test("狀態章皆有文字；開賽時刻不帶公告來源（來源在頁尾）；資料時點轉台北時間", () => {
+test("狀態章皆有文字；開賽時刻不帶公告來源（來源在頁尾）；資料時點是最近完賽日", () => {
   const g = REAL.series_section.current.games[0];
   assert.deepEqual(cardStatus(g), { text: "賽前", tone: "scheduled" });
   assert.deepEqual(cardStatus(REAL.series_section.previous!.games[0]), { text: "終場", tone: "done" });
@@ -158,8 +158,8 @@ test("狀態章皆有文字；開賽時刻不帶公告來源（來源在頁尾�
   assert.deepEqual(cardStatus({ ...g, display_status: "result_pending" }), { text: "賽果待更新", tone: "warn" });
   assert.equal(startText({ ...g, start: null }), "開賽時間本站尚未取得");
   assert.equal(startText(g), "17:05 開賽");
-  assert.equal(asOfText(REAL), "本站資料更新於 10/15 10:11");
-  assert.equal(asOfText({ as_of: { ...REAL.as_of, last_refresh_at: "2026-10-15T02:11:21+00:00" } }), "本站資料更新於 10/15 10:11");
+  assert.equal(asOfText(REAL.as_of), "資料更新至 10/12");
+  assert.equal(asOfText({ ...REAL.as_of, last_completed_game_date: null }), null, "還沒有完賽場：不顯示，不退回刷新時間");
   assert.equal(dateText(null), "日期待定");
 });
 

@@ -1152,6 +1152,17 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 | 賽況 | `/games/recent`、`/games/{sno}/live`（含 records/batter_avg/has_tracking/tracking） |
 | 紀錄室 | `/records`、`/records/championships`、`/records/postseason`、`/records/team` |
 
+**資料有沒有跟上，看這幾欄（#477）**
+
+- `/api/info` 的 `prod_sync_stalled`：有一軍場次（例行賽與季後）過了隔天中午還沒有賽果時為 `true`；`results_pending_games` 是場數，`results_pending_list` 是哪幾場（球季、賽別、場號、日期、隊名），`results_checked_at` 是判定的時刻。延賽、保留、系列分勝負後取消的場次不算。只看最近 30 天。
+- 這四欄同時出現或同時不出現。查不到、或資料庫沒有任何賽程時都不出現，端點仍回 200；背景查詢連續失敗時沿用上一份結果最多 5 分鐘，之後四欄拿掉、`status` 變 `maintenance`。所以「清單是空的」就是算過、一場都不缺；「沒有清單」是不知道。
+- 缺不缺只在這裡判定。schedule-watchdog 與 GitHub 的 `Results check` 都讀這幾欄，不要在別處再寫一份判準。
+- `/api/info` 的 `prod_sync_last_at`、`prod_sync_age_hours`：來自 `refresh_log` 的 `prod-sync` 成功標記。
+- `/api/info` 的 `last_refresh`：`refresh_log` 所有成功列（不限 scope）的最大時間。`/api/v1/daily/summary` 的 `freshness.last_refresh`：`refresh_log` 最新一列（不限 scope，含失敗）。
+- 上面這幾欄在 2026-12-27 實測都是同一筆 2026-10-30 的 `prod-sync`：VPS 與樹莓派的更新沒有寫正式庫的這張表。不能拿來判斷新舊，首頁不顯示。
+- `/api/v1/daily/summary` 的 `freshness.coverage`：首頁用這一格，沒有中午的寬限，當晚確認打完還沒入庫就會提示。`status` 是 `unknown`（官方狀態查不到，無法確認）時首頁不提示，要從 API 看。
+- 這些欄位只看得到缺賽果。逐球、打席、分項、進階數據、SABR、二軍停更都看不出來。
+
 ### 本季 [current season]（#490）
 
 - **唯一規則在 `src/cpbl/api/season.py`**：一軍例行賽（`kind_code='A'`）某年的首場日到了（台北日期）才換到那一年；首場日＝該年

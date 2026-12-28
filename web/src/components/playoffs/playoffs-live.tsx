@@ -145,9 +145,10 @@ export function PlayoffsLive({ initial, year, game, series = null, yearParam = n
     [tabIds],
   );
 
+  const asOf = overview ? asOfText(overview.as_of) : null;
   return (
     <div className={PLAYOFFS_LIVE_CLASS}>
-      <SectionTitle as="h1" date={year} meta={overview ? <span data-as-of>{asOfText(overview)}</span> : undefined}>
+      <SectionTitle as="h1" date={year} meta={asOf ? <span data-as-of>{asOf}</span> : undefined}>
         季後賽
       </SectionTitle>
       <div>
