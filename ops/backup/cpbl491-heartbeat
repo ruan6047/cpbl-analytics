@@ -1,0 +1,57 @@
+#!/bin/bash
+# VPS 與樹莓派共用的停擺通知（#491）。裝在 /usr/local/sbin/cpbl491-heartbeat，由同名計時器每小時跑。
+# 先在磁碟寫一個小檔並同步，成功才報平安：記憶卡變唯讀時主機常常還活著，只送心跳會一直報平安。
+# 樹莓派（有 cpbl491-pi）另外每天一次比對映像檔指紋；映像檔狀態剛變過時，下一個整點輪次就重比。
+# ping 網址只從 root 專屬檔案讀，經標準輸入交給 curl，不進參數、不進日誌。
+set -uo pipefail
+umask 077
+
+ETC=/etc/cpbl491
+STATE=/var/lib/cpbl491
+PAUSE=/dev/shm/cpbl491-pause   # 測試用暫停旗標：任何人可建、重開機消失；暫停只會讓通知響，不會藏住故障
+PI=/usr/local/sbin/cpbl491-pi
+
+send() {  # $1＝alive／image；$2＝空字串（成功）或 /fail
+  local url=""
+  read -r url < "$ETC/$1.url"
+  if ! [[ "$url" =~ ^https://hc-ping\.com/[0-9a-f-]{36}$ ]]; then
+    echo "$1：$ETC/$1.url 缺少或格式不對" >&2
+    return 1
+  fi
+  if printf 'url = "%s%s"\n' "$url" "$2" | curl -fs --max-time 10 --retry 3 -o /dev/null -K - 2>/dev/null; then
+    echo "$1${2:-/success}：已送出"
+  else
+    echo "$1${2:-/success}：沒送出去" >&2
+    return 1
+  fi
+}
+
+if [ -e "$PAUSE" ]; then
+  echo "暫停中（$PAUSE 存在），不送任何通知"
+  exit 0
+fi
+
+rc=0
+if date +%s > "$STATE/probe" && sync "$STATE/probe"; then
+  send alive "" || rc=1
+else
+  echo "寫檔測試失敗" >&2
+  send alive /fail
+  exit 1
+fi
+
+if [ -x "$PI" ]; then
+  today="$(date +%F)"
+  checked=""
+  [ -f "$STATE/image-checked" ] && read -r checked < "$STATE/image-checked"
+  if [ "$checked" != "$today" ] || [ "$STATE/image-fingerprint" -nt "$STATE/image-checked" ]; then
+    result=""
+    "$PI" check || result=/fail
+    if send image "$result"; then
+      echo "$today" > "$STATE/image-checked" || rc=1
+    else
+      rc=1
+    fi
+  fi
+fi
+exit "$rc"

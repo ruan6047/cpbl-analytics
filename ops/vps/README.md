@@ -15,6 +15,7 @@
 - 冠軍補列與賽前看點都不屬 #393 lane（`/var/lib/cpbl393-*`、`cpbl393-*` timer），也不登記在 `scripts/schedule-registry.json`
   （該表只描述 Mac launchd job，由 `scripts/schedule_watch.py` 以 plist 對帳）。
 - 靜態契約測試：`tests/test_champion_autofill_units.py`、`tests/test_pregame_publish_entry.py`。
+- VPS 停擺通知（#491）的單元檔在 [`ops/backup/`](../backup/README.md)，不在本目錄。
 
 ## 賽季寫入 lane（`season-lane/`，#393 建立、#478 納入版控）
 

@@ -1,0 +1,204 @@
+#!/usr/bin/python3 -IB
+"""樹莓派映像檔的 root 端指令（#491）。裝在 /usr/local/sbin/cpbl491-pi，root 擁有、0755。
+
+只接受一個固定子指令，沒有其他參數、不讀環境變數、不經 shell：
+  image       把整張記憶卡壓縮後寫到標準輸出，報告寫到標準錯誤（退出碼 75＝現在不能做，狀態沒動）
+  invalidate  把「上次映像檔的指紋」作廢
+  check       比對指紋；0＝相同，其他＝不同或無法確認（只給 cpbl491-heartbeat 用，不在 sudoers 內）
+
+指紋判準：重灌後要靠它才能讓排程照原樣跑起來的，算；每天自己會變、或由正式庫補得回來的，不算。
+SSH 金鑰與設定檔只取雜湊併入總指紋，個別雜湊不輸出。
+"""
+
+import hashlib
+import mmap
+import os
+import signal
+import stat
+import subprocess
+import sys
+import zlib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+DEVICE = Path("/dev/mmcblk0")
+SYSFS = Path("/sys/block/mmcblk0")
+STATE = Path("/var/lib/cpbl491/image-fingerprint")
+UNITS = Path("/etc/systemd/system")
+SBIN = Path("/usr/local/sbin")
+SOURCE_ETC = Path("/etc/cpbl393-source")
+HOME = Path("/home/ruan")
+CRONTAB = Path("/var/spool/cron/crontabs/ruan")
+SYSTEMCTL = "/usr/bin/systemctl"
+# 整顆裝置與分割區的頁面快取是分開的，根目錄掛著時整顆裝置的快取不會自動清掉；
+# 不繞過快取的話，第二次讀卡會讀到第一次留下的舊內容，雜湊還會前後一致而看不出來。
+READ_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECT", 0)
+
+UNIT_PREFIXES = ("cpbl393-", "cpbl491-")
+# /home/ruan 下 cpbl 目錄的排除清單（#491 WP0 實測每天會變的，加上可由正式庫取得的備份）。
+SKIP_TOP = {"cpbl393-backups"}
+SKIP_SECOND = {"pgdata", "socket", "feature-state", "logs", "www-supply"}
+TAIPEI = timezone(timedelta(hours=8))
+
+
+def _raise(error):
+    raise error
+
+
+def _walk(root, skip=()):
+    """列出 root 下所有非目錄項目（不跟隨連結）；skip 只排除第一層的目錄名。"""
+    for top, dirs, files in os.walk(root, onerror=_raise):
+        base = Path(top)
+        dirs[:] = [d for d in dirs if d != "__pycache__" and not (base == root and d in skip)]
+        yield from (base / name for name in files)
+        yield from (base / name for name in dirs if (base / name).is_symlink())
+
+
+def _sha256(path):
+    # O_NOFOLLOW／O_NONBLOCK：ruan 可寫的目錄裡就算被換成連結或 FIFO，也不會被帶走或卡住。
+    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _entry(path, content=False):
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        return f"{str(path)!r} link {os.readlink(path)!r}"
+    if content and stat.S_ISREG(info.st_mode):
+        return f"{str(path)!r} sha256 {_sha256(path)}"
+    return f"{str(path)!r} {info.st_size} {info.st_mtime_ns}"
+
+
+def _unit_entries():
+    return [p for p in _walk(UNITS)
+            if any(part.startswith(UNIT_PREFIXES) for part in p.relative_to(UNITS).parts)]
+
+
+def fingerprint():
+    lines = [_entry(p, content=True) for p in _unit_entries()]
+    lines += [_entry(p, content=True) for p in SBIN.glob("cpbl491-*")]
+    lines += [_entry(p, content=True) for root in (SOURCE_ETC, HOME / ".ssh") for p in _walk(root)]
+    if CRONTAB.exists():
+        lines.append(_entry(CRONTAB, content=True))
+    for top in HOME.iterdir():
+        if not top.name.lstrip(".").startswith("cpbl") or top.name in SKIP_TOP:
+            continue
+        if top.is_symlink() or not top.is_dir():
+            lines.append(_entry(top))
+        else:
+            lines += [_entry(p) for p in _walk(top, SKIP_SECOND)]
+    return hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
+
+
+def in_blackout(now):
+    minute = now.hour * 60 + now.minute
+    return 595 <= minute < 705 or (now.weekday() == 0 and 780 <= minute < 870)
+
+
+def systemctl(*args):
+    return subprocess.run([SYSTEMCTL, *args], capture_output=True, text=True, timeout=30)
+
+
+def busy_reason():
+    if in_blackout(datetime.now(TAIPEI)):
+        return "排程時段內（每日 09:55–11:45、週一另加 13:00–14:30）"
+    running = systemctl("list-units", "--plain", "--no-legend",
+                        "--state=active,activating,deactivating,reloading", "cpbl393-*.service")
+    if running.returncode != 0 or running.stdout.strip():
+        return "cpbl393 服務正在執行，或查不到服務狀態"
+    return None
+
+
+def write_state(value):
+    temporary = STATE.with_suffix(".tmp")
+    with open(temporary, "w") as handle:
+        handle.write(value + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, STATE)
+
+
+def read_state():
+    return STATE.read_text().strip() if STATE.exists() else ""
+
+
+def report(line):
+    print(f"cpbl491 {line}", file=sys.stderr, flush=True)
+
+
+def report_baseline():
+    """排程基準：還原後逐項比對用。"""
+    for path in sorted(_unit_entries()):
+        name = path.relative_to(UNITS)
+        report(f"unit {name} " + (f"-> {os.readlink(path)}" if path.is_symlink() else _sha256(path)))
+        if path.suffix == ".timer" and path.parent == UNITS and not path.is_symlink():
+            calendars = [line.split("=", 1)[1] for line in path.read_text().splitlines()
+                         if line.startswith("OnCalendar=")]
+            report(f"timer {name} {systemctl('is-enabled', path.name).stdout.strip()} {' ; '.join(calendars)}")
+
+
+def send_device():
+    digest, total = hashlib.sha256(), 0
+    packer = zlib.compressobj(1, zlib.DEFLATED, 31)  # 31＝gzip 格式
+    out = sys.stdout.buffer
+    buffer = mmap.mmap(-1, 8 << 20)  # O_DIRECT 需要對齊的緩衝區
+    device = os.open(DEVICE, READ_FLAGS)
+    size = os.lseek(device, 0, os.SEEK_END)
+    os.lseek(device, 0, os.SEEK_SET)
+    while total < size and (count := os.readv(device, [buffer])):
+        digest.update(memoryview(buffer)[:count])
+        out.write(packer.compress(memoryview(buffer)[:count]))
+        total += count
+    out.write(packer.flush())
+    out.flush()
+    if total != size:
+        raise RuntimeError(f"只讀到 {total} bytes，裝置是 {size} bytes")
+    return total, digest.hexdigest()
+
+
+def image():
+    if sys.stdout.isatty():
+        raise RuntimeError("標準輸出是終端機；請改用 Mac 的 scripts/pi_image.sh")
+    if reason := busy_reason():
+        print(f"cpbl491-pi: 現在不能做：{reason}", file=sys.stderr)
+        return 75
+    current = fingerprint()
+    try:
+        write_state(current)  # 先寫再讀卡：映像檔內含的狀態才會與它自己相符
+        report(f"fingerprint={current}")
+        report_baseline()
+        os.sync()
+        total, digest = send_device()
+        if reason := busy_reason():
+            raise RuntimeError(f"讀卡期間撞上排程：{reason}")
+        parts = sorted(SYSFS.glob(SYSFS.name + "p*"))
+        report("partitions=" + ",".join(
+            f"{(p / 'start').read_text().strip()}:{(p / 'size').read_text().strip()}" for p in parts))
+        report(f"device_bytes={total}")
+        report(f"sha256={digest}")
+        report("end")
+    except BaseException:
+        write_state("invalid")
+        raise
+    return 0
+
+
+def main(argv):
+    if len(argv) != 1 or argv[0] not in ("image", "invalidate", "check"):
+        print("用法：cpbl491-pi image|invalidate|check", file=sys.stderr)
+        return 64
+    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(number, lambda *_: sys.exit(1))
+    if argv[0] == "image":
+        return image()
+    if argv[0] == "invalidate":
+        write_state("invalid")
+        return 0
+    return 0 if read_state() == fingerprint() else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as error:
+        sys.exit(f"cpbl491-pi: {type(error).__name__}: {error}")
