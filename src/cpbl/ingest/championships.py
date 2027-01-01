@@ -45,8 +45,8 @@ AUTOFILL_ENV = "CPBL_CHAMPION_AUTOFILL"
 AUTOFILL_OFF = "off"
 BOX_URL = "https://www.cpbl.com.tw/box?year={year}&KindCode={kind}&gameSno={sno}"
 TEAM_PAGE_URL = "https://www.cpbl.com.tw/team/index?teamNo={code}"
-#: #469 首次執行寫入 2026 那列時用的來源與備註。程式不再寫這兩個值，但 ⛔ 不得刪改：Runbook 的 #469 回復程序
-#: 與 ``tests/test_champion_autofill_runbook_sql.py`` 靠它辨識那一列。
+#: #469 首次執行寫入 2026 那列時用的來源與備註。程式不再寫這兩個值，但 ⛔ 不得刪改：回復 2026 那筆
+#: 寫入時靠它辨識那一列。
 MANAGER_NOTE = "自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）"
 HEAD_MANAGERS_URL = ("https://github.com/ruan6047/cpbl-analytics/blob/main/"
                      "src/cpbl/resources/head_managers.json")
