@@ -1,7 +1,6 @@
 # CPBL 內部就緒探針契約（#332）
 
-> 消費者：PersonalWebsite #63 的 Compose healthcheck／腳本。本檔只描述 CPBL 產生的訊號；
-> 接線、部署與主站門檻由 #63 負責。公開 `/healthz`、`/api/info` 的 HTTP 200 降級契約不變，
+> 由 `ops/deploy/compose.yml` 的 healthcheck 與部署流程使用（Runbook §7.3）。公開 `/healthz`、`/api/info` 的 HTTP 200 降級契約不變，
 > 本探針**不是**公開端點，也不新增 HTTP 路由或 port。
 
 ## 1. 呼叫

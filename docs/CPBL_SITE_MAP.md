@@ -13,7 +13,7 @@
 | 技術棧 | Vue SPA + ASP.NET MVC（AJAX action） | Next.js App Router（RSC 串流） |
 | 反爬 | **HiNet CDN Anti-DDoS JS 挑戰**（2026-06 起；純 httpx 回 428） | 無挑戰（純 httpx 可用）；部分 API 經 gated proxy |
 | 我方 client | **Playwright**（`ingest/_browser.py` 單例 session） | httpx 直連 |
-| IP 限制 | VPS 機房 IP 被擋（404）→ **只能本機爬** | 台灣住宅 IP 正常 |
+| IP 限制 | 機房 IP 被擋（404）→ 只能從住宅 IP 抓（正式用樹莓派） | 台灣住宅 IP 正常 |
 | token | 三種（見 §3） | 無 token |
 
 ---
@@ -35,7 +35,7 @@
 
 **操作紅線**：CLI 整輪失敗時**勿立刻重跑**——連續冷啟動會讓 HiNet 節流升級成
 「token 時好時壞→fetch 全掛→重定向迴圈」的惡化循環。**先冷卻 15–20 分鐘**再單次重試。
-**排程紅線**：每日自動爬掛 **10:10 白天時段**，勿排深夜/凌晨（深夜加嚴，見下）。
+**排程紅線**：自動爬放 **10:10 白天時段**（樹莓派），勿排深夜/凌晨（深夜加嚴，見下）。
 **斷路器**（2026-07-04 起）：批次迴圈（fighting/detail）連續 3 位選手失敗即拋錯中止
 整輪（`_browser.check_circuit`，門檻 `CPBL_SCRAPE_CIRCUIT` 可調）——單人偶發失敗照舊
 略過，連續失敗＝節流訊號，不再讓剩餘名單持續打站。
@@ -92,7 +92,7 @@
   - #357 對照：`~/.wf-evidence/cpbl-analytics/357/exec-wp1/fetch-log.jsonl`（sha256
     `595909ba9473e634d8e40bc1022fe3f00df60b588a4d4446cc78456ca1d08fb2`，3,905 場完成）。
 
-依賴：`uv sync --group scrape && uv run playwright install chromium`（只在本機）。
+依賴：`uv sync --group scrape && uv run playwright install chromium`（本機開發用；樹莓派另裝）。
 
 ### 深度封鎖狀態（2026-07-04 凌晨實測，重要）
 
@@ -156,14 +156,7 @@
 > 這兩欄**沒有公布時刻**：`fetched_at`／`last_seen_at` 只是本站觀測時刻，⛔ 不可當官方公布時刻。
 > 與 stats 單場 API `Pitchers[]`（START 後才出現、不可倒推先發，Runbook §3）是不同來源。
 
-> ⚠️ `cpbl_season_backfill.py` **已壞**（遺留）：仍以舊 httpx 簽名呼叫
-> `_teamscore_token(client)`，但 `cpbl_stats` 遷移 Playwright 後簽名已改為無參數，
-> 一執行即 TypeError。要再用（回填 opendata 未涵蓋年份）須先改接 `_browser` 版 helpers。
-
-### 進階站 stats.cpbl.com.tw（httpx 直連，無挑戰）
-
-| 模組 | endpoint | 解析 | 改版訊號 |
-|---|---|---|---|
+---|---|---|---|
 | `cpbl_advanced` | GET `/api/proxy/v1/leaderboards/{pr-table,exit-velocity,batted-ball,pitch-tracking}` | 官方 JSON；以 `searchType=batter|pitcher`、`gameKind`、`year` 查詢。⚠️ `pitch-tracking` 一人多個 `PitchType`，不得只按 acnt 壓平 | HTTP 非 200／natural key 重複或 schema 變 |
 | `cpbl_pitch_tracking`（logs 路徑） | GET `/api/proxy/v1/players/logs`（**公開 JSON API**） | `Data.Logs[].Trackman.{Play,Pitch,Hit}`；`Trackman=null`＝該筆沒有 TrackMan，不收；單筆 null 不足以證明整場／球場無設備 | HTTP 非 200 / schema 變 |
 | `cpbl_pitch_tracking`（單場路徑，`scrape_game_pitches`） | GET `/api/proxy/v1/games/{year}-{kind}-{sno}` | `Data.Game.LiveLog[]`；每筆與 logs 逐球**同 schema**（同欄位名＋同 `Trackman.{Play,Pitch,Hit}` 巢狀），故共用同一 pure parser。牽制／換投／暫停等非投球事件 `Trackman=null`，同樣不收 | HTTP 非 200 / schema 變 |
@@ -195,8 +188,8 @@
 |---|---|---|
 | `/api/proxy/v1/players/logs` | ✅ 已爬（`cpbl_pitch_tracking`） | 逐球 TrackMan；支援 kindCode A/C/D/E |
 | `/api/proxy/v1/players/{acnt}` | ⬜ | 只回 bio（Basic：身高體重／異動 Rmk／守位）；個人進階彙總改由 leaderboard JSON API 取得，不再依賴 player page RSC |
-| `/api/proxy/v1/games/{year}-{kind}-{sno}` | ✅ 完賽逐球已落地（`cpbl_pitch_tracking.scrape_game_pitches`，Gate 1-2）；`LIVE-GAME-BACKEND1` live shadow 進行中 | 單場物件 `Data.Game`：隊伍／狀態／投手線／`LiveLog[]`；`LiveLog[]` 每筆與 logs 逐球同 schema。2026-A-99 完賽逐球實測與逐投手 logs **逐列等價**（32 場 8992 列 0 差異）；Gate 3 bootstrap（2026-07-24，近 5 天窗口 6 場、1184 列）對正式 `pitch_tracking` 亦 0 差異。2026-07-26 三場 `START` 實測 `LiveLog` 可隨賽況增加，stats 一度領先 www 2 事件並於約 10 秒後追平；三場賽中非空 TrackMan 均為 0（⚠️ **已過時**：2026-09-07 20:07:49 賽中實抓 A-304 140 球、A-306 141 球，與當時 LiveLog 140／134 列同步——賽中 TrackMan 可用，見記憶 pitch-tracking-venue-coverage）。完賽後 A-223 已有 249 球，A-224／225 仍為 0，故 `final + 0` 仍只可判 pending。2026-A-226～228 的 T-30h／T-90m／T-60m／T-30m 觀測未出現獨立 probable starter key；兩隊 `Pitchers[]` 皆只在 `START` 後非空並帶 box 統計，不得由 `RoleType=先發` 倒推為預告先發。 2026-09-23 實抽 `Data.Game` 頂層：`GameId`／`SkipTrackman`／`GameStatus`／`Visiting`・`Home`（`Team`、`Score`、`AccumulationScore`、`HittingCnt`、`ErrorCnt`、`Hitters[]`、`Pitchers[]`、`InningScore[]`）／`Field`／`KindCode`／`GameSno`／`PreExeDate`／`Week`／`InningSeq`／`VisitingHomeType`／`LiveLog[]`／`WinningPitcher`／`LoserPitcher`／`Closer`／`MVP`／`Referee[]`。`Pitchers[]` 每人帶 `IsSaveOK`／`IsSaveFail`（字串 `'0'`／`'1'`，⚠️ 以 truthy 判斷會全部成立；已由 `scrape_game_pitches` 同請求寫入 `pitching_game_flags`，migration 073）、`RoleType`（先發／中繼／最後一任）、`ReliefPointCnt`；近 20 場（A-324～343）救援成功 6 次、失敗 5 次。⚠️ 對帳兩表時 `real`(float4) 欄位與 shadow 全精度 float64 值須先做 float4 round-trip再比對，否則儲存精度截斷會讓每列都假陽性不一致。 |
-| `/api/proxy/v1/games/schedule` | ✅ Gate 3 shadow、隔離 live observer 與 live worker 使用 | `kindCode`＋`year`＋`month`；回 `Data.Games[]`，單筆含 `GameId`（`"{year}-{kind}-{sno}"`）、`GameStatus`、`SkipTrackman`、`KindCode`、`GameSno`、`PreExeDate`、`Visiting/Home.Score`、`Field.Abbe`、勝敗投／裁判等。`SkipTrackman=true` 只可作單向 skip 證據，false 不保證資料完整。**`GameStatus` 已實測值域：`FINISHED`／`SCHEDULED`／`POSTPONED`（延期）／`RESERVED`（保留賽）／`START`（進行中；2026-07-26 三場一軍例行賽）**；`START` 必須依 raw status 判定，0-0 仍可能已開賽。`RESERVED` 與 `SCHEDULED` 皆 `Score` 恆 0-0、`WinningPitcher=null`，**不能用比分分辨，只能看 `GameStatus`**。⚠️ **同一 `GameSno` 可能在月回應內出現多筆**（延期/保留賽改期各留一筆歷史記錄，`PreExeDate` 不同；實測 `2026-A-151`：`POSTPONED@06-09`→`RESERVED@06-25`→`FINISHED@06-28` 三筆並存），需以最新 `PreExeDate` 者為現況判定，不可用 `{GameSno: row}` 直接覆寫（覆寫順序取決於 API 回傳序，可能讓 FINISHED 被舊記錄蓋掉）。 |
+| `/api/proxy/v1/games/{year}-{kind}-{sno}` | ✅ 完賽逐球已落地（`cpbl_pitch_tracking.scrape_game_pitches`，Gate 1-2）；賽中由 live worker 讀取 | 單場物件 `Data.Game`：隊伍／狀態／投手線／`LiveLog[]`；`LiveLog[]` 每筆與 logs 逐球同 schema。2026-A-99 完賽逐球實測與逐投手 logs **逐列等價**（32 場 8992 列 0 差異）；Gate 3 bootstrap（2026-07-24，近 5 天窗口 6 場、1184 列）對正式 `pitch_tracking` 亦 0 差異。2026-07-26 三場 `START` 實測 `LiveLog` 可隨賽況增加，stats 一度領先 www 2 事件並於約 10 秒後追平；三場賽中非空 TrackMan 均為 0（⚠️ **已過時**：2026-09-07 20:07:49 賽中實抓 A-304 140 球、A-306 141 球，與當時 LiveLog 140／134 列同步——賽中 TrackMan 可用，見記憶 pitch-tracking-venue-coverage）。完賽後 A-223 已有 249 球，A-224／225 仍為 0，故 `final + 0` 仍只可判 pending。2026-A-226～228 的 T-30h／T-90m／T-60m／T-30m 觀測未出現獨立 probable starter key；兩隊 `Pitchers[]` 皆只在 `START` 後非空並帶 box 統計，不得由 `RoleType=先發` 倒推為預告先發。 2026-09-23 實抽 `Data.Game` 頂層：`GameId`／`SkipTrackman`／`GameStatus`／`Visiting`・`Home`（`Team`、`Score`、`AccumulationScore`、`HittingCnt`、`ErrorCnt`、`Hitters[]`、`Pitchers[]`、`InningScore[]`）／`Field`／`KindCode`／`GameSno`／`PreExeDate`／`Week`／`InningSeq`／`VisitingHomeType`／`LiveLog[]`／`WinningPitcher`／`LoserPitcher`／`Closer`／`MVP`／`Referee[]`。`Pitchers[]` 每人帶 `IsSaveOK`／`IsSaveFail`（字串 `'0'`／`'1'`，⚠️ 以 truthy 判斷會全部成立；已由 `scrape_game_pitches` 同請求寫入 `pitching_game_flags`，migration 073）、`RoleType`（先發／中繼／最後一任）、`ReliefPointCnt`；近 20 場（A-324～343）救援成功 6 次、失敗 5 次。⚠️ 對帳兩表時 `real`(float4) 欄位與 shadow 全精度 float64 值須先做 float4 round-trip再比對，否則儲存精度截斷會讓每列都假陽性不一致。 |
+| `/api/proxy/v1/games/schedule` | ✅ live worker 使用 | `kindCode`＋`year`＋`month`；回 `Data.Games[]`，單筆含 `GameId`（`"{year}-{kind}-{sno}"`）、`GameStatus`、`SkipTrackman`、`KindCode`、`GameSno`、`PreExeDate`、`Visiting/Home.Score`、`Field.Abbe`、勝敗投／裁判等。`SkipTrackman=true` 只可作單向 skip 證據，false 不保證資料完整。**`GameStatus` 已實測值域：`FINISHED`／`SCHEDULED`／`POSTPONED`（延期）／`RESERVED`（保留賽）／`START`（進行中；2026-07-26 三場一軍例行賽）**；`START` 必須依 raw status 判定，0-0 仍可能已開賽。`RESERVED` 與 `SCHEDULED` 皆 `Score` 恆 0-0、`WinningPitcher=null`，**不能用比分分辨，只能看 `GameStatus`**。⚠️ **同一 `GameSno` 可能在月回應內出現多筆**（延期/保留賽改期各留一筆歷史記錄，`PreExeDate` 不同；實測 `2026-A-151`：`POSTPONED@06-09`→`RESERVED@06-25`→`FINISHED@06-28` 三筆並存），需以最新 `PreExeDate` 者為現況判定，不可用 `{GameSno: row}` 直接覆寫（覆寫順序取決於 API 回傳序，可能讓 FINISHED 被舊記錄蓋掉）。 |
 | `/api/proxy/v1/games/schedule/{YYYY-MM-DD}` | ⬜（與月賽程重疊，低價值） | 2026-09-23 新發現：單日賽程，一次回當日一二軍全部場次（2026-09-22 → 5 場），單筆欄位同月賽程並多 `Week`／`InningSeq`／`VisitingHomeType`。路徑參數只接受 `YYYY-MM-DD`，帶 `GameId` 或 `YYYYMMDD` 回 404。 |
 | `/api/proxy/v1/leaderboards/pr-table` | ✅ `cpbl_advanced` | 官方 PR 排行榜（各進階指標全聯盟百分位表） |
 | `/api/proxy/v1/leaderboards/exit-velocity` | ✅ `cpbl_advanced` | 擊球初速排行 |
@@ -252,7 +245,7 @@ robots.txt/sitemap.xml 被挑戰擋（307）；以下是 `/schedule` 頁導覽�
 
 | 參數 | 值域 | 佐證 |
 |---|---|---|
-| `kindCode` / `KindCode` | `A` 一軍例行（1990–）/ `C` 總冠軍賽（1990–）/ `D` 二軍例行（2005–）/ `E` 季後挑戰賽（1998–） | games 表 13,411 列實資料；⚠️待實測：官網下拉是否還有明星賽等其他值 |
+| `kindCode` / `KindCode` | `A` 一軍例行（1990–）/ `C` 總冠軍賽（1990–）/ `D` 二軍例行（2005–）/ `F` 二軍總冠軍賽 / `E` 季後挑戰賽（1998–） | games 表 13,411 列實資料；⚠️待實測：官網下拉是否還有明星賽等其他值 |
 | `SeasonCode` | `0` 全季 / `1` 上半季 / `2` 下半季 | standings 頁「上/下半季」分頁即此參數 |
 | `Position`（teamscore 分頁） | `01` 打擊 / `02` 投球 / `03` 守備 | `cpbl_stats` 三個 fetch |
 | `position`（apart） | `01` 打者 / `02` 投手 | `cpbl_player_detail` |
@@ -303,8 +296,7 @@ robots.txt/sitemap.xml 被挑戰擋（307）；以下是 `/schedule` 頁導覽�
 | getgamedatas 回 500 | 用錯 token 型態（B 代 A） | 檢查是否誤用 hidden-input token |
 | `Success=false` 或空 GameDatas | 參數格式變（calendar/kindCode） | 開瀏覽器 DevTools 看官網自己怎麼發 |
 | stats.cpbl `_summary_object` 抓不到 | RSC payload 結構變 | dump `__next_f` 串接結果，重找 `wobaPr` 錨點所在物件 |
-| VPS 上全部 404 | 機房 IP 被擋（**非改版**） | 正常現象；只能本機爬（記憶 `data-sync-local-to-prod`） |
-| `exit=127`（launchd 每日爬） | 本機 DB 容器沒開（OrbStack 未啟動） | 起 OrbStack + `docker compose up -d db` |
+| VPS 上全部 404 | 機房 IP 被擋（**非改版**） | 正常現象；改由住宅 IP 抓 |
 
 **dump 頁面快速指令**（診斷用，寫進 scratchpad 勿入 repo）：
 
@@ -319,6 +311,6 @@ open("/tmp/dump.html", "w").write(html)
 ## 6. 與其他文件的分工
 
 - 本檔：**官網結構事實**（endpoint/token/解析錨點/改版排查）。
-- `docs/AI_RUNBOOK.md`：操作流程（跑哪個 CLI、同步生產、每日排程）。
-- `CLAUDE.md`：準則紅線（為什麼）；爬蟲細節一律指向本檔。
+- `docs/AI_RUNBOOK.md`：操作流程（跑哪個 CLI、更新與部署）。
+- `AGENTS.md`：準則紅線（為什麼）；爬蟲細節一律指向本檔。
 - 各 `ingest/*.py` docstring：該模組的最小契約摘要（與本檔衝突時以實測為準並回修）。

@@ -32,7 +32,7 @@ log 含逐場抓取細節與 URL，體積大且每日產生；入版控會讓 re
 - **原始檔**：`logs/refresh-20260810-101000.log`（未入版控）
   - SHA-256：`bdee890aee5f706071b8c0d07dadf333caa0d89164e40d075804295aa440cae0`
   - 大小：7,879 bytes；mtime `2026-08-10T11:50:37+0800`
-- **被誰引用**：`ROADMAP.md` §0 目標 2、附錄
+- **被誰引用**：`ROADMAP.md` §0 目標 2
 - **相關卡**：`OPS-SCHEDULE-FAILURE-BLIND1`（#132）
 
 ## INC-2026-08-10-B｜週跑 box 深度重抓：31 場靜默漏抓而 exit 0
@@ -58,7 +58,7 @@ log 含逐場抓取細節與 URL，體積大且每日產生；入版控會讓 re
     215 bytes，`{"result":"failed","exit_code":1,...}`
 - **旁證**（獨立於 log，任何人可即時複核，但**只反映當下值、會被下次執行覆寫**）：
   `launchctl list com.cpbl.weekly-box-revisions` → `LastExitStatus = 256`（＝ exit 1）
-- **被誰引用**：`ROADMAP.md` §0 目標 2、附錄
+- **被誰引用**：`ROADMAP.md` §0 目標 2
 - **相關卡**：`DATA-BOX-DEEP-SILENT-FAIL1`（#131）、`OPS-SCHEDULE-FAILURE-BLIND1`（#132）
 
 ## INC-2026-08-13-A｜`2026/D/97` 續賽後 PA 衍生表未重建
@@ -77,8 +77,7 @@ log 含逐場抓取細節與 URL，體積大且每日產生；入版控會讓 re
   ```
 
   ⚠️ **DB 會變**：補建之後此查詢即不再重現當時狀態。屆時以本條記錄為準。
-- **被誰引用**：`ROADMAP.md` §1 L1、§3、附錄
-- **相關卡**：**尚未開卡**
+- **相關卡**：[#134](https://github.com/ruan6047/cpbl-analytics/issues/134)（2026-08-20 完成）
 
 ## INC-歷史｜本檔建立前的兩起，僅存二手記述
 

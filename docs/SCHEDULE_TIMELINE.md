@@ -99,7 +99,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 - **選這個時刻的理由**：固定間隔觀測；`services` 只有在 Mac 完全醒著、兩次觀測之間沒睡、連續確認時才送 `/fail`，所以 Mac 睡著不誤報（registry `.alert.note`）。
 - **資源足跡**：不取 refresh lock、不連 DB、不動容器、不改晚間鏈檔（Runbook §11.2）；讀 `pmset`、`sysctl`、`docker inspect`，對 healthchecks 送 ping 與 Management API 請求。
   - 狀態：`logs/alert-watch/state.json`；`logs/launchd-alert-watch.out.log`。
-- **誰會看見失敗**：watcher 本身沒裝或壞掉時沒有遠端訊號；`schedule-watchdog` 報 `JOB_NOT_INSTALLED`，Mac 整天沒醒原本由 `daily` 的沉默告警涵蓋，每日鏈停用後沒有替代（Runbook §11.2 殘餘風險）。
+- **誰會看見失敗**：watcher 本身沒裝或壞掉時沒有遠端訊號；`schedule-watchdog` 報 `JOB_NOT_INSTALLED`，Mac 整天沒醒原本由 `daily` 的沉默告警涵蓋，每日鏈停用後沒有替代。
 
 ### 1.7 `cpbl393-vps-season-daily`、`cpbl393-vps-weekly-pitches`（VPS 賽季寫入 lane，#393／#478）
 
@@ -124,7 +124,6 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 - **時刻欄位**：`.github/workflows/results-check.yml` 的 `cron`。缺不缺由正式站判定（`src/cpbl/api/routers/info.py`），`scripts/results_check.py` 只讀清單和開 Issue。
 - **服務的事件**：一軍比賽（例行賽與季後）過了隔天中午，正式站還沒有賽果。延賽、保留、系列分勝負後取消的場次不算。
 - **選這個時刻的理由**：在 VPS 每日更新與中午的寬限之後，並與日期提醒錯開。
-- **部署順序**：清單來自 `/api/info` 的 `results_pending_list`，要先部署 #524 再合併 #526。沒有這一欄時每天都會變紅，不會退回舊的查法。
 - **資源足跡**：只讀正式站公開 API。缺賽果時開一張 Issue 指派給 repo 擁有者；已有開著的就在那張留言。同一場（球季＋賽別＋場號）只通知一次，改期後又缺、或那張已被關掉，都不再通知。不會自動關閉，補齊後由需求方自己關。只動自己開的 Issue。
 - **誰會看見失敗**：查不到資料、正式站算不出來、判定時刻離現在超過 10 分鐘、或沒有指派成功時，工作流程變紅，由 GitHub 通知。60 天停用的限制同 1.8。
 - **看不到的**：逐球、打席、分項、進階數據、SABR、二軍與賽程停更。
@@ -170,7 +169,7 @@ GitHub 的缺賽果檢查休季時照常執行，沒有未定案的場次就不�
 - 兩個週跑：registry 各自的 `cadence` 與各自 plist 的 `StartCalendarInterval`；兩者的相對間隔是 box 週跑檔頭寫明的設計前提。
 - 各腳本檔頭註解也寫了時刻（例：`scripts/weekly-box-revisions.sh`、`scripts/weekly-game-pitches.sh`）。不影響行為，但改時刻時要一起修，避免讀者被舊註解誤導。
 
-registry 以外的程式內時窗（行為規格，不在 registry；Runbook §10 保留原文）：
+registry 以外的程式內時窗（行為規格，不在 registry；晚間鏈已停用，原文見 Runbook §10 指向的舊版）：
 
 - `src/cpbl/ingest/postseason_evening.py`：`DAILY_GUARD`、`BLOCK_RELEASE_AT`、`night_of`。
 - `scripts/alert_watch.py`：`NIGHT_START`、`EVENING_GRACE`、`FALLBACK_DEADLINE`。
@@ -185,14 +184,13 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 
 **手動等價入口**（只引用 Runbook 現有寫法，本文件不新增指令）：
 
-- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`，預設 `trigger=manual`）與 `launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily`。兩者都不更新正式站（#517）；只更新本機庫用 `SYNC_PROD=0`。
-- 兩個週跑：Runbook §3 各節的 `launchctl kickstart -k`。
+- 每日鏈：Runbook §3〈本機每日爬取〉的手動 fallback（`SYNC_PROD=0 scripts/scrape-daily.sh`），只更新本機庫。排程未載入，不能用 `launchctl kickstart`。
 - 晚間鏈、watchdog、alert-watch：Runbook 沒有列手動觸發入口，本文件不新增。
 - 缺賽果檢查：`python3 scripts/results_check.py`，或在 GitHub 手動執行 `Results check`；兩者都只試跑，不動 Issue。
 
 **手動觸發仍要遵守**：
 
-- 資源租用：本機 DB、服務、排程都是共用資源（`.wf/cpbl-local.md`〈工作樹與共用資源〉）。
+- 資源租用：本機 DB、服務、排程都是共用資源（`.wf/cpbl-local.md`〈工作樹與本機資源〉）。
 - 爬蟲紅線：失敗勿連續重跑，先冷卻再單次重試（CLAUDE.md〈爬蟲紅線〉；Runbook §3）。
 - 日型閘門：手動觸發每日鏈同樣先判日型，skip 日只會跳過；休季要強制完整鏈須依 Runbook §3〈聯盟收官〉。
 - 手動 fallback 不送 healthchecks `daily` ping（Runbook §11.1），驗收若需要外部告警的證據，要另外說明。
@@ -210,7 +208,8 @@ registry 以外的程式內時窗（行為規格，不在 registry；Runbook §1
 
 - VPS 的 `prod_cpbl_live_worker`：常駐容器，休季行為未查。
 - `config/launchd/com.cpbl.lineup-announcements.plist`：未安裝，registry 沒有登記。
-- 樹莓派取源（#393 WP3）：實測中，沒有排程。
+- 樹莓派（systemd，不在 registry）：`cpbl393-feature-only.timer` 每日 10:10 算賽果特徵；`cpbl393-vps-www-supply.timer` 每日 11:10、週一 13:10 補官網缺欄，這支的 unit 檔只在樹莓派上，時刻取自 2026-11-27 切換紀錄，沒有連機核對。
+- VPS `cpbl469-champion-autofill.timer`：每日 12:10 補冠軍列（[`ops/vps/README.md`](../ops/vps/README.md)）。
 
 ---
 

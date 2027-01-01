@@ -15,7 +15,7 @@
      REFRESH_POSTSEASON_KINDS=E,C 刻意保留不動：#365 起晚間 scrape 改讀 POSTSEASON_EVENING_KINDS（預設 A,E,C），
      已不讀它；改動 EnvironmentVariables 需重新 bootstrap，故不在常設化時順手刪。
 
-     安裝（由具名本機角色在授權窗口執行，完整步驟見 Runbook §10）：
+     安裝（由具名本機角色在授權窗口執行，已停用；舊步驟見 Runbook §10 指向的版本）：
        ln -sf "$PWD/ops/launchd/com.cpbl.postseason-evening.plist" ~/Library/LaunchAgents/com.cpbl.postseason-evening.plist
        launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.postseason-evening.plist
      停用（只在停止條件或錯誤即停後；不再是例行的「系列結束」步驟）：

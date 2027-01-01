@@ -98,7 +98,7 @@ A 給窄但真實的價值訊號，C 給身分描述且不假裝是價值。
 
 ## 8. 後續修訂（append-only，2026-07-20）
 
-本卡交付並上線後，需求方走查提出兩點，由 [`UX-PLAYER-IA2-BRIEF.md`](UX-PLAYER-IA2-BRIEF.md) 承接：
+本卡交付並上線後，需求方走查提出兩點，由 UX-PLAYER-IA2 承接（之後已被 [`UX-PLAYER-SCOPE1-BRIEF.md`](UX-PLAYER-SCOPE1-BRIEF.md) 取代）：
 
 1. **守備自生涯層移出，成為與打擊／投球／分項與對戰／生涯同級的獨立標籤層**。
    本文件 §1「皆置於 L4 生涯層守備區」與 IA1 遷移 map #16 隨之失效；兩個元件的內容與統計口徑不變。

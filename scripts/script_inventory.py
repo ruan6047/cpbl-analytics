@@ -934,11 +934,6 @@ POSITION_EXCEPTIONS: dict[str, str] = {
         "以硬編路徑載入它防兩份 seal 漂移），但它是 DEV-CLI-HELP-GUARD1 的**交付產物**、"
         "已住在自己卡的目錄裡。搬它要同時改 `tests/test_cli_help_guard.py` 的路徑常數與 "
         "`docs/research/DEV-CLI-HELP-GUARD1/cli-help-audit.md`——後者射程外"),
-    "docs/research/TIME-SEMANTICS-CONTRACT1/scan_time_semantics.py": (
-        "⚠️ **本卡掃出來的既有不一致**：`docs/TIME_SEMANTICS_CONTRACT.md:243` 給了重跑指令"
-        "（`uv run python docs/research/…/scan_time_semantics.py --verify`），依推導規則屬常設工具，"
-        "卻住在 research 卡目錄。判準與位置真的不符，但它是 TIME-SEMANTICS-CONTRACT1 的交付產物，"
-        "搬它要改活契約——射程外。列為交付報告的待裁項"),
     "docs/research/ISSUE-383/replace_derived_tables.py": (
         "推導判 CI 繫結（`tests/test_replace_derived_tables.py` 以硬編路徑載入它，守住庫名守衛與 "
         "交易內 md5 斷言不被拿掉），但它是 #383 段 2 P-B 的**一次性交付產物**（S2-3a 演練、"

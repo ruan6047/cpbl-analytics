@@ -57,14 +57,14 @@ DB 實證（2026-07-26，本機 `cpbl.games` 全史 GROUP BY；場次數／起�
 
 `home_score + away_score > 0 AND game_date <= CURRENT_DATE`。**缺日期界線會誤判**：保留賽會掛未來補賽日卻已帶比分。
 
-- SSoT：`src/cpbl/completion.py` `completed_games_sql`（各處查詢一律引用此函式，勿手寫條件）。
+- SSoT：`src/cpbl/completion.py`。對外查詢一律用 `completed_games_sql_with_evidence`（含官方已確認的 0:0）；每日更新用下一項。勿手寫條件。
 - 每日 refresh 鏈（#213）：`daily_chain_completed_games_sql`——2026 起只認官方排程 final（`official_final_sql`，與 `official_status` 同選列規則）或完賽證據，**比分不作依據**，故 0:0 完賽（2026/D/234）會入、賽中已得分場與保留賽不入；API／同步閘門的 `completed_games_sql_with_evidence` 另收「0:0 且官方 final」。
 
 ## 逐打席（livelog / canonical PA）
 
 ### 同號多筆／結束標記（`game_livelog_extra`，#357）
 
-www `getlive` 的 `LiveLogJson` **同一 `MainEventNo` 可以有多列**：每場最後一個事件號下，實際打席／事件之後會再跟一筆「比賽結束」或「主審裁定比賽結束」標記（2026 全 608 場皆此形狀；2018–2025 待 #357 WP1 比對）。兩列只差 `Content`、`Pkno`、`IsSpecialEvent`（＋少數 `Rowstamp`）。
+www `getlive` 的 `LiveLogJson` **同一 `MainEventNo` 可以有多列**：每場最後一個事件號下，實際打席／事件之後會再跟一筆「比賽結束」或「主審裁定比賽結束」標記（2026 全 608 場皆此形狀；2018–2021 有例外，見下）。兩列只差 `Content`、`Pkno`、`IsSpecialEvent`（＋少數 `Rowstamp`）。
 
 - **主列**＝同號組中原文第一筆**非結束標記**列（全組都是標記時取第一筆），寫 `game_livelog`（鍵不變、一號一列）。
 - **其餘同號列**寫 `game_livelog_extra`，鍵多一個 `dup_seq`（原文同號組內位置，0 起算）＋可追溯欄 `pkno`。
@@ -151,7 +151,7 @@ livelog 逐事件切候選 PA 的分組單位：**連續同 `(game, inning, half
 
 賽別範圍：**只計例行賽局數**（一軍 A／二軍 D，不用 `KIND_GROUPS` 併入季後賽）。跨季時中間的季後賽出賽 ER=0 **跳過**（不計局數也不中斷）、ER>0 **中斷**——此規則使該值同時是「只算例行賽」與「一軍所有比賽都算」兩種讀法的下界。被跳過的場次必須對外揭露，不得沉默跳過。
 
-- SSoT：`src/cpbl/models/scoreless_streak.py` 模組 docstring；窮舉對帳 `scripts/reconcile_scoreless_streak.py`。
+- SSoT：`src/cpbl/models/scoreless_streak.py` 模組 docstring；窮舉對帳 `scripts/reconcile_scoreless_streak.py`。對外端點已下線（#443），只供對帳。
 
 ## 當季累計快照
 

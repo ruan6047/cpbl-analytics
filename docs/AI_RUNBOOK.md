@@ -1,14 +1,14 @@
 # AI_RUNBOOK — cpbl-analytics 操作事實單一來源
 
 > 給 AI/維護者的**操作手冊**：進來先讀這份，省去重新摸索。
-> 分工：[`CLAUDE.md`](../CLAUDE.md) = 準則與紅線（為什麼）；本檔 = 怎麼做、跑什麼、有什麼坑（事實）。
-> 兩者衝突時，以**現實 + 本檔**為準，並回頭修正過時的那份。最後核實：2026-06-22。
+> 分工：[`AGENTS.md`](../AGENTS.md) = 準則與紅線（為什麼）；本檔 = 怎麼做、跑什麼、有什麼坑（事實）。
+> 兩者衝突時，以**現實 + 本檔**為準，並回頭修正過時的那份。
 
 ---
 
 ## 1. 一分鐘心智模型
 
-- **雙軌 ML**：(1) **成績預測** [projection]：打擊 rate stat，離線 `cpbl-train`（Marcel vs LightGBM 時間切分回測）；**2026-07-14 已下架公開 `/projections` 瀏覽頁（移除前端路由與導覽），API（`/api/v1/projections/*`）、訓練／回測、資料表與 `/api/info` 指標保留為研究資產**；(2) **賽果預測** [outcome]：單場主隊勝率，API request 時即時 fit 使用者選的特徵子集（**不離線訓練**）。
+- **雙軌 ML**：(1) **成績預測** [projection]：打擊 rate stat，離線 `cpbl-train`（Marcel vs LightGBM 時間切分回測）；**2026-07-14 已下架公開 `/projections` 瀏覽頁（移除前端路由與導覽），API（`/api/v1/projections/*`）、訓練／回測、資料表與 `/api/info` 指標保留為研究資產**；(2) **賽果預測** [outcome]：單場主隊勝率，固定語意群模型，離線訓練（`models/outcome_simple.py`）。
 - **資料雙來源**：歷史**逐年**彙總來自 `ldkrsi/cpbl-opendata`(MIT)；**逐場/逐打席/逐球**由官網爬蟲補足。計數型季彙總仍受逐年粒度限制。
 - **部署形態**：獨立 repo、自己部署（§7.3），已上線 https://cpbl.ruan-ruan.com 。與主站 `PersonalWebsite` 同一台主機，**共用同一 PostgreSQL**（schema `cpbl`）與 Redis；主站的 nginx 轉送網域流量。
 
@@ -33,109 +33,60 @@
 
 ---
 
-## 3. 資料流與「本機爬 → 同步生產」（重要）
+## 3. 資料更新與正式站寫入（重要）
 
-**現況（#517）**：正式資料由 VPS／樹莓派寫入，Mac 只更新本機庫，不再同步正式站；唯一例外是季後 32 人名單。
-本節與 §10 凡是寫 Mac 會備份、同步或寫入正式站的地方，都是停用前的行為。規則與原因見〈同步流程（本機 → 生產；Mac 已停用）〉。
+正式資料由 VPS 寫入，樹莓派補官網資料；Mac 只更新本機庫，不同步正式站（#393、#517）。唯一例外是季後 32 人名單。
 
 <a id="architecture-reference"></a>
 
-### 架構參考：已核版本、目標與現況差距（2026-10-25 文件整合）
+### 架構參考
 
-本段是執行位置、資料流與直接依賴的主要架構落點；元件／目錄、現役與保留模型及主站介面仍引用 [`AGENTS.md`](../AGENTS.md)「核心定位與邊界」「專案結構」「賽果預測 — 現役模型與舊互動探索器」「子專案契約」，DB 技術與寫入安全沿 [`DATABASE_CONTRACT.md`](DATABASE_CONTRACT.md) §1 及其直接相關段落，不另建架構總綱或假稱 DB 契約已有下述發布新條文。
-
-**來源與效力**：需求目標沿 [ROADMAP 的 2026-10-24／25 本次對話確認集合](ROADMAP.md#confirmed-direction-20261025)，本次沒有 Issue／新的 GitHub 裁定留言，文檔採納待本固定版本審核。以下技術摘要沿用 10/24 已存的指定來源讀碼、依賴盤點、全晚門檻／歷史保存核對及正式有限觀測，非 10/25 新查正式機。來源版本與程式定位一併保留，既有各卡裁定／已接受證據／#358 擱置不變；本段不授權取源、寫入、安裝、搬移、改排程或部署。
-
-| 證據基準 | 可聲稱的範圍／限制 |
-|---|---|
-| 本機 CPBL `906ba269b53a6d74f948078564bcbec70ca5b6ba` | 以下 C／D 串接、讀端與資料依賴的讀碼基準，不代表正式運行逐行相同。本次隔離文件分支取得官方 main 仍為此版。 |
-| 主站本機 HEAD `0ba058ece432f0fc1e7eef99da0b1c0a2a9e4e3b`、CPBL 子模組指標 [gitlink] `00a4f48825ae2f4c2c69ea060f12ddea9bba1b1d` | 主站設定與部署來源定位；主站 SHA 不是 CPBL SHA，也不是正式部署證明。 |
-| 正式有限觀測：2026-10-24 台北 23:11–23:12，主站 `e08218a7`、CPBL gitlink／repo HEAD `ddc29a79` | 未核映像內原始碼雜湊與 repo HEAD 等同。當時篩到 API／web／worker／Redis／nginx running/healthy；6 項有界唯讀 SELECT 共 17 列，只證指定 metadata 可讀，不證全表完整或所有 PG 容器健康。 |
-
-#### 已核版本的執行位置與資料流
+模型分工與主站介面見 [`AGENTS.md`](../AGENTS.md)，DB 寫入安全見 [`DATABASE_CONTRACT.md`](DATABASE_CONTRACT.md)，產品目標見 [`ROADMAP.md`](ROADMAP.md#confirmed-direction-20261025)。
 
 ```mermaid
 flowchart LR
-  M["Mac：launchd／每日與晚間入口"] --> WWW["www 瀏覽器取得"]
-  WWW --> B["本機 DB 與計算"]
-  OD["歷史 cpbl-opendata／backfill"] --> B
-  O["Mac：有限公告 owner／stats HTTP"] --> B
-  B --> S["有限或完整資料同步"] --> D["正式 PG"]
-  W["正式 stats live worker"] --> R["Redis 快照"]
-  D --> A["正式 API"]
+  ST["stats.cpbl.com.tw"] --> V["VPS：每日、每週寫入與各發布端"]
+  WWW["www.cpbl.com.tw"] --> P["樹莓派：取官網缺欄、算賽果特徵"]
+  P --> V
+  V --> D["正式 PostgreSQL"]
+  ST --> W["VPS：賽中 worker"] --> R["Redis 快照"]
+  D --> A["API"]
   R --> A
-  A --> V["web／公開讀端"]
-  S -->|"依模式／訓練條件"| T["API 容器內模型訓練"]
+  A --> B["web"]
+  M["Mac：手動、開發"] --> L["本機庫（不同步正式站）"]
 ```
 
-圖是已盤點版本的責任映射，非唯一寫入順序；原一般表／局部原子群組不可讀成全庫同一交易。下方原操作段落與命令繼續保留適用政策，舊整庫 dump 圖不作為所有現行同步模式的描述。
-
-| 執行位置／既有單元 | 直接來源定位與資料流 | 已知限制 |
+| 位置 | 做什麼 | 細節 |
 |---|---|---|
-| Mac 觸發、取源、本機 DB | `scripts/com.cpbl.scrape-daily.plist` → `scripts/scrape-daily.sh`；`ops/launchd/com.cpbl.postseason-evening.plist` → `scripts/postseason-evening.sh`，另有 weekly plist；www 經 `src/cpbl/ingest/_browser.py`。 | plist 存在不證今天已安裝／運行；本機取得與計算是已盤點的 Mac 依賴。 |
-| Mac 有限公告 owner | `config/launchd/com.cpbl.lineup-announcements.plist`、`src/cpbl/ingest/run_live_game_worker.py` 額外保存／同步模式；stats HTTP JSON → E／C 公告 → 有限同步。 | 模式限制本機 DB／Redis，未證正式 worker 已開公告 owner；HTTP 取得不等於歷史保存已脫 Mac。 |
-| 正式供應與賽中 worker | `ops/deploy/compose.yml`（#512 起，原在主站）的 API／web、`cpbl-live-worker`、模型持久卷，及主站的共享 PG／Redis；`run_live_game_worker.py` → `live_game_worker.py` 的 StatsLiveSource → Redis；API／web 依 DB／快取契約讀取。 | worker 健康不證本次來源成功；Redis 快照不等於正式 PA／季累計已更新，未核所有容器／整庫。 |
-| 本機計算／同步與正式讀端 | `src/cpbl/ingest/run_refresh_recent.py`、`pa_build.py` → `scripts/refresh-cpbl-prod.sh` → 正式；`src/cpbl/api/routers/games.py`、`web/src/lib/live-game.ts` 消費 DB／published／映射及快照。 | 原始列存在、正式可讀及整鏈成功分開；本機版本不能冒稱正式 `ddc29a79` 映像逐行已驗。 |
-| 模型與部署交界 | 同步腳本在 API 容器內訓練；本 repo 的〈Deploy〉換後端時會重建 API／worker（§7.3）。主站部署不動 CPBL 容器，只重建自己的 nginx。 | 不是已證獨立 trainer 服務；持久卷不會自動續跑被重建終止的程序。CPBL CI／merge、部署、資料同步是不同事實與授權。 |
+| VPS 排程 | 逐場、逐球、打席、分項、進階、當季數據、冠軍補列 | [`ops/vps/README.md`](../ops/vps/README.md) |
+| 樹莓派 | 從住宅 IP 取官網缺欄，計算賽果特徵後送 VPS 驗包發布 | [`ops/pi-fetcher/README.md`](../ops/pi-fetcher/README.md) |
+| VPS 容器 | API、web、賽中 worker | `ops/deploy/compose.yml`、§7.3 |
+| Mac | 本機開發與手動更新本機庫；四支資料排程已停用 | `scripts/schedule-registry.json` |
+| 模型 | 重訓與回測手動離線執行，不擋資料發布；賽前推論在 API 請求時讀現成工件 | §4 `cpbl-train` |
 
-**有限可行性觀測**：10/24 普通 VPS stats 單場 GET 得 403 後即停；www 首頁 200 不證完整資料取得或瀏覽器路徑可行，API／worker 未裝 Playwright／Chromium。來源網路／IP／CDN 與容量是兩軸，升規格不解前者；403 不證永久封鎖，200 不證全鏈成功。既有短容量樣本只見記憶體／swap 壓力及有限磁碟餘量，未量 Chromium／訓練峰值，不能證必須擴容或現資源必足。未新量容量或查 worker 來源成功日誌；HostConfig 的局部觀測也不能推論所有層都沒有資源隔離，現有安全暫停／續跑能力尚未證實。
+**一致性界線**（改寫入或發布時要守）：
 
-#### 局部一致性、逐場發布與現行耦合
-
-| 資料群／現行安排 | 必須成立的條件與精確界線 |
-|---|---|
-| PA 家族與逐球映射 | 來源修訂／build／PA／映射及 published build 相容；現有五表家族與目標場 PA 同步有局部原子契約。原始逐球可先存在，無精確映射不能假稱已配對；不是所有 raw tracking、所有場次及全部讀端同一交易。讀碼定位：`pa_build.py:1695–1704,1897–1918`、`refresh-cpbl-prod.sh:580–637,1006–1041`。 |
-| 進階快照 | 父 run、三類資料與 state/current_run_id 共五表，先資料後指標指向 [pointer]、同交易保持外鍵與可見性；只限該來源 run 範圍。季別／排行榜 run 不能因單場 final 晉升為單場累計，未證所有進階資料有逐場快照。定位：`refresh-cpbl-prod.sh:541–577,1266–1268`。 |
-| 正式比分／基本 box、季累計／戰績 | 場次、來源範圍、可靠完賽 [final] 與必要欄位齊備；0:0 不靠比分猜完賽，保留未完成不當終場或併累計。季累計需可信完賽集合及必要跨場基準，不能以 Redis 有比分代替官方累計已更新。一般表逐表提交，不是整場／全庫同交易。 |
-| 衍生指標 | 同指標來源／時點相容；守備局數直接影響捕手 RA9，traits／RE24 等已有局部容錯，成功表可保留；不宣稱全部綁死、全部能單場增量或都須逐球重算。定位：`src/cpbl/models/sabr.py:810–872`、`run_refresh_recent.py:1120–1147,1185–1200`。 |
-| 特徵／同步／訓練與成功標記 | 本機 C 在 `RUN_OUTCOME=1` 時將 features 建置放完整同步前，D 在同步後遠端訓練再到 freshness/prod-sync 與整鏈 sync_ok；light／sync_only 已可跳訓練。失敗可能阻同步或只截斷同步後標記，不能一概說資料未寫；成功亦不證每欄齊全。定位：`refresh-cpbl-prod.sh:1048–1088,1111–1175,1231–1241,1303–1395`。 |
-
-**全晚門檻 [gate] 的原目的保留**：A 的全季取得＋games 整表同步＋舊 A 完賽讀端交互作用，可能把其他仍進行中場次的部分比分當完賽。因此原卡在不改共享判準／API／前端／同步範圍下接受先結束者延後，保留場交隔日；E／C 與 stats 不一律受此 gate，這也不證官網只能全晚發布。原來源：[#343 Q1](https://github.com/ruan6047/cpbl-analytics/issues/343#issuecomment-6361673244)、[保留分支](https://github.com/ruan6047/cpbl-analytics/issues/343#issuecomment-6362085657)；本機定位 `src/cpbl/ingest/postseason_evening.py:493–527,1341–1375,1707–1735,2114–2118`。本輪不接管 #365 或撤銷原接受取捨。
-
-逐場已齊先提供是已確認目標：**場次／來源／時間 → 該群條件（正式賽果／季累計依可靠 final） → 必要計算與群組就緒 → 對外一致可讀**，不是唯一程式寫入順序，必要賽中快照不等 final。取得範圍、寫入範圍與讀端完賽判定須共同維持等價防污染保護，不能只刪 gate、換觸發或改成功標記；單場與跨場摘要對同場完賽事實／可用範圍一致，不要求全局同交易。無直接相依者先供，未齊短標「待更新」；有效相容前版可保留並標時點，但未證已有自動替代機制。官方修訂影響 mapping／指標時，須維持相依重算及局部發布契約，具體觸發方法仍待規劃。
-
-#### 已確認的五項目標責任（尚未整體落地）
-
-這是邏輯責任，不是現有五個服務、固定容器或新 writer 制度；與上表既有單元對照，不把目標當目前已接線。
-
-| 責任 | 已確認目標與真正等待條件 |
-|---|---|
-| 取得／保存 | 辨別來源、場次、取得／實際發布時點及修訂，保存必要依據與原看點；官方名單後才指定對決。缺一來源只影響直接相依內容，不以舊資料冒稱最新；不新增任意遠端 crawler 權限。 |
-| 計算 | 以相容輸入／時點／場次範圍計算，缺輸入只停直接相依結果；正式累計依可靠完賽。必要賽中／單場計算不一律等無賽日或 10:10，讀取需求不等於所有衍生逐球重算。 |
-| 發布 | 該群必要資料、published 版本／映射與局部原子群組就緒後，確認對外實際可讀；未齊不拖無關有效成果，核心發布不等模型特徵或重訓。 |
-| 賽中讀取 | API／web 從可用 DB／快取提供可信賽況與已支持分析，不等待整批取得／重算／模型；有效舊資料標時點／過期，無有效資料如實缺項，readiness 不證完整或全部新鮮。 |
-| 輔助模型 | 例行重訓／回測與版本評估有需要時放休戰日，賽前必要特徵更新及有效相容模型推論獨立處理；連續有賽可沿用相容有效模型，不要求每個休戰日重訓。失效／不相容如實標未更新或暫不供預測，不拖核心資料；現有同步耦合仍待調整。 |
-
-**橫向目標與未選方法**：賽前、賽中、賽後及 10:10 所需取得、計算、同步與發布都不依賴個人 Mac 開機、連網或人工維持，優先集中現有正式主機、必要時擴容，外部非個人取源為條件式備選。10:10 以晚發布、補漏、更正、相依重算與對帳為目標，現鏈仍有首度取得責任，不能現在停掉。部署重建與正在取得／計算／寫入的生命週期分開，維持 §7.3 原操作及授權。儲存／schema／queue、新服務、CLI／狀態平台、觸發時刻／計算頻率、CPU／RAM 配額與退讓方式未選定；必要核心修復／補校不一律低優先，同機分程序／容器不自動保證隔離，不以未證安全暫停／續跑推論能力不存在。
+- 打席五表與逐球映射同一次建置、同一交易發布；原始逐球可以先有，沒有精確映射就不能說已配對。
+- 進階快照先寫資料再移動目前版本指標，同一交易。單場完賽不能當成季累計已更新。
+- 完賽不靠比分判斷，0:0 與保留賽都要看官方狀態；判準見 [`GLOSSARY.md`](reference/GLOSSARY.md)。
+- Redis 有比分不等於正式累計已更新。有效舊資料要標時點，沒有資料就如實缺項。
+- 缺一個來源只停直接依賴它的內容，不拖其他已就緒的成果。
 
 <a id="history-retention-target"></a>
 
-#### 已確認的保存與歷史時間口徑（方法待規劃）
+#### 保存與歷史時間口徑
 
-需求方 2026-10-25 確認：對外發布時保留當時內容及可還原必要依據，事後重算作補充、不取代原稿；已發布看點與必要依據隨該場歷史頁服務保留，不先定固定年限。包括正式打線前兩隊近況及確認名單後對決，可有多個時點版本，不指定版本數或每場全庫快照。
+需求方 2026-10-25 確認：對外發布的看點與必要依據，隨該場歷史頁保留，不先定年限；事後重算只作補充，不取代原稿。要保留的內容：
 
-| 最低內容集合 | 保留或可可靠連回的內容 |
-|---|---|
-| 場次與分析範圍 | game 身分、賽別／類型、目標時點、截止場次及實際樣本，不混後續出賽。 |
-| 實際發布成果 | 原看點／結構化重點、必要視覺資料、重點數值與當時缺項說明，不要求截整頁。 |
-| 時間與來源版本 | 來源觀測、內容產生、實際發布時點與來源引用／版本；觀測不是官方公布時間。 |
-| 必要輸入與方法 | 實際用到的輸入、統計範圍、方法／規則版本；不可變來源的引用實體仍可還原才可只連回，若會覆寫須保存必要值。只保存實際參與該看點的模型版本，不讓模型訓練成所有內容前置。 |
-| 修訂與結果對照 | 原稿／依據與後續更正、重算及實際結果的關聯；不以事後資訊覆寫原判斷，也不把已知錯誤當最新事實。 |
+- 場次、賽別、截止時點與實際樣本。
+- 原看點、重點數值與當時的缺項說明，不必截整頁。
+- 來源觀測、內容產生、實際發布三個時點與來源版本。觀測時刻不是官方公布時刻。
+- 用到的輸入、統計範圍與規則版本。來源會被覆寫的，要存必要值。
+- 後續更正與結果對照，不用事後資訊覆寫原判斷。
 
-被引用來源實體須隨必要依據可用，不能被短期 raw／中間物清理破壞還原；頁面暫隱或改版不等於底層可刪。這不等於全部 raw 永久保存、永不清理或零成本；未被引用且不影響還原／既有證據的中間物、重複取得與操作 log，保留期及清理條件仍待規劃。保存、公開展示與備份分責，不宣稱已具可還原備份。
+沒有存下的原看點不能事後補造，只能做標明限制的回顧。賽前看點的保存由 [#396](https://github.com/ruan6047/cpbl-analytics/issues/396) 承接。
 
-**既有保存缺口仍在**：S09 看點快照已停，完賽讀端不支援歷史，不證所有歷史皆不存在；有限 E／C 公告投影、賽程歷程、PA build／manifest 與投手 box 修訂只證啟用後有限內容。上述正式 17 列僅含 E4 兩筆 START 公告片段、有限賽程、A285 一個 published build 及投打 facts 存在，不證原賽前保存、完整窗口或全部歷史時點可重建。raw 可覆寫、僅引用 ID 不一定可還原，Redis 48h 快取／覆寫鍵及 first/last seen 不等歷史封存；搬 host 或保留卷不會補回未存原判斷。按場次截止用目前修訂資料重算不等「當時已知版本」；缺原看點仍可做有依據回顧、短標限制，不事後補造原稿。
-
-#### 以下既有操作的適用界線
-
-本段目標未替代原只能本機取源、有限來源允許範圍、寫入安全、全晚門檻或 10:10 操作；以下命令未因本次文件整合改動。原 2026-06 網路結果保留當時效力，不當永久不可取代證明。§1 的舊即時訓練描述與 AGENTS 現役離線模型不同，§7.1 舊控制平面亦不作現行指示，模型與流程依 AGENTS／已安裝 wfx 及各卡正式來源；遇實質衝突先停受影響操作並回報，不從舊描述自行推權限。
-
-**鐵則：`www.cpbl.com.tw` 爬蟲只能在本機跑，不能在 VPS 跑。** VPS 機房 IP 打 www
-回 **404**（Cloudflare 擋資料中心 IP；2026-06-22 實測 `prod_cpbl_api` 內
-`cpbl-scrape-games` 全 kind 404），住宅 IP 正常。`stats.cpbl.com.tw` 雖已實測可由 VPS
-直連，但仍只能由通過 T4 查核、具 allowlist／request budget／kill switch 的隔離
-observer／production worker 使用；不得把「stats 可連」擴張成任意 VPS crawler 權限。
-詳見記憶 `data-sync-local-to-prod`。
+**取源限制**：`www.cpbl.com.tw` 擋機房 IP，只能從台灣住宅 IP 抓，正式用的是樹莓派。`stats.cpbl.com.tw` VPS 可直連，但只限已核可、有請求上限與停止開關的程式，不能擴張成任意爬蟲。
 
 ### 官網反爬（Playwright；2026-06 起）
 
@@ -148,17 +99,10 @@ observer／production worker 使用；不得把「stats 可連」擴張成任意
   2026-07-03 實測）。先冷卻 **15–20 分鐘**再單次重試。
 - 端點/token/解析錨點/改版排查 → **[`CPBL_SITE_MAP.md`](CPBL_SITE_MAP.md)**（爬蟲事實單一來源）。
 
-### VPS 隔離 live observer（OPS-LIVE-SHADOW1；**已退役，勿再啟動**）
+### VPS 隔離 live observer（已退役）
 
-暫時 observer 於 2026-07-30 00:00（Asia/Taipei）硬截止後 clean exit，service 已由
-PersonalWebsite protected main `3bee24c` 自 `docker-compose.prod.yml` 移除，該卡 2026-08-03 結案。
-截止時間釘在 versioned code，`src/cpbl/ingest/live_shadow_observer.py` 保留為 dormant 產物：
-任何啟動都會在發出 network request 前 exit 0，**不能靠它蒐集新資料**，需要即時來源請走
-下一節的 live worker。
-
-evidence volume `cpbl_live_shadow_evidence` 與 network `cpbl_live_shadow_egress` **刻意保留在
-主站 compose**（原始 raw gzip 與 manifest 已完成 T4 對帳，`LIVE-GAME-BACKEND1` 已據此結案）；
-刪除 volume 是不可回復資料操作，須 ruan6047 明示，**嚴禁 `docker compose down -v`**。
+`src/cpbl/ingest/live_shadow_observer.py` 已過停止日，啟動會直接結束，不能用來蒐集資料。
+留存證據的 volume `cpbl_live_shadow_evidence` 不可刪，**嚴禁 `docker compose down -v`**；要刪須需求方明示。
 
 ### Live game worker（LIVE-GAME-BACKEND1；**已 production cutover，2026-07-30**）
 
@@ -166,14 +110,9 @@ live worker 只打 VPS 可直連的 `stats.cpbl.com.tw`，不走 VPS 回 404 的
 process：寫 Redis JSON cache，API 只讀 cache 並在 Redis 失效時退回既有 PostgreSQL；不違反
 API 唯讀契約。
 
-**生產現況**：`ops/deploy/compose.yml` 的 `cpbl-live-worker`（container `prod_cpbl_live_worker`、
-`restart: unless-stopped`、主站的 backend network）以
-`LIVE_GAME_WORKER_ENABLED=true` 常駐運行；2026-07-30 由 `LIVE-GAME-BACKEND1` 完成 cutover
-（主站 merge `30d81b4f`、Deploy run `30544781295`、真實 live canary `2026-A-231`）。
-**碼內預設仍是 `LIVE_GAME_WORKER_ENABLED=false`**——啟用只發生在生產 compose 的 env，
-本機／CI 不會誤啟動。回滾路徑為 kill switch key `cpbl:live:kill` 或停掉該 service，兩者皆
-經 T4 查核與 production compose 查核確認（下方指令為本機 compose 版本；生產端需在 VPS 以
-主站 `REDIS_PASSWORD` 連 `prod_redis`，此處不放未實測的指令列）。
+正式站由 `ops/deploy/compose.yml` 的 `cpbl-live-worker`（容器 `prod_cpbl_live_worker`）常駐。程式預設 `LIVE_GAME_WORKER_ENABLED=false`，
+但正式與本機的 compose 都設為 `true`：本機不想讓它抓資料，就不要啟動 `live-worker`。停止用下方的 kill switch 或停掉該 service；
+以下是本機指令，正式站要在 VPS 連 `prod_redis`。
 
 ```bash
 docker compose up -d --build redis live-worker      # 本機持續 shadow
@@ -195,413 +134,99 @@ docker compose exec redis redis-cli DEL cpbl:live:kill
   `Pitchers[]` 僅在 START 後出現且帶 box 統計，正式 probable starter 來源在 Design Gate
   定案前一律 fail closed，不得由 `RoleType=先發` 倒推。
   （適用範圍：本條指 **stats 單場 API 的 `Pitchers[]`／`RoleType`** 不得倒推先發；官網 www
-  getgamedatas 的官方先發欄位 `HomePitcherAcnt`／`VisitingPitcherAcnt` 是另一來源，賽前送達見 §10
-  〈先發查核時點〉，#292 S11。）
+  getgamedatas 的官方先發欄位 `HomePitcherAcnt`／`VisitingPitcherAcnt` 是另一來源，欄位規則見 §10。）
 - final 後 TrackMan 可能延遲（2026-07-26 A-224／225 完賽當下仍 0），0 筆只標 pending。
 - 觀測矩陣與 canary evidence：[`research/LIVE_GAME_BACKEND1_OBSERVATION.md`](research/LIVE_GAME_BACKEND1_OBSERVATION.md)。
 
-### 有限先發打線公告保存（#238；預設關閉）
+### 先發打線公告保存（#238；預設關閉）
 
-`cpbl-live-worker --persist-announcements` 在既有 stats 單場回應後，將 **2026 E/C** 的公告投影保存至 `cpbl.game_lineup_announcement_revisions`。它不增加資料請求、不補造歷史公告、不用完賽 box 倒填；一般 worker 不帶此旗標時保持原 Redis 更新行為。啟用前須完成 migration 074，並確認本機 DB／Redis 的單 writer 與資源窗口；不是在 production 開啟新的採集 writer。
-
-```bash
-# 必須在已授本機採集／DB／Redis窗口內；單 cycle 的公告寫入失敗會 exit 1。
-uv run cpbl-live-worker --once --persist-announcements
-```
-
-**在 Mac 上不能再同步到正式站**：`LINEUP_ONLY=1 SKIP_SCRAPE=1 ./scripts/refresh-cpbl-prod.sh` 會回 78（#517，見〈同步流程〉），
-所以這個工具在本機保存的公告只留在本機。下一段的有限同步是 Mac 停止寫入前的行為說明。
-
-內容或官方狀態改變會追加版本片段；同片段重觀測只延長 `last_seen_at`，自然鍵衝突不能覆寫既有原證。有限同步沿既有 production 備份與 migration 入口，於單一交易以自然鍵追加並合併較晚的 `last_seen_at`；不爬取、不同步其他資料表、不重建特徵或訓練，也不宣告整條 freshness 更新成功。對同自然鍵不同原證會整筆回滾。
-
-報告 GET 只讀已保存版本；表尚未部署、無正面賽前證據、公告撤回／不完整、來源時間不確定時保持「未核」。已開始後的資料不能倒填先發公告；九人名單與正式完整母體是不同證據。這個模式不會恢復原本未保存的歷史。
+`cpbl-live-worker --persist-announcements` 把 2026 季後賽（E、C）的先發公告存進本機 `cpbl.game_lineup_announcement_revisions`。只寫本機，不能同步正式站；已開打後的資料不能倒填成賽前公告。
 
 ### 季後 32 人資格名單（#284 S03；手動、需授權）
 
-官方 32 人名單由需求方整理成 PRD v2「輸入格式」（[`design/PLAYOFFS_PRD_V2.md`](design/PLAYOFFS_PRD_V2.md)「名單解析與不可變提交」）後，在本機以 `cpbl-roster` 提交；它是三表 `series_roster`／`series_roster_member`／`roster_annotation_revision`（migration 076）唯一的會員 writer。正式站不建提交端點。
+需求方依 [`design/PLAYOFFS_PRD_V2.md`](design/PLAYOFFS_PRD_V2.md)「名單解析與不可變提交」的格式整理官方名單，在本機用 `cpbl-roster` 提交。它是三張名單表唯一的寫入者，正式站不建提交端點。
 
 ```bash
-# 寫本機共享 cpbl 前須另登記資源租用；真實名單提交前由需求方人工核對 preview 的 32 人身份與官方來源（P3）。
+# 寫本機共享 cpbl 前須另登記資源租用；真實名單提交前由需求方人工核對 preview 的 32 人身份與官方來源。
 uv run cpbl-roster preview roster.txt                       # 唯讀；草稿／規則違反非零退出、不寫 DB
 uv run cpbl-roster submit roster.txt --confirm-hash <preview 的 membership_hash>
 uv run cpbl-roster annotate roster.txt                      # 只改戰術角色，另存新版；會員不動
 uv run cpbl-roster show --year 2026 --series C --team ACN011
 ```
 
-#316多重角色使用獨立`roles-v2` JSON package，舊文字單值輸入保留。核准表與manifest不覆寫；姓名／ID／官方守位須在已提交會員內唯一核對，兩隊各32列，會員／來源hash完全相同。package包含預期最新版/hash及逐角色來源；角色固定順序只供序列化，不分主次。正式寫入前另依資源與唯一writer窗口核准，不把本機預覽當正式資料已更新。
+一人多個角色用 `roles-v2` JSON（#316）；兩隊一起寫，任一隊失敗就全部回滾：
 
 ```bash
 uv run cpbl-roster preview approved-roles-v2.json --format roles-v2 --json --out role-preview.json
 uv run cpbl-roster annotate approved-roles-v2.json --format roles-v2 --confirm-approval-hash <核准表SHA-256>
-# 回復前以prewrite完整快照核對兩隊基準，package的expected版/hash須反映目前最新。
+# 回復：先以寫入前的完整快照核對兩隊基準，檔內的預期版本與雜湊要是目前最新。
 uv run cpbl-roster annotate restore-input.json --format roles-v2 --confirm-approval-hash <核准表SHA-256> \
-  --restore-version <roster_id1>:<prewrite版本1> --restore-version <roster_id2>:<prewrite版本2>
+  --restore-version <roster_id1>:<寫入前版本1> --restore-version <roster_id2>:<寫入前版本2>
 ```
 
-v2在同一交易鎖兩隊後追加；任一隊失敗全rollback，同內容重送unchanged。`show`同時回annotation_version／role_format_version／revision_hash與完整陣列。資料回復只能追加完整v1/v2版本，再走名單專用同步對帳，之後才退程式；不可刪歷史、關閉不可變守衛或down migration。v1 hash與會員／來源hash不變。API v2舊scalar固定null，所有本專案消費端使用角色陣列；外部scalar消費者不等同支援多重角色。
-
-`cpbl.rosters.sync`含v2歷史時要求兩次明確`--scope YEAR:KIND:TEAM`；plan／apply／reconcile必須使用同一兩隊allowlist。scoped模式只准兩端既有名單追加revision，交易內再驗scope，不插入會員或名單頭；未知格式／缺角色欄拒絕。正式入口仍只有ROSTER_ONLY鏈，不能用模組直接對正式寫入。入口以`ROSTER_SCOPES=2026:C:AAA011,2026:C:ACN011`明示兩隊，搭配`ROSTER_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<獨立絕對路徑>`；此變數只在該模式使用，其他模式維持原行為。plan的schema預檢不過回69，在備份與寫入前停止，不由同步執行migration；apply內部事後對帳沿用同一allowlist。
-
-- **不可變**：每 (year, series, team) 一份；三表 UPDATE／DELETE／TRUNCATE 由觸發器拒絕，sync_table 式 `ON CONFLICT DO UPDATE` 也會被擋；每份恰 32 人由延遲約束在提交時保證。同內容重送回原 `roster_id`、不重算提交時間；不同內容拒絕並列差異。錯匯⛔ 不 routine 修改：停止對外宣稱已核，交需求方例外裁定、另卡處理。
-- **身分**：`@id=` 或同年同隊（team_roster／一軍出賽／已提交名單）範圍內唯一精確姓名才解析；⛔ 不模糊比對、⛔ 不創假 ID。外籍三態：`players.country` 缺＝身分未知，不猜成本土，摘要標「外籍資格檢查不完整」；已核洋將 > 3 拒絕。參賽隊只驗 team_dim 存在，系列參賽資格需人工確認（S02 契約未核定）。
-- **資格≠可用**：名單與角色不代表先發、當場 28 人登錄或可用；`show` 的本季 A 出賽以 LEFT JOIN 取得，沒有就是「無」，不是 0。
-- **生產同步**：只走獨立 insert-only 路徑 `cpbl.rosters.sync`（先唯讀比對：無變更不備份不寫、內容不同 exit 70 拒絕不重試；有待插入才備份＋單交易插入＋事後雜湊對帳）。⛔ 不進 sync_table 清單、⛔ 不掛每日鏈；schema 只隨部署窗口套用（同步本身不 migrate）。每次同步須另取需求方授權。生產入口只有 `ROSTER_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<非每日預設的獨立目錄，絕對路徑> scripts/refresh-cpbl-prod.sh`（#284 T2；mock 證據 `tests/test_roster_only_mode.py`），⛔ 不得改用其他方式對生產執行。這是同步腳本在 Mac 上唯一放行的模式（#517），不能和其他模式一起用。
-
-**每日刷新現況（最後驗證 2026-07-19）**：本機 launchd 10:10 已成功完成爬取與 production 同步（`sync_ok=true`）。仍必須每天以 `refresh_status.py check --scheduled` 檢查；成功同步不等於資料語意正確——目前 `BUG-HELD-GAME-FRESHNESS1` 已證實未完成保留賽會污染 `last_game_date`，修復前不得僅以 freshness gate 判定資料正確。
+- **不可變**：每年、每系列、每隊一份，恰 32 人，資料庫拒絕改與刪。匯錯時停止對外宣稱已核，交需求方裁定、另卡處理。角色只能追加新版；⛔ 不刪歷史、不關守衛、不做 down migration。
+- **身分**：只認 `@id=` 或同年同隊範圍內唯一的精確姓名；⛔ 不模糊比對、不創假 ID。國籍缺資料就是未知，不猜成本土。參賽資格要人工確認。
+- **資格不等於可用**：名單與角色不代表先發、當場登錄或可用。沒有出賽資料是「無」，不是 0。
+- **同步正式站**：每次另取需求方授權，只能用下面這一個入口；它也是同步腳本在 Mac 上唯一放行的模式（#517），不能和其他模式一起用。⛔ 不掛每日鏈。
+  ```bash
+  ROSTER_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<非每日預設的獨立目錄，絕對路徑> scripts/refresh-cpbl-prod.sh
+  ```
+  名單含 `roles-v2` 歷史時，再加 `ROSTER_SCOPES=2026:C:AAA011,2026:C:ACN011` 明示兩隊。
+  退出碼 70＝內容不同、拒絕，不重試；69＝正式站表結構不符，在備份與寫入前停止。同步不跑 migration。
 
 ### jobs 單次賽果特徵建置（#393）
 
-既有每日入口的 `scripts/scrape-daily.sh --jobs-features` 在 Mac 控制操作前，直接執行
-`python -m cpbl.features.run_build_features --jobs`。jobs 只委派原
-`cpbl.features.outcome.materialize()`：由既有正式來源表重建一軍例行賽的全史賽果特徵
-`cpbl.game_features`（原函式在交易內 TRUNCATE＋INSERT），不是季打擊 projection。
-不執行 migrate、取源、Mac→VPS 同步、備份、重訓／走查回測、狀態檔或 ping。
-無參數／`fast` 的 Mac 每日鏈、無 `--jobs` 的特徵 CLI 與手動訓練語義不變。
+`python -m cpbl.features.run_build_features --jobs` 只重建一軍例行賽的賽果特徵表 `cpbl.game_features`（交易內 TRUNCATE 再 INSERT），不取源、不 migrate、不訓練。
 
-jobs 接線介面（#393 當時的約定；現在的部署見 §7.3，排程見 `ops/jobs/README.md`）：
+- 需要明確的 `DATABASE_URL`，工作目錄不得有 `.env`。同一張表的寫入要由調度端排隊，本指令不取鎖。
+- 輸出單行 JSON；步驟都成功且 `errors` 空才回 0，其餘回 1。失敗可能發生在提交之後，不代表已回滾。
+- 正式站的特徵由樹莓派計算、VPS 發布，排程見 [`ops/vps/README.md`](../ops/vps/README.md)。
 
-- 命令：映像內 `python -m cpbl.features.run_build_features --jobs`；有原每日腳本的來源環境可用
-  `bash scripts/scrape-daily.sh --jobs-features`，兩者是同一路徑。現有 API Dockerfile 不封裝
-  `scripts/`；若使用 shell 命令，另提供與套件同版的唯讀腳本，不能退回 Mac 同步鏈。
-- 設定：由受保護環境注入明確 `DATABASE_URL`；工作目錄不得有 `.env`，不接受程式先前載入的
-  不同 DB 設定。沿 `cpbl.db.conn()`，不自行建庫、套 schema 或修權限。
-- 前置：部署完成與本來源版本相容的 schema／特徵來源資料；DB 角色需既有來源表的 SELECT
-  與 `game_features` 的 TRUNCATE／INSERT／UPDATE 權限。調度端須序列化同表 writer；本入口
-  不取 Mac 共享鎖。正式執行仍依核定資源租用，不沿用其他操作窗口。
-- 輸出：單行 JSON，scope 固定 `game_features`、stage、row_count、errors、ok；只有步驟及關池
-  成功且 errors 空才 rc0，其餘 rc1。失敗可能發生於特徵交易提交後的關池，不宣稱整體回滾。
-- 消費方：既有 `/api/v1/outcome/pregame` 與每日摘要沿 `load_outcome_rows()` 讀新特徵，
-  使用 `ARTIFACT_DIR/outcome_simple.joblib` 在請求時推論；API 保持既有 serving／降級語義。
-  特徵 job 不讀寫模型工件、不因工件缺席自動訓練；API 端仍需相容的受信任唯讀工件。
-  特徵成功只代表該步完成，推論可讀／發布與正式切換仍須對部署版本留下端到端收據。
-
-### 本機每日爬取（launchd 每日觸發，時刻見 `docs/SCHEDULE_TIMELINE.md`；手動為 fallback）
-
-**Mac 不再同步正式站（#517）**：本節提到的 production 備份與同步，在 Mac 上會被拒絕，以下是停用前的行為；退出碼見本節末。
-**本排程已停用（#393）**：登記表是 `expected_installed: false`，載回來會被 schedule-watchdog 報 `REGISTRY_CONFLICT`。下面的安裝指令只供回復。
-要在本機更新資料，用 `SYNC_PROD=0`（見本節末的手動 fallback）。
-
-launchd 在使用者登入態每日觸發 `scripts/scrape-daily.sh`（時刻以 `scripts/schedule-registry.json` 為準，說明見 `docs/SCHEDULE_TIMELINE.md` §1.1）；腳本先寫
-`state=running`，本機爬成功後才備份並同步 production。每日鏈（非 `fast`）另會整季重算
-球種推算（v1＋v2，一二軍；2026-09-23 起），失敗記為退出碼 69（其餘照跑、仍會同步）。**時段紅線**：勿改到深夜／凌晨，
-官網挑戰深夜加嚴會硬封鎖新訪客（SITE_MAP §2）。OrbStack 與本機 DB 必須已啟動；否則
-狀態會是 `failed_phase=scrape`、`exit=127`，不會嘗試 production sync。
-
-安裝／重建排程：
+### 本機每日爬取（排程已停用；手動更新本機庫）
 
 ```bash
-ln -sf "$PWD/scripts/com.cpbl.scrape-daily.plist" ~/Library/LaunchAgents/com.cpbl.scrape-daily.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.scrape-daily.plist   # 啟用
-launchctl kickstart -k gui/$(id -u)/com.cpbl.scrape-daily                             # 立即測跑
-launchctl bootout gui/$(id -u)/com.cpbl.scrape-daily                                  # 停用
+SYNC_PROD=0 scripts/scrape-daily.sh      # 只更新本機庫
+python3 scripts/refresh_status.py check  # 最近一次的結果
 ```
 
-**AI 接手失敗的契約**（三個訊號源，由輕到重）：
-1. `logs/last-status.json` — 最近一次手動或排程執行；含 `state`、`trigger`、
-   `failed_phase=scrape|sync`、兩階段 exit code 與 log tail。`logs/last-launchd-status.json`
-   只由 launchd 更新，不會被手動 fallback 覆蓋。
-2. `logs/refresh-YYYYMMDD-HHMMSS.log` — 該次完整輸出（last-status.json 的 `log` 指向它）。
-3. `SELECT * FROM cpbl.refresh_log WHERE ok=false ORDER BY refreshed_at DESC LIMIT 1` — app 層失敗（含 `note`、`detail.error`）。
-
-Fail-fast：
-
-```bash
-python3 scripts/refresh_status.py check                 # 最近一次完整流程
-python3 scripts/refresh_status.py check --scheduled     # 今日過了 --deadline（預設值見 refresh_status.py）仍無 launchd 觸發即失敗
-docker compose exec -T db psql -U cpbl -d cpbl -c \
-  "SELECT refreshed_at, ok, note, detail->>'error' AS error FROM cpbl.refresh_log ORDER BY refreshed_at DESC LIMIT 3"
-```
-
-檢查器 exit code：`0` 成功、`2` 排程未觸發／過期、`3` 爬取失敗、`4` 同步失敗、
-`5` 狀態檔無效、`6` 尚在執行、`7` 執行超過 180 分鐘而視為死亡／停滯。手動與 launchd
-共用 `/private/tmp/cpbl-analytics-refresh.lock` 互斥；已有執行時第二次啟動回 `75`，且不覆寫狀態檔。
-`exit=127` = 本機 DB 容器沒開；token 抽不到 = 官網挑戰／改版（見
-`cpbl_site._new_session`）。手動 fallback 用 `SYNC_PROD=0 scripts/scrape-daily.sh`
-（預設 `trigger=manual`），只更新本機庫。Mac 不再同步正式站（#517），不帶 `SYNC_PROD=0` 時：
-- 略過日（`skip`）不呼叫同步，照常結束。爬取失敗（69 以外的非零）也不呼叫，回爬取自己的退出碼。
-- 有呼叫同步的那次會被拒絕，狀態檔 `sync_exit_code` 記 78。前面都成功時整體回 78；爬取部分失敗（69）時整體仍回 69。
-
-同步的 78 不用重試，爬得完不完整看爬取的退出碼；**不可因為 78 再次冷啟動 crawler**。
+- 先開 OrbStack 與本機 DB；`exit=127` 就是 DB 容器沒開。不要在深夜或凌晨跑，官網挑戰會加嚴。
+- 不帶 `SYNC_PROD=0` 時，走到同步會被拒絕，`sync_exit_code` 記 78（#517）。78 不用重試，**不可因此再次啟動爬蟲**；爬取是否完整看爬取的退出碼，部分失敗是 69。
+- 檢查器退出碼：`0` 成功、`2` 排程未觸發或過期、`3` 爬取失敗、`4` 同步失敗、`5` 狀態檔無效、`6` 執行中、`7` 超過 180 分鐘視為停滯。
+- 看失敗原因：`logs/last-status.json` → 它指向的 `logs/refresh-*.log` → `cpbl.refresh_log` 的 `note` 與 `detail.error`。
+- 已有執行時第二次啟動回 `75`，不覆寫狀態檔。token 抽不到是官網挑戰或改版。
+- 排程在登記表是 `expected_installed: false`，載回來會被 schedule-watchdog 報 `REGISTRY_CONFLICT`。要恢復先看 [`ops/jobs/CUTOVER.md`](../ops/jobs/CUTOVER.md)。
 
 ### 聯盟收官（#391）：總冠軍確定後自動切到球季結束
 
-- **判定只有一處**：`src/cpbl/season_close.py`（唯讀；`uv run python -m cpbl.season_close` 印兩軍狀態、`… closed-leagues` 印一行）。
-  一軍＝`postseason_contract` 的台灣大賽 `series_status=decided`（§63／§60；2027 起規則 `sourced_assumed`，R1 甲）；
-  二軍＝二軍總冠軍賽 F 完賽列先達 3 勝、無和局（有和局＝`undecided_tie` 不切，等人判斷）；判不出來一律不切（繼續爬）。
-  決勝後仍未完賽的列（如 2026/C/7）＝`not_needed`：首頁／月曆／季後頁／單場頁與今日賽程檔都不當成待打或待更新。
-- **球季**＝該軍已有完賽例行賽的最大年份（不是今天的年份）⇒ 跨年不會自動解除；收官維持到新球季第一場例行賽完賽，或需求方先執行〈開季切回（#392）〉。
-- **排程**：每日鏈 `decide` 印 `CLOSED_LEAGUES=` → `DAILY_CLOSED_LEAGUES` 讓 `cpbl-refresh-recent` 略過該軍爬蟲（`--plan` 會列出略過／照跑清單）；
-  兩軍皆收官時日型不探測 stats、不套「上次 J1 未成功 → 乙型重試」，依未同步寫入走 `sync_only`／`skip`（`skip` 日狀態照寫成功、照 ping）。
-  週跑（box 深抓、全季逐球）略過已收官的 kind。晚間鏈：同步成功後重算收官（`league_closed`，只對同一晚）→ 同晚後續喚醒 quiet；
-  二軍 F 夜抓見 §10。補缺 gamelog、季後 E／C 明細補齊、總冠軍成員重建、衍生、同步、備份**照跑**（R3）。
-- **休賽期人工指示更新**：`SYNC_PROD=0 DAILY_FORCE_FULL=1 scripts/scrape-daily.sh`（不判日型、不帶收官；只更新本機庫，見〈本機每日爬取〉）；週跑／其他唯讀判定可用 `CPBL_SEASON_CLOSE=open` 暫時視為未收官。
+- **判定只有一處**：`src/cpbl/season_close.py`（唯讀；`uv run python -m cpbl.season_close` 印兩軍狀態）。
+  一軍看台灣大賽是否已決勝；二軍看總冠軍賽先達 3 勝，有和局就不切、等人判斷。判不出來一律不切，繼續爬。
+  決勝後沒打的備用場不算待打或待更新。
+- **球季**＝該軍已有完賽例行賽的最大年份，不是今天的年份，所以跨年不會自動解除。收官維持到新球季第一場例行賽完賽，或先執行〈開季切回（#392）〉。
+- **手動跑本機更新時**：已收官的那一軍會略過爬蟲。休賽期要強制更新用 `SYNC_PROD=0 DAILY_FORCE_FULL=1 scripts/scrape-daily.sh`（只更新本機庫）；
+  週跑與其他唯讀判定可用 `CPBL_SEASON_CLOSE=open` 暫時視為未收官。
 
 ### 新球季冠軍自動補列（#469）
 
-- **做什麼**：一軍收官判定 `status=decided`（看 status 不看 closed；#392 切回與 `CPBL_SEASON_CLOSE=open` 不影響）且 `cpbl.championships` 缺該年 ⇒ 補一列：
-  冠軍＝收官判定、亞軍＝決勝場另一隊、franchise＝`franchise_of(冠軍)`、來源＝官方封王戰 box（`/box?year=Y&KindCode=C&gameSno=N`），直接 `verified`（需求方裁定 R1）。
-  奪冠總教練＝站方總教練名單（`head_managers.json`，見下方〈總教練名單更新（#476）〉）中**封王那場比賽日期**的在任者；查無 ⇒ 不寫、隔天重試，名單讀不到 ⇒ 報錯且整筆不寫。
-  （#476 起取代原裁定 R2 的 `cpbl.coaches` 快照；2026 那列是舊程式寫的，`note` 仍是 `MANAGER_NOTE`，下方回復程序靠它辨識。）
-  寫入一律 `ON CONFLICT (year) DO NOTHING`：⛔ 不覆蓋、不刪既有列；既有列冠軍與判定不符只記 warning（`present_conflict`）。實作：`src/cpbl/ingest/championships.py`。
-- **寫入者（新增）**：正式站 VPS 主機 timer `cpbl469-champion-autofill.timer`（每日 12:10 Asia/Taipei，`Persistent=true`）→
-  `cpbl469-champion-autofill.service` → `docker exec prod_cpbl_api cpbl-champion-autofill`（unit 檔版本化在 `ops/vps/`）。
-  首次安裝的首次執行由 WP3 執行者經 SSH 直接 `docker exec` 同一入口（下方步驟 4），之後由 timer 執行。
-  入口 ⛔ **不呼叫 `migrate()`**；有寫入（`action=inserted`，或冠軍列已在、只補上總教練的 `manager=inserted`）才重建 `championship_members`，補列與重建在**同一筆交易**（重建失敗就一起回滾、隔天重試）；結果印一行 JSON 進 journal；任何錯誤退出碼 1。
-  程式隨 CPBL 部署（§7.3）送到，timer 裝一次即可、不分年份；**不屬 #393 lane**（不動 `/var/lib/cpbl393-*`、`cpbl393-*` timer），
-  也不登記在 `scripts/schedule-registry.json`（該表只描述 Mac launchd，由 `scripts/schedule_watch.py` 以 plist 對帳，表達不了 VPS systemd）。
-  另：`cpbl-refresh-recent` 內呼叫的 `build_championships()` 同樣先補列，補列失敗不連坐成員重建（回傳 `autofill.action="error"`）。
+- **做什麼**：一軍已決勝而 `cpbl.championships` 缺該年時，補上冠軍、亞軍與奪冠總教練，並重建 `championship_members`，全在同一筆交易。實作：`src/cpbl/ingest/championships.py`。
+  總教練取 `head_managers.json` 中**封王那場比賽日期**的在任者；查無就不寫、隔天重試，名單讀不到就報錯且整筆不寫。⛔ 不覆蓋、不刪既有列。
+- **誰在跑**：VPS 的 `cpbl469-champion-autofill.timer`，每日 12:10，執行 `docker exec prod_cpbl_api cpbl-champion-autofill`。unit 檔在 `ops/vps/`，程式隨 CPBL 部署（§7.3）送到。
 - **⛔ `cpbl-build-championships` 不得用在正式庫**：它會先呼叫 `migrate()`；正式庫沒有 `cpbl.schema_migrations`，`migrate()` 會把全部 migration 重跑
-  （含 052／054 的 `ON CONFLICT (year) DO UPDATE` 把 1990–2025 的 `source_url`／`verified_at` 改回種子值，以及 037／038 大表主鍵重建）。正式庫一律用 `cpbl-champion-autofill`。
-- **站上可見**：`/api/v1/records/championships` 的 `coverage.through_year`＝最新 decided 一軍球季（未 decided ⇒ 前一年，下限 2025）；已確定冠軍卻缺列 ⇒ `complete=false`、`missing_years` 列出、累計排行不回傳。
-  收官判定讀不到 ⇒ `complete=false`＋`reason="closure_unavailable"`。`coverage.managers_missing_years`＝有冠軍列卻缺已驗證總教練的年份（只揭露）。
-- **時效**：決勝場入正式庫、收官判定 decided 後，下一次 timer（≤24 小時）即補；失敗隔天重試（例如撞上部署重建容器）；API／前端快取最多約 30 分鐘後全站可見。
-  沒有告警通道：失敗只留在 `journalctl -u cpbl469-champion-autofill.service`，站上只有 `/records` 會 fail-closed。
-- **安裝與首次執行**：照下一小節〈首次安裝與回復程序〉由授權的 WP3 執行者逐步做、每步讀輸出判斷；⛔ 不跳步、⛔ 停下後不續做。
-- **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer`（主要；只擋後續觸發，⛔ 不會停掉已在跑的那一次——要停就照回復 R1）；備用 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀判定、不寫；要在 `ops/deploy/compose.yml` 的 `cpbl-api` 加上這個變數並部署）。
-- **回復**：照下一小節 R1–R3。只刪「本次寫入」的列：以首次執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件；⛔ 不用 `cpbl-build-championships` 重建成員（理由見上）。程式回復＝照 §7.3 退回上一版（需求方授權）。
-- **已知限制**：名單沒在封王後下一次 12:10 補列**之前**更新並部署，就會寫進前任，之後只能人工改正式庫；Mac 的整條同步已停用（#517，救援變數也不放行）；日後若恢復，它會以 `mirror_table` 覆蓋 `championship_members`，本機庫缺該年冠軍時會蓋掉正式站成員。
+  （含 052／054 把 1990–2025 的 `source_url`／`verified_at` 改回種子值，以及 037／038 大表主鍵重建）。正式庫一律用 `cpbl-champion-autofill`。
+- **時效與失敗**：決勝場入庫後 24 小時內補上，再加快取最多約 30 分鐘。失敗隔天重試，沒有告警，只留在 `journalctl -u cpbl469-champion-autofill.service`。
+  站上 `/api/v1/records/championships` 的 `coverage` 會標 `complete=false` 與缺的年份，累計排行不回傳。
+- **殺開關**：`systemctl disable --now cpbl469-champion-autofill.timer` 擋後續觸發；正在跑的那一次要另外 `systemctl stop cpbl469-champion-autofill.service`。
+  備用是在 `ops/deploy/compose.yml` 的 `cpbl-api` 加 `CPBL_CHAMPION_AUTOFILL=off` 並部署。
+- **回復**：只刪「本次寫入」的列，以執行 JSON 的 `verified_at`（總教練再加 `note`）辨識，⛔ 不以年份當刪除條件。程式照 §7.3 退回上一版（需求方授權）。
+- **已知限制**：換帥沒在封王後下一次 12:10 **之前**部署，就會寫進前任，之後只能人工改正式庫。
+  Mac 的整條同步（已停用，#517）若恢復，會覆蓋 `championship_members`；本機庫缺該年冠軍時會蓋掉正式站成員。
 
-#### 首次安裝與回復程序（#469 WP3；需求方授權後由 WP3 執行者經 SSH 逐步執行）
+#### 重裝、停用與補錯
 
-**執行形式**（規劃修訂 r3 §2；需求方裁定 Q1 甲）：授權的 WP3 執行者經 SSH 以 root 到 VPS，**一次送一條指令、讀完輸出、對照該步的「通過」**。
-「通過」列出的輸出**全部出現**才算通過；其他一律是「停」——指令非零、沒有輸出、輸出缺一項或與期望不符，都是停（F1）。
+2026 年首次安裝已完成，timer 不分年份，平常不用動。
 
-- **任何一步停下＝本次 WP3 結束**：照該步的「停止後」處理、回報 PM。⛔ 不續做、⛔ 不跳步、⛔ 不在同一個備份目錄接著做；下一次一律從步驟 1 用新目錄重來。
-- ⛔ VPS 上不留通過標記、嘗試計數或逐次紀錄檔，也不用它們判斷進度；歸屬與能不能重試只看 DB 實況（步驟 5 的讀回）。VPS 上只留備份目錄（三個 COPY 檔）。
-- 步驟紀錄＝執行者的全程呼叫紀錄（JSONL）。步驟 1 的 `count`／`history`／`members` 行、三個 sha256 與步驟時刻要寫進**本機交付報告**（離開主機）；回復時以交付報告的值為準。
-- 執行者的 SSH 寫入被工具守門擋下 ⇒ 停在該步、回報 PM（由需求方決定親口授權或改由需求方執行，執行者照樣讀輸出判斷）。
-- 全程不改 `/var/lib/cpbl393-*`、不動 #393 timer、不改 `.env`、不重建容器；不與 #470／#471 的正式寫入同窗；避開 VPS 11:10、週一 13:10、主站與 CPBL 部署，裝好後避開本 timer 的 12:10。
-- 次數上限（#480 規劃 r3 §5；需求方裁定 Q7）：SSH 18（前進 ≤11、含回復 ≤17）、DB 連線 11（前進 ≤7、含回復 ≤9）、正式站公開 GET 20。
-  計法：步驟 4 含重送最多 2 次；步驟 4 的「停寫確認＋讀回」全程最多 2 次（含停寫確認不過時的再送、`migrate` 路徑取 `va`）；R1、R2 各分成兩條指令；R1a 的 `docker top` 重查計 1 次診斷。
-  步驟 6 啟用 timer 時若 `Persistent=true` 另補觸發一次入口（不經 SSH），計入後 DB 前進 8、含回復 10，仍 ≤11。
-- **核對與改變狀態分開送**：一條指令裡的關鍵指令以 `&&` 串接（有結尾標記的就印標記，例如 `R1A-STOPPED`），任一失敗整條非零、不印標記、後面不執行；
-  只有退出碼本身就是判讀對象時才用 `;`，並把它印出來（步驟 4 的 `exec-rc=`、步驟 5b 的 `start-rc=`、R1a 與停寫確認的 `docker-top-rc=`），⛔ 不讓後面的成功蓋掉前面的失敗；
-  需要執行者判讀的核對（sha256、列數、程序清單）與它把關的寫入（安裝、刪除 unit、回復交易）是兩條指令，**判讀通過才送下一條**。
-
-**SQL 區塊怎麼送**：下方每個 ```` ```sql ```` 區塊由執行者**逐字**存成本機檔，只把 `<ts>` 換成步驟 1 的時間戳，經 SSH 的 stdin 交給 VPS 上的 psql：
-`ssh <vps> '<該步 VPS 指令>' < <本機 SQL 檔>`。區塊只用純 SQL、psql 的 `:'變數'`（由 `-v` 傳入）與 `\copy`（psql 在 `prod_pg` 容器內，所以 `\copy` 的路徑是容器內 `/tmp`）。
-`tests/test_champion_autofill_runbook_sql.py` 在 CI 的 PostgreSQL 上**逐字執行這些區塊**（`BEGIN`／`COMMIT` 換成 savepoint、外層交易最後回滾）：改區塊時那支測試要跟著過。
-第一行是 `# runbook:<名>` 的 bash 區塊（該行只供測試定位，送出時不含）由 `tests/test_champion_autofill_runbook_shell.py` 以替身指令實跑：關鍵指令失敗時整條非零且不印結尾標記，核對指令與它把關的寫入不在同一條。
-下文 `PSQL` 指這條連線（U3：容器名與 `.env` 變數名若不對，步驟 1 就會停）：
-
-```bash
-( cd /opt/personal-website && set -a && . ./.env && set +a && exec docker exec -i prod_pg psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" <該步的 -v 參數> )
-```
-
-**故障模型**（規劃修訂 r3 §3；審核以此為終點）。要防的狀態與處理它的步驟：
-
-| 代號 | 狀態 | 處理它的步驟 |
-|---|---|---|
-| F1 | 檢查指令非零、沒輸出、輸出與期望不符 | 全部步驟：只認「通過」列出的正面輸出，其他一律停 |
-| F2 | 首次執行結果不明（沒有 `exec-rc=`、沒拿到或拿到不只一行 JSON、JSON 無法解析、退出碼與 JSON 不一致、SSH 斷線或逾時） | 步驟 4「結果不明」：⛔ 不直接重試，先停寫確認＋讀回，照讀回歸屬規則 |
-| F3 | 首次執行明確失敗（`exec-rc` 非零，且恰一行 JSON `action=error`，同時成立） | 步驟 4「明確失敗」：停寫確認＋讀回確認 2026 兩表都沒有才重試 1 次；重試後不是「通過」⇒ 停、回報（不回復） |
-| F4 | 讀回與種子不符、1990–2025 兩表有變、1990–2025 某年成員變成 0 | 步驟 5：不啟用 timer，進回復 R1→R2→R3 |
-| F5 | 步驟 5b unit 試跑不通過；啟用 timer 後狀態不符 | 步驟 5b、步驟 6：不啟用（或停用）timer，進回復 R1 |
-| F6 | 回復時寫入可能仍在跑 | R1a：停用與停止都成功（`R1A-STOPPED`）、兩者 inactive、容器內沒有入口程序，判定通過才送 R1b 與 R2 |
-| F7 | 回復時備份不完整或被改 | R2a：三檔 sha256 逐一等於交付報告值（恰三項）且列數相符，判定通過才另送 R2b 交易；刪除、TRUNCATE、COPY、列數核對同一筆交易 |
-
-**明確不防**（需求方裁定 Q1 甲接受為殘餘風險）：N1 中斷後在同一備份目錄續做（不支援；首次執行其實已提交時，新目錄的備份含 2026 ⇒ 步驟 1 停，回復一律用「不含 2026 的那份」最早備份，由執行者回報、PM 確認目錄後再做）；
-N2 主機備份檔與本機交付報告的 sha256 同時被改；N3 窗口內有未知的第二個寫入者（步驟 5 的差異會停下，但不追查是誰）；N4 PostgreSQL／systemd／Docker 的行為與文件不符；N5 執行者誤讀輸出（不做機械防護，以呼叫紀錄留痕、PM 事後對照）。
-
-**歸屬**（取代逐次紀錄檔）：步驟 1 的備份必須不含 2026 列；之後正式庫出現的 2026 冠軍與總教練列只可能是本入口寫的。回復時的刪除條件＝`year = 2026`、`verified_at`＝步驟 4 JSON 的值（總教練再加 `note`＝入口常數），且該值晚於步驟 1 時刻。
-步驟 4 通過時的 JSON 取自本步指令自己的輸出；F2／`migrate` 路徑依步驟 4 的讀回歸屬規則取值。
-
-##### 步驟
-
-0. **事前**（本機，不連 VPS）：記下 PR 合併後 main 的 SHA；算兩個 unit 檔的 sha256 寫進交付報告（`pipefail`：`git show` 失敗時整條非零，不會把空內容的雜湊當成結果）：
-   ```bash
-   # runbook:step0
-   set -o pipefail && git show <SHA>:ops/vps/cpbl469-champion-autofill.service | shasum -a 256 && git show <SHA>:ops/vps/cpbl469-champion-autofill.timer | shasum -a 256
-   ```
-   **通過**：退出 0；恰兩行 `<64 位十六進位>  -`，兩個值不同，且都不是空內容的 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。**停止後**：回報（尚未連 VPS）。
-   把下方 `wp3-1`、`wp3-5`、`wp3-r2` 三個 SQL 區塊逐字存成本機檔。
-
-1. **備份**（DB 連線 1）。先決定 `<ts>`（例如 `20261201-1215`），`wp3-1` 區塊的 `<ts>` 換成同一個值。VPS 指令（stdin＝`wp3-1`）：
-   ```bash
-   docker exec prod_pg mkdir -m 700 /tmp/cpbl469-wp3-<ts> && PSQL && mkdir -m 700 /root/cpbl469-wp3-<ts> && docker cp prod_pg:/tmp/cpbl469-wp3-<ts>/. /root/cpbl469-wp3-<ts>/ && cd /root/cpbl469-wp3-<ts> && ls && wc -l championships.copy championship_managers.copy championship_members.copy && sha256sum championships.copy championship_managers.copy championship_members.copy
-   ```
-   ```sql
-   -- runbook:wp3-1 備份三表（一條連線、同一快照、唯讀）
-   BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-   \copy (SELECT * FROM cpbl.championships ORDER BY year) TO '/tmp/cpbl469-wp3-<ts>/championships.copy'
-   \copy (SELECT * FROM cpbl.championship_managers ORDER BY year) TO '/tmp/cpbl469-wp3-<ts>/championship_managers.copy'
-   \copy (SELECT * FROM cpbl.championship_members ORDER BY player_id, year) TO '/tmp/cpbl469-wp3-<ts>/championship_members.copy'
-   SELECT concat_ws('|', 'count', 'championships', count(*)) FROM cpbl.championships;
-   SELECT concat_ws('|', 'count', 'championship_managers', count(*)) FROM cpbl.championship_managers;
-   SELECT concat_ws('|', 'count', 'championship_members', count(*)) FROM cpbl.championship_members;
-   SELECT concat_ws('|', 'rows2026', (SELECT count(*) FROM cpbl.championships WHERE year = 2026), (SELECT count(*) FROM cpbl.championship_managers WHERE year = 2026));
-   SELECT concat_ws('|', 'history', 'championships', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championships t WHERE t.year <= 2025;
-   SELECT concat_ws('|', 'history', 'championship_managers', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championship_managers t WHERE t.year <= 2025;
-   SELECT concat_ws('|', 'members', year, count(*)) FROM cpbl.championship_members GROUP BY year ORDER BY year;
-   COMMIT;
-   ```
-   **通過**：兩個 `mkdir` 都成功（目錄已存在就會失敗 ⇒ 停，換新的 `<ts>`）；`count|championships|N`、`count|championship_managers|N`、`count|championship_members|N` 三行，
-   且 `wc -l` 的三個行數逐一等於對應的 N；`rows2026|0|0`；`history|championships|…`、`history|championship_managers|…` 兩行；`members|<年>|<數>` 各年；`sha256sum` 三行。
-   **之後**：把上列各行、三個 sha256、步驟時刻寫進交付報告。**停止後**：不寫任何東西，回報（`rows2026` 不是 `0|0` ⇒ 見 N1）。
-
-2. **入口存在**（新映像已部署）：
-   ```bash
-   docker exec prod_cpbl_api sh -c 'command -v cpbl-champion-autofill'
-   ```
-   **通過**：印出一個以 `/` 開頭、以 `/cpbl-champion-autofill` 結尾的路徑。**停止後**：回 WP2（新映像沒上），不往下。
-
-3. **裝 unit 檔，不啟用 timer**：兩條指令，3a 核對、3b 安裝，**3a 判定通過才送 3b**。兩個 sha256＝步驟 0 的值。主機上的舊原始碼目錄已沒有人更新，不可用；先從審過的 commit 送檔：`git archive <SHA> ops/vps | ssh <vps> 'mkdir -m 700 /root/cpbl469-units && tar -x -C /root/cpbl469-units'`。
-   3a 核對（不改任何東西）：
-   ```bash
-   # runbook:step3a
-   cd /root/cpbl469-units/ops/vps && ls -l cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && printf '%s  %s\n' <service 的 sha256> cpbl469-champion-autofill.service <timer 的 sha256> cpbl469-champion-autofill.timer | sha256sum -c - && echo STEP3A-CHECKED
-   ```
-   **通過**：退出 0；`ls` 列出兩個檔；恰兩行 `cpbl469-champion-autofill.service: OK`、`cpbl469-champion-autofill.timer: OK`；最後一行 `STEP3A-CHECKED`。
-   **停止後**：沒裝任何檔。目錄或檔不在 ⇒ 回報 PM；sha256 不符或 `OK` 不是恰兩行 ⇒ 回報。
-   3b 安裝（只在 3a 通過後送）：
-   ```bash
-   # runbook:step3b
-   cd /root/cpbl469-units/ops/vps && install -m 0644 cpbl469-champion-autofill.service cpbl469-champion-autofill.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl show -p Id -p LoadState -p UnitFileState cpbl469-champion-autofill.service cpbl469-champion-autofill.timer && echo STEP3B-INSTALLED
-   ```
-   **通過**：退出 0；service 區段 `LoadState=loaded`；timer 區段 `LoadState=loaded` 且 `UnitFileState=disabled`；最後一行 `STEP3B-INSTALLED`。
-   **停止後**：照 R1（R1a→R1b）移除 unit（沒有寫入，不做 R2、R3），回報。
-
-4. **首次執行**（DB 連線 1；經 SSH 直接 `docker exec` 入口，不經 unit）：
-   ```bash
-   /usr/bin/docker exec prod_cpbl_api cpbl-champion-autofill; echo "exec-rc=$?"
-   ```
-   「這一次」＝本條指令自己的輸出：入口的 JSON（stdout）與記錄行（stderr）只經這次 `docker exec` 回到本條 SSH 指令，timer 或先前嘗試的輸出不會出現在這裡。
-   本步不用 `systemctl start`、不讀 journal、不比時間、不數行；沒有 systemd 逾時，卡住屬「結果不明」（SSH 逾時或斷線）。
-   已知限制：本條指令沒有執行期限；入口卡住而 SSH 仍連著時，只能等外部中止或斷線，之後才以「結果不明」處理。
-   依據：入口輸出形狀＝#469 結案唯讀 SSH 輸出 `closeout-journal.txt`（SHA256 `7761d76b2123c894853d3fecf45184955df5c45bcea276bdfd35f0553508098c`）第 3 行（記錄行）、第 4 行（`inserted` JSON）、第 8 行（`present` JSON）的內容部分；
-   `docker exec` 經 SSH（無 TTY）轉回容器內 stdout／stderr 並傳回退出碼＝#480 WP0 T1（2026-12-02 唯讀實測：`probe-stdout`、`probe-stderr` 兩行都回來，`exec-rc=3`）；
-   停寫確認的 `docker top prod_cpbl_api -eo pid,args` 形狀＝#480 WP0 T2 補跑（2026-12-02 以本指令原文唯讀實測：`docker-top-rc=0`、表頭含 `PID`、2 列程序、無入口程序）；先前那次 T2 多了 `lstart` 欄（`-eo pid,lstart,args`），不作為本依據。
-   「JSON 行」＝以 `{` 開頭的行；「恰一行 JSON 且能解析」＝JSON 行恰好一行，且整行能解析成一個 JSON 物件。判定**由上往下，取第一個符合的**：
-   1. **有 `migrate` 字樣**（輸出任一行）：與前提不符。照 R1（R1a→R1b）停寫並移除 unit，之後 R2→R3。
-      R2 的 `va`：本次輸出同時「`exec-rc=0`、恰一行 JSON 且能解析、下方「通過」的六個鍵值都相符、`verified_at` 存在且以 `+00:00` 結尾」⇒ 用該值；
-      否則在 R1a 通過後做「停寫確認＋讀回」，照讀回歸屬規則：「未提交」⇒ `va`＝`1970-01-01T00:00:00+00:00`（R2 只還原成員）；「用該值」⇒ 用該值；「停」⇒ 做完 R1 就停、回報（⛔ 不做 R2）。
-      R2b 的列數護欄擋下（例如極短窗內的晚提交）⇒ 整筆已回滾，停、回報。
-   2. **通過**（全部成立）：`exec-rc=0`；恰一行 JSON 且能解析；其中 `"action": "inserted"`、`"manager": "inserted"`、`"members": "rebuilt"`、`"year": 2026`、`"champion_team_code": "AAA011"`、`"runner_up_team_code": "ACN011"`；
-      `"verified_at"` 存在且以 `+00:00` 結尾。**之後**：把 `verified_at` 的原值寫進交付報告（步驟 5 與 R2 的 `va`）。
-   3. **明確失敗**（F3；三項同時成立）：`exec-rc` 非零；恰一行 JSON 且能解析；`"action": "error"`。
-      ⇒ 停寫確認＋讀回（`va`＝`1970-01-01T00:00:00+00:00`）：「未提交」（兩表都沒有 2026）⇒ 可**重送本步一次**；有任一列 ⇒ 停、回報。
-      重送後只要不是「通過」（不論落 F3、F2、其他動作或有 `migrate` 字樣）⇒ 停、回報：⛔ 不走「用該值」往下、⛔ 不回復（是否回復由 PM 交需求方決定）。
-   4. **其他動作**（三項同時成立）：`exec-rc=0`；恰一行 JSON 且能解析；`action` 是 `present`／`present_conflict`／`no_decisive_game`／`not_decided`／`disabled`。⇒ 停、回報（⛔ 不回復）。
-   5. **結果不明**（F2）＝以上都不是的任何情況，例如：沒有 `exec-rc=` 行（SSH 斷線、逾時）、沒有 JSON 或 JSON 不只一行、JSON 無法解析、`exec-rc` 非零但 JSON 不是 `error`、JSON 是 `error` 但 `exec-rc=0`。
-      ⇒ ⛔ 不直接重試；停寫確認＋讀回（`va` 同上），照讀回歸屬規則：「未提交」⇒ 可重送本步一次；「用該值」⇒ 以它當 `va` 照步驟 5 再讀回判定（通過則往下、不通過則 F4 回復）；「停」⇒ 停、回報（⛔ 不回復）。
-
-   **重送**：全程最多一次。首次落 F3 而重送：照上方第 3 類，重送後不是「通過」就停、回報。
-   首次落 F2 而重送：重送的輸出照同一組五類判定；再落 F3 ⇒ 停、回報；再落 F2 ⇒ 停寫確認＋讀回，只有「用該值」照上往下，「未提交」或「停」⇒ 停、回報（⛔ 不再重送）。
-
-   **停寫確認＋讀回**（一條 SSH；DB 連線 1）：VPS 指令＝`docker top prod_cpbl_api -eo pid,args; echo "docker-top-rc=$?"; PSQL`，`PSQL` 參數 `-v va=1970-01-01T00:00:00+00:00`，stdin＝`wp3-5`。
-   讀回是唯讀、不是被把關的寫入，所以可與核對同一條（上方「核對與改變狀態分開送」管的是核對＋寫入）。
-   **讀回歸屬規則**（由上往下，取第一個符合的）：
-   - **停寫確認不過**（停寫確認通過＝與 R1a 相同的二擇一：`docker-top-rc=0`、表頭 `PID`、至少一列、沒有任何一列含 `cpbl-champion-autofill`；或 `docker-top-rc=` 非零且錯誤是 No such container）
-     ⇒ 本次讀回作廢；可在次數內再送一次；仍不過 ⇒ 停、回報。讀回本身失敗（`PSQL` 報錯或沒有輸出）⇒ 停、回報。
-   - 沒有 `champion|2026|…`、也沒有 `manager|2026|…` ⇒ **「未提交」**。
-   - 有 `champion|2026|…`；沒有 `manager|2026|…`，或兩行 `verified_at|…` 的值相同；且 `verified_at|championships|…` 的值晚於步驟 1 時刻 ⇒ **「用該值」**（＝冠軍列的 `verified_at`）。
-     只有冠軍列是入口的合法結果（總教練 `missing`／`ambiguous` 時只補冠軍列，見 `championships.py`）；此時 R2b 刪總教練 0 列、刪冠軍 1 列，列數護欄仍成立。
-   - 其他（只有總教練列、兩值不同、冠軍列的值不晚於步驟 1）⇒ **「停」**。
-
-   歸屬為何可信：步驟 1 已確認 `rows2026|0|0`；之後 timer 是 disabled（3b），每次重送前都先停寫確認，所以讀到的 2026 列只可能是本次安裝的入口寫的。
-
-5. **讀回**（DB 連線 1，唯讀）。VPS 指令＝`PSQL`，參數 `-v va=<步驟 4 的 verified_at>`，stdin＝`wp3-5`：
-   ```sql
-   -- runbook:wp3-5 讀回（唯讀；va＝步驟 4 JSON 的 verified_at）
-   BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-   SELECT concat_ws('|', 'champion', year, champion_team_code, runner_up_team_code, franchise_code, source_url, verification_status, (verified_at = :'va')::int) FROM cpbl.championships WHERE year = 2026;
-   SELECT concat_ws('|', 'manager', year, manager_name, franchise_code, source_url, verification_status, note, (verified_at = :'va')::int) FROM cpbl.championship_managers WHERE year = 2026;
-   SELECT concat_ws('|', 'verified_at', 'championships', to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')) FROM cpbl.championships WHERE year = 2026;
-   SELECT concat_ws('|', 'verified_at', 'championship_managers', to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')) FROM cpbl.championship_managers WHERE year = 2026;
-   SELECT concat_ws('|', 'history', 'championships', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championships t WHERE t.year <= 2025;
-   SELECT concat_ws('|', 'history', 'championship_managers', count(*), md5(string_agg(t::text, E'\n' ORDER BY t.year))) FROM cpbl.championship_managers t WHERE t.year <= 2025;
-   SELECT concat_ws('|', 'members', year, count(*)) FROM cpbl.championship_members GROUP BY year ORDER BY year;
-   COMMIT;
-   ```
-   **通過**（全部成立）：
-   - 恰有這一行：`champion|2026|AAA011|ACN011|AAA011|https://www.cpbl.com.tw/box?year=2026&KindCode=C&gameSno=6|verified|1`
-   - 恰有這一行：`manager|2026|葉君璋|AAA011|https://www.cpbl.com.tw/team/index?teamNo=AAA011|verified|自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）|1`
-   - 兩行 `history|…` 與步驟 1 交付報告的兩行逐字相同（1990–2025 兩表逐列沒變）。
-   - `members|2026|<數>` 的數 >0；步驟 1 時 >0 的每一年，這裡仍 >0（各年增減列進交付報告，不作停止條件：重建是核定機制）。
-
-   **停止後**（F4）：⛔ 不啟用 timer，照 R1→R2→R3 回復。
-
-   **5b. unit 試跑**（步驟 5 通過後、步驟 6 之前；DB 連線 1；預期不寫入）：
-   ```bash
-   systemctl start cpbl469-champion-autofill.service; echo "start-rc=$?"
-   ```
-   用途：步驟 4 沒經過 unit，這步確認 unit 能執行入口。此時 2026 兩列已在 ⇒ 入口回 `present`、不寫入、不重建成員。不讀 journal、不取 JSON。
-   **通過**：`start-rc=0`。
-   **停止後**（F5）：⛔ 不啟用 timer；照 R1（R1a→R1b）停寫並移除 unit，回報（資料已在步驟 5 驗過，是否再做 R2、R3 由 PM 交需求方決定，與步驟 6 停止後相同）。
-
-6. **啟用 timer**：
-   ```bash
-   systemctl enable --now cpbl469-champion-autofill.timer && systemctl is-enabled cpbl469-champion-autofill.timer && systemctl list-timers --all --no-pager cpbl469-champion-autofill.timer
-   ```
-   **通過**：`is-enabled` 印 `enabled`；`list-timers` 有 `cpbl469-champion-autofill.timer` 那一列，且 NEXT 欄是一個時間（不是 `n/a`、不是空的）。
-   **停止後**（F5；timer 可能已啟用）：照 R1 停寫並移除 unit，回報（資料已在步驟 5 驗過，是否再做 R2、R3 由 PM 交需求方決定）。
-
-7. **站上驗收**（不連 VPS）：等快取 ≥30 分鐘，逐一 GET 驗收 1–4 的端點並存原文（含其他五球團計數）。
-   **停止後**：不符 ⇒ 回報 PM，是否回復由需求方決定（資料已在步驟 5 驗過，差異多半在快取或讀取端）。
-
-##### 回復（可單獨執行；基準＝步驟 1 那份不含 2026 的備份與交付報告的值）
-
-誰做：WP3 執行者，同一租用；任何一步不通過 ⇒ 停、回報，⛔ 不往下。程式回復照 §7.3 退回上一版。
-
-- **R1 停寫並移除 unit**（F6）：兩條指令，R1a 停寫並確認、R1b 移除 unit，**R1a 判定通過才送 R1b**。
-  R1a（停用 timer、停止 service、查狀態與容器內程序）：
-  ```bash
-  # runbook:r1a
-  systemctl disable --now cpbl469-champion-autofill.timer && systemctl stop cpbl469-champion-autofill.service && systemctl show -p Id -p ActiveState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service && echo R1A-STOPPED && { docker top prod_cpbl_api -eo pid,args; echo "docker-top-rc=$?"; }
-  ```
-  停用、停止、查狀態以 `&&` 串接：任一失敗整條非零、不印 `R1A-STOPPED`、`docker top` 不執行。`docker top` 的退出碼另印成 `docker-top-rc=`（容器不在是可往下的結果，所以不併進 `&&`）。
-  **通過**：退出 0；兩個 `ActiveState` 都是 `inactive` 或 `failed`；有 `R1A-STOPPED`；且二擇一：`docker-top-rc=0`、印出表頭 `PID` 與至少一列程序、沒有任何一列含 `cpbl-champion-autofill`；
-  或 `docker-top-rc=` 非零且錯誤是 No such container（容器不在＝也沒有寫入者，記錄後可往下）。
-  **停止後**：退出非零或沒有 `R1A-STOPPED`（停用或停止失敗）、容器內仍有入口程序、`docker top` 因其他原因失敗、或狀態不符 ⇒ ⛔ 不送 R1b、⛔ 不做 R2，回報（可在診斷次數內再單獨查一次 `docker top prod_cpbl_api -eo pid,args`）。
-  R1b（只在 R1a 通過後送）：
-  ```bash
-  # runbook:r1b
-  rm -f /etc/systemd/system/cpbl469-champion-autofill.service /etc/systemd/system/cpbl469-champion-autofill.timer && systemctl daemon-reload && systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service && echo R1B-REMOVED
-  ```
-  **通過**：退出 0；兩個 `LoadState=not-found`；最後一行 `R1B-REMOVED`。**停止後**：⛔ 不做 R2，回報。
-
-- **R2 驗備份再還原**（F7）：兩條指令，R2a 核對備份、R2b 送回復交易；**R2a 的輸出由執行者判定通過後才送 R2b**，R2a 不連 DB、不送任何 SQL。`<ts>` 照步驟 1，`<ts2>` 用新的時間戳；三個 sha256、三個 count、`va` 都取自交付報告。
-  R2a（把備份複製進 `prod_pg` 容器並核對；psql 之後讀的就是這份複製品）：
-  ```bash
-  # runbook:r2a
-  docker exec prod_pg mkdir -m 700 /tmp/cpbl469-r2-<ts2> && docker cp /root/cpbl469-wp3-<ts>/. prod_pg:/tmp/cpbl469-r2-<ts2>/ && printf '%s  %s\n' <championships 的 sha256> championships.copy <championship_managers 的 sha256> championship_managers.copy <championship_members 的 sha256> championship_members.copy | docker exec -i -w /tmp/cpbl469-r2-<ts2> prod_pg sha256sum -c - && docker exec -w /tmp/cpbl469-r2-<ts2> prod_pg wc -l championships.copy championship_managers.copy championship_members.copy && echo R2A-CHECKED
-  ```
-  **通過**（全部成立）：退出 0；恰三行 `championships.copy: OK`、`championship_managers.copy: OK`、`championship_members.copy: OK`；
-  `wc -l` 三個檔的行數逐一等於交付報告中步驟 1 的 `count|championships|N`、`count|championship_managers|N`、`count|championship_members|N`；最後一行 `R2A-CHECKED`。
-  **停止後**：⛔ 不送 R2b（一句 SQL 都還沒送、DB 沒動），回報（見 N1、N2）。
-  R2b（DB 連線 1；只在 R2a 通過後送）：VPS 指令＝`PSQL`，參數 `-v va=<步驟 4 的 verified_at> -v base_championships=<count> -v base_managers=<count> -v base_members=<count>`，stdin＝`wp3-r2`；
-  `wp3-r2` 區塊的 `<ts2>` 換成 R2a 的同一個值。
-  ```sql
-  -- runbook:wp3-r2 回復交易（一筆交易；列數與備份不符就 RAISE，整筆回滾）
-  BEGIN;
-  SELECT set_config('cpbl469.base_championships', :'base_championships', true);
-  SELECT set_config('cpbl469.base_managers', :'base_managers', true);
-  SELECT set_config('cpbl469.base_members', :'base_members', true);
-  DELETE FROM cpbl.championship_managers WHERE year = 2026 AND verified_at = :'va' AND note = '自動補上（#469）：官網球隊頁現任一軍總教練（cpbl.coaches 快照）';
-  DELETE FROM cpbl.championships WHERE year = 2026 AND verified_at = :'va';
-  TRUNCATE cpbl.championship_members;
-  \copy cpbl.championship_members FROM '/tmp/cpbl469-r2-<ts2>/championship_members.copy'
-  DO $$
-  BEGIN
-    IF (SELECT count(*) FROM cpbl.championships) <> current_setting('cpbl469.base_championships')::bigint
-       OR (SELECT count(*) FROM cpbl.championship_managers) <> current_setting('cpbl469.base_managers')::bigint
-       OR (SELECT count(*) FROM cpbl.championship_members) <> current_setting('cpbl469.base_members')::bigint THEN
-      RAISE EXCEPTION 'R2: row counts differ from the backup; nothing is committed';
-    END IF;
-  END $$;
-  COMMIT;
-  SELECT 'R2-COMMITTED';
-  ```
-  **通過**：最後一行 `R2-COMMITTED`，沒有 `ERROR`。
-  **停止後**：交易報錯（列數不符、2026 列的 `verified_at`／`note` 對不上而刪不掉、外鍵擋下）⇒ 整筆已回滾、一列都沒刪，回報。
-
-- **R3 讀回**（DB 連線 1）：照步驟 1 再做一次（新的 `<ts>`），最後接 `&& systemctl show -p Id -p LoadState cpbl469-champion-autofill.timer cpbl469-champion-autofill.service`。
-  **通過**：三個 `count|…`、兩個 `history|…` 與三個 sha256 都等於交付報告中步驟 1 的值；`rows2026|0|0`；兩個 `LoadState=not-found`。**停止後**：回報。
-
-##### 以後年份
-
-timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自動補列。要停用：`systemctl disable --now cpbl469-champion-autofill.timer`（只擋後續觸發），或殺開關 `CPBL_CHAMPION_AUTOFILL=off`（入口不讀不寫；要在 `ops/deploy/compose.yml` 的 `cpbl-api` 加上這個變數並部署，另需授權）。
-以後年份補錯時沒有不 migrate 的成員重建入口（規劃修訂 r3 K12）：停用後要人工刪列並另找重建方式，⛔ 不用 `cpbl-build-championships`。
+- **重裝或刪除 2026 那筆寫入**：舊的逐步程序看 `git show f85898b0:docs/AI_RUNBOOK.md` 的〈首次安裝與回復程序〉。它綁定 2026 的資料與當時的環境，先對照現況改寫、取得需求方授權再執行。
+- **停用**：見上方殺開關。
+- **以後年份補錯**：沒有不跑 migrate 的成員重建入口。停用後要人工刪列並另找重建方式，⛔ 不用 `cpbl-build-championships`。
 
 ### 總教練名單更新（#476）：開季前與每次換帥，由需求方手動改一次
 
@@ -661,73 +286,18 @@ timer 裝一次即可、不分年份；每年冠軍確定後下一次 12:10 自�
 
 **上線前後比對**
 
-比對腳本只適用於部署前、部署後兩份存檔都沒有 2027 起的任期、戰績或球季的時候。任一份有，`check` 與 `diff` 不論回 0 或非 0、結束訊息寫什麼，都不能採信（需求方裁定，見 #494）：正常的 2027 變動會回 1，2027 的錯誤也可能回 0。
-新帥在休季登記後會顯示隔年「尚未出賽」，所以 2027 開打前也可能已經有 2027 的任期。
-
-**第 1 步：部署前**抓一份（只做 HTTP GET，約 84 次）：
+部署前、後各抓一份正式站資料再比對；部署後等 20 分鐘再抓，兩次抓取都要離上次更新比分 20 分鐘以上：
 
 ```bash
-uv run python scripts/compare_head_managers.py fetch <部署前目錄>
+uv run python scripts/compare_head_managers.py fetch <目錄>                  # 只做 HTTP GET，約 84 次
+uv run python scripts/compare_head_managers.py diff <部署前目錄> <部署後目錄>
 ```
 
-**第 2 步：部署後**等 20 分鐘再抓一份，用新目錄。兩次抓取都要離正式站上次更新比分 20 分鐘以上，否則球隊頁還是快取的舊場數，會和教練頁對不上：
-
-```bash
-uv run python scripts/compare_head_managers.py fetch <部署後目錄>
-```
-
-**第 3 步：判斷並比對**。這一個指令先查兩份存檔，都沒有 2027 起的內容才會接著跑 `diff`（`diff` 會先對部署後那一份做 `check`）：
-
-```bash
-uv run python - <部署前目錄> <部署後目錄> <<'PY'
-import sys
-from pathlib import Path
-from scripts.compare_head_managers import TEAMS, load, main
-
-before, after = map(Path, sys.argv[1:])
-total = 0
-for d in (before, after):
-    team, coach, styles = load(d)  # 照六隊隊碼逐一讀檔，缺一隊或隊碼不對就停
-    found = [f"{page} {TEAMS[r['team']]} {r['name']} {r['from']}–{r['to']}"
-             for page, rows in (("球隊頁", team), ("教練頁", coach)) for r in rows.values() if r["to"] >= 2027]
-    found += [f"球風 {TEAMS[code]} {year}" for code, years in styles.items() for year in years if year >= 2027]
-    print(f"{d}：2027 起的內容 {len(found)} 筆", *found, sep="\n  ")
-    total += len(found)
-if total:
-    sys.exit("停：有 2027 起的內容，沒有執行比對，改做「人工核對」")
-sys.exit(main(["diff", str(before), str(after)]))
-PY
-```
-
-看印出的訊息，不要只看退出碼：
-
-- 「結果：2026 以前全部符合」且退出碼 0：通過。有印「請人工核對」的還要照做。
-- 逐列印「不符：」：資料不符，退出碼 1。
-- 「停：」：改做下面的「人工核對」，不要再單獨跑 `check`、`diff`。
-- 其他錯誤（traceback、「存檔不完整或格式不符」、參數用法）：沒有比對結果。存檔有問題就重抓到新目錄；校正檔、名單或參數有問題要先改正，重抓沒有用。
-  單獨跑 `check`、`diff` 時，參數打錯、缺檔、不是合法 JSON、缺欄位、某隊沒有任期或球風、有重複列、校正檔或名單不合格式會回 2；其他格式錯誤（例：該是清單的欄位是 `null`）會印 traceback 並回 1。第 3 步在判斷時遇到存檔錯誤，也是 traceback、回 1。
-
-`rc=0` 的意思（只在兩份存檔都沒有 2027 起的內容時有效）：
-
-- `check`：六隊都有資料，2025 以前該有的列都在，每隊 2026 年最後一任有到 2026 的任期，任期沒有重複列；兩頁的年份、場、勝、敗、和、勝率、季後賽、總冠軍、無法確認、尚未出賽這幾欄相同；勝敗和相加等於場數、勝率與勝敗相符，無法確認的列五欄全空；任期不含沒執教的年份；2025 以前各段冠軍數與 migration 054 相同；球風 2025 以前與研究判定相同；2026 六隊都有這一季，標的是該季帶過比賽的人。那一季只有一位總教練時不能沒有標記。
-- `diff`：上面全部，加上校正檔沒列的人前後完全相同、列到的人年份、戰績與季後賽和校正檔相同、各人冠軍數總和不變、球風 2025 以前不變。
-- **不包含**：數字是否符合史實（沒校正的列只比前後與加總）；上面沒列的欄位（例：時期名稱、資料來源、球員連結）；2026 的戰績數字；2026 的冠軍歸屬（只查最多多一座）。
-- **2026 同一季有兩位以上總教練**：會印「請人工核對」，標其中任一人或不標都算 `rc=0`，要照下面「人工核對」的球風那一點確認。
-
-**人工核對**（任一份存檔有 2027 起的內容時，取代 `check` 與 `diff`；逐列看並回報）
-
-判準是部署後那一份對得上來源。要求前後相同的只有校正檔沒列的人在 2025 以前的列，和 2025 以前的球風標記；2026 起的內容前後可以不同。
-
-- **迄年 2025 以前的列**：校正檔列的人與校正檔相同；其他人前後完全相同，一列不多、一列不少。
-- **迄年 2026 以後的列**：用部署後那一版的 `head_managers.json`，把 2026 起到抓取時已完賽的例行賽，依比賽日當天的在任者逐場分給各任總教練，再對到各自的列（規則見上一節「逐場怎麼算」）。⛔ 不用全隊完賽場數。
-  - 場、勝、敗、和＝分到的場次；從 2025 以前連續帶下來的列，再加上那個人 2025 以前的部分（校正檔；沒列的看上面說的「維基現有列」）。
-  - 起訖年＝帶過比賽（含季後賽）的第一季到最後一季；還沒帶過比賽的在任者是 0 場、「尚未出賽」，年份為登記當年，當年賽程已結束就是隔年；沒帶過比賽就卸任的人沒有列。
-  - 季後賽＝2025 以前的次數，加上 2026 起帶過季後賽的球季數；味全、富邦、樂天、台鋼從 2025 以前連續帶下來的列是空的。
-  - 前後不同時要說得出原因（例：兩次抓取之間完賽的比賽、名單變更、比分更正），說不出的要查清楚。
-  - 逐場結果看正式站 `/api/v1/games/calendar?season=<年>` 的 `game_date`、比分與 `completed`；只算 `kind_code` 是 `A` 的，`E`、`C` 是季後賽。
-- **每一列**：兩頁相同；勝敗和相加等於場數；勝率＝勝÷（勝＋敗），取三位小數，沒有勝敗時是空的；無法確認的列五欄全空；任期不含校正檔 `not_coaching` 的年份。
-- **總冠軍數**：每列＝任期內的奪冠次數。2025 以前對 migration 054；2026 起看當年冠軍隊與封王當天的總教練，自動補列跑完前少一座屬正常。
-- **球風**：2025 以前的標記前後相同。2026 起逐隊逐季，標的是照上面分法帶最多場例行賽的人，場數相同不標。該隊已有完賽例行賽的球季就要有；只有開季初資料還沒齊時，網站先不顯示那一季才屬正常。
+- **兩份都沒有 2027 起的任期、戰績或球季時才可以信這支腳本的結果**（需求方裁定，#494）。任一份有，不論回 0 或 1 都不採信，改人工逐列核對。
+  2027 開打前也可能已經有：新帥在休季登記後會顯示隔年「尚未出賽」。
+- **人工核對的原則**：校正檔沒列的人，2025 以前的列前後完全相同；有列的與校正檔相同。2026 起照當天在任者逐場分勝敗，⛔ 不用全隊完賽場數；前後不同要說得出原因。
+- 2026 同一季有兩位以上總教練時，腳本會印「請人工核對」，回 0 也要看。
+- 完整的判斷指令、回傳碼意思與逐欄核對法看 `git show f85898b0:docs/AI_RUNBOOK.md` 的同名段落。
 
 **校正檔故障時**：頁面退回維基原列（會露出舊錯）並記 log（`cpbl.head_managers`），不會整頁失敗。
 
@@ -932,132 +502,27 @@ python -m cpbl.season_reopen remote --action revoke --rows major:<上季>,farm:<
 - **與逃生閥的關係**：`CPBL_SEASON_CLOSE=open` 仍在切回紀錄之後套用（env 讀到即回未收官）；`DAILY_FORCE_FULL=1` 不變。切回工具不刪 `cpbl.games`、不改 #391 判準（只寫 `cpbl.season_reopen`）。
 - 不帶子命令只印計畫（零寫入）；它讀的是本機庫，資料過期時不可當成正式站的狀態。
 
-### 官方 box 逐投手快照：每週深度重抓近 30 天（DATA-BOX-REVISION-SNAPSHOT1）
+### 官方 box 逐投手快照（DATA-BOX-REVISION-SNAPSHOT1）
 
-`cpbl.box_pitching_revisions`（append-only、與**該場該投手最近一次觀測**比較的內容
-雜湊去重——**不是全域去重**，見下方 BOX-REVISION-R1-001）記錄每次抓 box 時逐投手的
-outs／runs／earned_runs，讓「官方賽後修正判決」vs「livelog 漏記」從不可證偽變成可量測
-（源起 #107 ML-PITCHER-ER-REBUILD1 spec 基線 §7.6「假設(c)不可證偽」；該研究文件
-在其他分支進行中，本卡不碰）。每日窗只重抓 `[昨天,今天]`
-2 天，一場比賽被抓過一次後不會再被自動排程碰到；本排程每週把**近 30 天已完成場**的
-box 重抓一次，讓 30 天內的修正收斂進快照。**30 天是保守選擇、不是量測結果**——目前不知
-道官方改判的延遲分布（那正是本卡要累積出來的資料），累積出第一批 `days_since_game`
-分布後應回頭檢視這個窗要不要調整（見 `run_refresh_box_deep` 模組 docstring）。
+`cpbl.box_pitching_revisions` 只新增不覆寫，記錄每次抓 box 時逐投手的出局數、失分與自責分，用來分辨「官方賽後改判」和「逐打席漏記」。`cpbl-refresh-box-deep` 重抓近 30 天已完成場；Mac 的每週排程已停用（#393）。
 
-**本排程已停用（#393）**：登記表是 `expected_installed: false`，以下是停用前的做法。
-
-與每日窗完全分開，不改 `_incremental_detail` 的 2 天窗邏輯；獨立 CLI
-（`cpbl-refresh-box-deep`）+ 獨立 launchd job + 獨立狀態檔，落地方式比照上一節的
-逐球每週全季重跑：共用 refresh lock 且**忙碌即跳過**、失敗**不自動重試**（下週用同一個
-「近 30 天」窗從頭跑，不需要斷點續傳）、排在休兵日並與 weekly-game-pitches.sh 錯開（降低撞期整週跳過的機率；
-時刻與理由見 `docs/SCHEDULE_TIMELINE.md` §1.3）。
-
-```bash
-ln -sf "$PWD/scripts/com.cpbl.weekly-box-revisions.plist" ~/Library/LaunchAgents/com.cpbl.weekly-box-revisions.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.weekly-box-revisions.plist
-launchctl kickstart -k gui/$(id -u)/com.cpbl.weekly-box-revisions   # 立即測跑
-cat logs/last-weekly-box-revisions.json                              # 狀態（ok/skipped/failed）
-```
-
-實測成本（2026-08-08，本機真實跑 `cpbl-refresh-box-deep 2026 A 2` 與
-`... D 2`，非估算）：Playwright 瀏覽器啟動 ~7–9 秒（每次 CLI 呼叫各付一次）＋每場
-~1.4 秒（`--delay 1.2` 的請求間隔＋實際請求耗時），4 場 A 級耗時 14.2 秒、4 場 D 級
-11.1 秒；同窗重跑驗證冪等（79 列不變、`seen_count` 遞增）。今日量測近 30 天窗
-A=50 場、D=38 場，線性外推整週實跑約 **2–2.5 分鐘**（≈139 秒）——這是外推不是實測整窗，
-且會隨球季推進而變。
-
-**這個機制目前只能看見「近 30 天內」的修正**：30 天以外發生的官方改判不會被本快照觀測到
-（歷史場次亦無回溯快照，只有部署日起才開始累積）。
-
-**BOX-REVISION-R1-001（跨家族查核 2026-08-08，已修，migration 072）**：071 原本的
-`UNIQUE(year, kind_code, game_sno, pitcher_acnt, content_hash)` 是**全域**內容去重，
-不是「與最近一次觀測比較」。後果是 A→B→A 這種回改（聯盟推翻後又推翻回來，或抓取
-瞬間看到中間態）——第三次觀測的 content_hash 會撞回第一次那列，只被當成「重複」
-+seen_count，B→A 這次真實發生的改判會直接從快照消失，`pitcher_er_revision_report()`
-答不出「改過幾次」。已改為「只與該 (year, kind_code, game_sno, pitcher_acnt) 最近
-一次觀測比較」，冪等改由 `record_box_pitching_revisions()` 的寫入邏輯保證（INSERT
-... WHERE NOT EXISTS 最近一列同 hash）。既有 79 筆快照（修法前寫入）逐一查過：
-每個 (year,kind_code,game_sno,pitcher_acnt) 都只有 1 列，尚未出現過第 2 版，
-更談不上 A→B→A——這批資料只累積了不到一天，改判需要時間發生，故確認沒有已經
-遺失的回改事件。
-
-**BOX-REVISION-R2-001（跨家族查核 2026-08-08，已修）**：R1-001 修完後的第一版
-docstring 曾宣稱「只有兩個呼叫端、都受同一把 refresh lock 互斥保護」——這句話
-是錯的，查核在 `run_scrape_gamelog.py`（手動 `cpbl-scrape-gamelog <year>` CLI）
-找到第三個完全沒鎖的呼叫端。完整盤點：`cpbl_gamelog.scrape_gamelogs` 有 3 個
-呼叫點在 `run_refresh_recent.py`（同一 process，受 `scrape-daily.sh` 的
-`/private/tmp/cpbl-analytics-refresh.lock` 保護）、1 個在 `run_refresh_box_deep.py`
-（週深度重抓，受 `weekly-box-revisions.sh` 的同一把 lock 保護）、1 個在
-`run_scrape_gamelog.py`（手動全季回填 CLI，**沒有 lock**）。「讀最近列→決定
-INSERT/UPDATE」本身不是原子操作，UNIQUE 約束拿掉後這段完全依賴呼叫端自律——
-而呼叫端盤點剛剛才錯過一次，不該把正確性建立在「記得幫每個新呼叫端上鎖」這件
-事上。已改為在 `record_box_pitching_revisions()` 內對每個 PK 取
-`pg_advisory_xact_lock`（雜湊 `year:kind_code:game_sno:pitcher_acnt` 當 key），
-把整段序列化——用 advisory lock 而非 `SELECT ... FOR UPDATE`，是為了不用另外
-處理「這個 PK 第一次寫入、還沒有列可鎖」的邊界（advisory lock 鎖的是任意 key，
-不需要先有列存在）。正確性因此不再依賴呼叫端盤點是否完整；下次有人加第四個
-呼叫端，就算又忘記上鎖，advisory lock 一樣會保護。
-
-**BOX-REVISION-R2-002（跨家族查核 2026-08-08，non-blocking，已揭露）**：
-`pitcher_er_revision_report()` 的回傳型別從 `list[dict]` 改成 `dict[str, Any]`
-（`{"revisions": [...], "caveat": ...}`）——這是**破壞性回傳契約變更**，不是「單純
-新增 caveat 欄位」。截至本卡交付當下，repo 內唯一消費者是測試檔（已同步）；未來
-新 consumer 須讀 `result["revisions"]`。
-
-> **零觀測不代表官方沒有改判**（BOX-REVISION-R1-002）：這份資料只涵蓋（1）部署本
-> 功能之後才抓到的場次（2018–2026 既有歷史場次無回溯快照）且（2）目前抓取窗口內
-> （每日近 2 天、週深度重抓近 30 天）實際觀測到的版本。官方改判的真實發生率未知，
-> 30 天以外或部署前發生的修正即使真的存在也不會出現在這裡——**查不到修正只代表
-> 「這個窗口沒看到」，不能當作「沒有發生過」的證據**。這句話同時寫進
-> `pitcher_er_revision_report()` 的回傳值（`caveat` 欄位），讀數字的人不必回頭
-> 翻這份文件才知道限制在哪。
+- 只和同一場同一投手**最近一次**的觀測比較，所以改過又改回來也會留下兩次紀錄。同時寫入由函式內的 advisory lock 排隊，呼叫端不必另外上鎖。
+- 30 天是保守選擇，不是量測結果。
+- `pitcher_er_revision_report()` 回傳 `{"revisions": [...], "caveat": ...}`。**查不到修正只代表這個窗口沒看到**，不能當成沒有改判；部署前與 30 天以外的修正都看不到。
 
 ### 逐球 TrackMan：抓取維度 flag 與每週全季重跑（INGEST-GAME-TM-REFACTOR1-G4 Phase A）
 
-refresh 鏈的逐球抓取維度由 `CPBL_PITCH_INGEST` 控制（pydantic-settings）：
+`CPBL_PITCH_INGEST` 決定逐球怎麼抓，值打錯會在啟動時直接報錯。切換只改請求方式，不改寫進資料庫的內容：
 
-| 值 | 路徑 | 請求量 | 用途 |
-|---|---|---|---|
-| `game`（預設） | 單場 API `/api/proxy/v1/games/{y}-{k}-{sno}` | 每場 1 請求 | 正式路徑；不受球員名冊異動的 acnt 對帳漏損 |
-| `pitcher` | 逐投手 logs `/api/proxy/v1/players/logs` | 每投手 1 請求 | **回滾**路徑（紅線 5 觸發時使用） |
+- `game`（預設）：單場 API，每場 1 個請求。正式路徑。
+- `pitcher`：逐投手 API，每位投手 1 個請求。回滾時用。
 
-值打錯會在啟動時直接拋 `ValidationError`（Literal 型別）——回滾控制桿不得靜默落回預設，
-否則「已回退」的宣稱不成立。兩條路徑共用同一組落後場判準（`_lagging_pitch_games`）、
-同一 pure parser 與同一冪等 UPSERT，切換只改請求維度、不改入庫語意。
+**每週全季重跑**：官方隨時可能做賽後修正，每日增量不會回頭，所以每週把全季完成場重抓一次。正式站由 VPS 的 `cpbl393-vps-weekly-pitches.timer` 執行，Mac 的排程已停用（#393）。
 
-`_lagging_pitch_games` 的**設備判準是近期感知**：某球場最近 **10** 場完成場中至少一場達
-`pitches >= 50 AND tracked >= pitches * 0.80`。這兩個常數是**需求方 2026-08-04 裁定的營運
-政策**（非資料推導），改動須先有需求方 event——`tests/test_refresh_pitch_ingest.py` 有
-字面 pin 住，改了會紅。舊的「本季曾達」判準是 recency-blind 的，已被實測推翻
-（大巨蛋 2026-03 覆蓋 98.4%、06-02 起連續全零，舊判準會讓它永久通過而被每日重抓）。
+**哪些球場算有設備**：最近 10 場完成場中，至少一場達 `pitches >= 50 AND tracked >= pitches * 0.80`。這兩個數字是需求方 2026-08-04 的裁定，不是資料推導，改動要先有需求方裁定；`tests/test_refresh_pitch_ingest.py` 會擋。
 
-**每週全季重跑**（`scripts/weekly-game-pitches.sh`；時刻見 `docs/SCHEDULE_TIMELINE.md` §1.2）：官方可在任何時點做賽後
-修正，每日增量只看近幾天窗口不會回頭，故每週把全季完成場重跑一次使修正最遲七天內收斂。
-排程失敗**不得中斷每日 refresh**，落地方式三層：獨立 launchd job 與狀態檔（每日鏈不讀）、
-共用 refresh lock 且**忙碌即跳過**（不等待不搶佔）、排在休兵日且遠離每日鏈。
-
-**安裝現況**：已停用（#393），`scripts/schedule-registry.json` 是 `expected_installed: false`；正式站的逐球週跑改由 VPS 的
-`cpbl393-vps-weekly-pitches.timer` 執行。下面的安裝指令只供回復。忙碌跳過時 **exit 75**（不是 0，launchd 才分得出跳過與成功）；
-每次執行寫 `logs/schedule-history/com.cpbl.weekly-game-pitches.jsonl`。
-
-```bash
-ln -sf "$PWD/scripts/com.cpbl.weekly-game-pitches.plist" ~/Library/LaunchAgents/com.cpbl.weekly-game-pitches.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.weekly-game-pitches.plist
-launchctl kickstart -k gui/$(id -u)/com.cpbl.weekly-game-pitches   # 立即測跑
-cat logs/last-weekly-pitches.json                                  # 狀態（ok/skipped/failed）
-```
-
-**凍結例外清單**（`cpbl_pitch_tracking.FROZEN_GAMES`）：經三方比對證實**兩支官方端點
-互相矛盾且單場 API 為較差來源**的場次，由需求方逐場核入；凍結場次**任何寫入路徑都跳過
-不寫**（增量、每週全季重跑、手動 CLI、logs 回退路徑皆然）。fail-closed 為雙層——
-`_upsert` 在唯一寫入口過濾，`scrape_game_pitches` 另外連請求都不發。
-
-首例 `2026-D-180`（07-30 澄清湖）：logs 端點現值 vs 正式表 0/109 不一致（排除正式表過期）、
-vs 單場 API 100/100 不一致，且單場 API 全 105 列缺 `PitchTag`、軌跡係數全異、少 4 列。
-
-> ⚠️ **執行者／AI 不得自行擴充此清單**。新增一律需求方明示核入並留 event，且必須先有
-> 三方比對證據證明單場 API 較差——「兩邊不一樣」本身不是核入理由。
-> 兩向端對端測試見 `tests/test_refresh_pitch_ingest.py`（清單外照常寫、清單內任何路徑都不觸碰）。
+**凍結例外清單**（`cpbl_pitch_tracking.FROZEN_GAMES`，首例 `2026-D-180`）：兩支官方端點互相矛盾、且單場 API 較差的場次，任何路徑都不寫。
+⛔ 執行者與 AI 不得自行擴充。新增要有三方比對證明單場 API 較差，並由需求方明示核入；「兩邊不一樣」本身不是理由。
 
 ### 同步流程（本機 → 生產；Mac 已停用）
 
@@ -1066,38 +531,14 @@ vs 單場 API 100/100 不一致，且單場 API 全 105 列缺 `PitchTag`、軌�
 唯一例外是季後 32 人名單 `ROSTER_ONLY=1`，每次都要需求方授權（見〈季後 32 人資格名單〉）。
 要恢復由 Mac 寫入，先看 [`ops/jobs/CUTOVER.md`](../ops/jobs/CUTOVER.md)〈生效、回復與未驗〉。
 
-以下是停用前的整條同步做法，保留供回復與對照；其中正式庫備份的還原方式仍適用。
+停用前的整條同步做法看 `git show f85898b0:docs/AI_RUNBOOK.md` 的同名段落。⛔ 不在 VPS 爬官網。
 
-每日同步採逐表冪等 upsert，且只動 `cpbl` schema；禁止在 VPS 爬官網。標準入口已內建
-production 備份、gzip 完整性檢查、migration、upsert、模型重建，以及真實賽事指標與本機
-對帳。只有 `/api/info.metrics.last_game_date` 與 `season_games_completed` 都吻合後才寫入
-`prod-sync` refresh marker，最後再檢查 `/api/info.metrics.last_refresh` 的 15 分鐘 freshness gate：
-
-```bash
-SKIP_SCRAPE=1 WITH_DETAIL=1 scripts/refresh-cpbl-prod.sh   # 在 Mac 上會回 78
-```
-
-每次執行都會先在
-`~/Library/Application Support/cpbl-analytics/backups/cpbl-prod-YYYYMMDD-HHMMSS-<pid>.sql.gz`
-產生完整備份，驗證後才晉升，預設保留最近 7 份（可用 `BACKUP_DIR`／`BACKUP_KEEP` 覆蓋）；
-看見「已驗證備份」前不得進 production migration。回復時只還原該 `cpbl` schema 備份，
-不碰主站其他 schema：
-
-```bash
-gunzip -c "$HOME/Library/Application Support/cpbl-analytics/backups/cpbl-prod-<timestamp>-<pid>.sql.gz" | \
-  ssh root@45.76.100.29 \
-  'cd /opt/personal-website && set -a && . ./.env && docker exec -i prod_pg psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME"'
-```
+**⛔ Mac 上的備份不能直接灌回正式庫**：`~/Library/Application Support/cpbl-analytics/backups/alphadb-prod-*.sql.gz` 是整個資料庫，含個人網站主站的 `public` schema，開頭就是 DROP，直接灌回會把主站資料一起蓋掉。
+舊版手冊寫「只還原 `cpbl`」的那條指令不適用這種備份。目前沒有驗證過的「只還原 `cpbl`」指令；要還原先寫好做法、在隔離資料庫試過，再取得需求方授權。
+只含 `cpbl` 的備份在 VPS `/opt/cpbl/backups`（§7.3，部署套 migration 前建立）。
 
 production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一次性容器內，只跑這次新增的檔。local main 已有新 migration、
 正式站還沒部署時，先停止同步並完成部署，不得跳過 migration 或臨時改 DB。
-
-> **#357 `game_livelog_extra`（migration 079）**：本機寫入端每場先刪後寫；它是本機衍生、
-> 正式站無獨立 writer。2026-10 當時的上線順序（紀錄，不是現行步驟；現行見 §7.3）：本機先套 079 → 合併 → **下一次每日鏈前完成主站部署**
-> → 部署成功後主 checkout 才跟上 main（主 checkout 一跟上，寫入端就寫附加表；正式站的表要等
-> 已部署映像在同步時建立）。同步：完整鏈（WITH_DETAIL）在 `game_livelog` 之後以 `mirror_table`
-> 整表鏡像（`sync_livelog_extra`）；本機 0 列時略過、**不清空 prod**（本機刻意清空要人工處理）；
-> 目標場模式（POSTSEASON_BOXPA_ONLY）不含本表，附加列等下一次完整鏈。
 
 ---
 
@@ -1114,16 +555,16 @@ production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一
 | `cpbl-refresh-box-deep [year] [kind] [days_back] [--delay]` | 深度重抓近 N 天（預設 30）已完成場的 box（等同對該窗重跑 `scrape_gamelogs`）；**只寫**逐投手 append-only 快照 `cpbl.box_pitching_revisions`（既有表照常冪等 UPSERT，非本卡新增行為） | DATA-BOX-REVISION-SNAPSHOT1 深度層：每日窗只看昨/今 2 天，一場抓過一次後不會再被自動排程碰到；每週跑一次收斂近 N 天內的官方賽後修正 |
 | `cpbl-scrape-stats <from> <to>` | 投打進階 + 團隊累計(ERA/WHIP/K9/OPS…) | 當季累計刷新 |
 | `cpbl-scrape-standings <year>` | 官方戰績(含上下半季/勝差/H2H/近十場) | 戰績刷新 |
-| `cpbl-scrape-pitches [delay]` | 逐球 TrackMan（**投手中心** logs API，全投手→自動涵蓋所有場次）；**現行每日 refresh 的唯一正式 writer** | 逐球刷新 |
-| `cpbl-scrape-game-pitches [year] [kind] [snos…\|近N天]` | 逐球 TrackMan（**比賽中心**，單場 API `/games/{y}-{k}-{sno}` 的 LiveLog；與 logs 路徑共用 pure parser、冪等對接同表）；一場一請求、免名冊、實測 ~88% 少請求 | INGEST-GAME-TM-REFACTOR1 Gate 1-2 落地；**尚未切為 refresh 正式路徑**（Gate 3 shadow／Gate 4 cutover 待做） |
-| `cpbl-shadow-game-tm [year] [kind] [window_days]` / `--report` | Gate 3 shadow harness：抓賽程 shadow（`games/schedule`，GameStatus 分桶）+ 只對 FINISHED 場打單場 API，寫隔離 `cpbl.game_tm_shadow_*` 表並唯讀對帳正式 `pitch_tracking`；`--report` 只印最近一次 run 摘要 | 14 天觀測窗期間每日手動跑；**不寫** `cpbl.pitch_tracking`、不影響正式 refresh |
-| `cpbl-live-worker [--once]` | stats 單場 API → Redis canonical snapshot；集中式 lock／kill switch／adaptive polling | **已 production cutover（2026-07-30）**，生產以 `prod_cpbl_live_worker` 常駐；碼內預設 `LIVE_GAME_WORKER_ENABLED=false`，本機須顯式開啟 |
+| `cpbl-scrape-pitches [delay]` | 逐球 TrackMan，逐投手抓（logs API）；**備援路徑**，`CPBL_PITCH_INGEST=pitcher` 時使用 | 逐場路徑不可用時 |
+| `cpbl-scrape-game-pitches [year] [kind] [snos…\|近N天]` | 逐球 TrackMan（**比賽中心**，單場 API `/games/{y}-{k}-{sno}` 的 LiveLog；與 logs 路徑共用 pure parser、冪等對接同表）；一場一請求、免名冊；**正式路徑** | 補逐球、逐球刷新 |
+| `cpbl-shadow-game-tm [year] [kind] [window_days]` / `--report` | Gate 3 shadow harness：抓賽程 shadow（`games/schedule`，GameStatus 分桶）+ 只對 FINISHED 場打單場 API，寫隔離 `cpbl.game_tm_shadow_*` 表並唯讀對帳正式 `pitch_tracking`；`--report` 只印最近一次 run 摘要 | 觀測期已結束；**不寫** `cpbl.pitch_tracking` |
+| `cpbl-live-worker [--once]` | stats 單場 API → Redis canonical snapshot；集中式 lock／kill switch／adaptive polling | 正式站以 `prod_cpbl_live_worker` 常駐（§3） |
 | `cpbl-scrape-advanced` | 官方進階 + 官方 PR(stats.cpbl) | 進階數據刷新 |
 | `cpbl-scrape-detail` / `cpbl-scrape-fighting` | 選手對戰各隊/分項 / 投打對決 | **分項/vs各隊已改重算停爬**（見 build-splits）；detail 僅剩季後 C/E 生涯補抓、fighting 供投打對決 |
 | `cpbl-refresh-recent [fast]` | 抓昨天/今天：games+累計+(增量)對戰/逐球 + **重算分項寫回**，寫 `refresh_log` | 每日增量（本機跑） |
 | `cpbl-build-splits [year] [kinds]` | **重算**本季 splits+vs各隊四表並寫回 + 生涯(base+本季)（純 DB 不爬，**生產可自跑**） | 已含於 refresh；手動重建分項 |
 | `cpbl-anchor-career <season> <csv_dir>` | 錨定生涯基底（官方生涯−官方本季同刻相減，一次性/重錨） | 只在需要重錨時用；跨年結轉改用 `python -m cpbl.ingest.career_rollover`（〈每年開季〉） |
-| `cpbl-ingest-editorial` | 私有 Google Sheet → 嚴格驗證 → append-only 編輯內容 revisions（公開 API 仍唯讀） | **暫停（2026-07-19）**：不得執行 ingest 或 production migration；待其他項目完成後重新規劃。歷史契約見 [`EDITORIAL_DATA_PIPELINE.md`](EDITORIAL_DATA_PIPELINE.md)。 |
+| `cpbl-ingest-editorial` | 私有 Google Sheet → 嚴格驗證 → append-only 編輯內容 revisions（公開 API 仍唯讀） | **已放棄**（需求方 2026-08-21）：不得執行；程式尚未移除 |
 | `cpbl-verify-splits [year] [kind]` | 分項重算 vs 官方爬值逐格對照 harness | 只對「新爬的官方值」有意義（寫回後即自比） |
 | `cpbl-build-championships` | 先依收官判定補缺的新球季冠軍列（#469，只新增），再由 `championships` canonical dataset 決定冠軍→標該年一軍球員+總教練（物化 `championship_members`，純 DB 不爬）。**會先 `migrate()`：⛔ 不得用在正式庫** | 本機改冠軍資料／成員邏輯後（已含於 refresh-recent） |
 | `cpbl-champion-autofill` | 收官判定 decided 且冠軍表缺該年才補列，補了才重建成員；**不 migrate**；印 JSON、錯誤退出碼 1（#469，見 §3） | 正式站由 VPS timer 每日在 `prod_cpbl_api` 內執行 |
@@ -1132,7 +573,7 @@ production migration 只由 CPBL 部署執行（§7.3）：在新版映像的一
 | `cpbl-train` | 成績預測訓練+回測（**需 LightGBM → 容器內跑**） | 改成績模型/特徵後 |
 
 **補多天缺口的正確順序**（`refresh-recent` 只補昨/今，補不了更早）：
-`cpbl-scrape-games 2026 2026` → `cpbl-scrape-gamelog 2026` → `cpbl-scrape-stats 2026 2026` → `cpbl-scrape-standings 2026` → `cpbl-scrape-pitches` →（同步見 §3）。
+`cpbl-scrape-games 2026 2026` → `cpbl-scrape-gamelog 2026` → `cpbl-scrape-stats 2026 2026` → `cpbl-scrape-standings 2026` → `cpbl-scrape-game-pitches 2026`。只補本機庫。
 
 ### macOS LightGBM
 host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightGBM 的步驟（`cpbl-train`）在容器內跑：`docker compose run --rm api cpbl-train`。`backfill`/爬蟲不需 LightGBM，host 直接跑。
@@ -1203,36 +644,9 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
      持續時間沒有實測。看到時回報處理：公開回應沒辦法單獨證明 API 已重讀賽程；重啟 API 要另取授權。
 - **開幕日檢查**：看內容、不看標頭：`/api/info` 的 `metrics.current_season` 與 `/api/v1/seasons` 的 `current_season` 都是新球季；戰績、排行在首場完賽前是空的，屬正常。
 
-### 連續無自責分局數 contract（`/records/earned-run-free-streak`：端點已於 #443 下線，演算法由對帳腳本沿用）
+### 連續無自責分局數（端點已於 #443 下線）
 
-- **不是「連續無失分」**：失誤造成的非自責失分不中斷本指標。前端文案必須帶「自責」二字，
-  回應的 `note` 是該說明的單一來源。實例：呂彥青 2026-07-26 時點無自責分 28.1 局、無失分僅 9.0 局。
-- 自責分一律讀官方 `pitching_gamelog.earned_runs`，**專案不重建自責分**（規則 9.16 不可行，
-  理由見 `docs/tasks/ML-PITCHER-SCORELESS1.md` 背景節）。本指標**完全不讀 `game_livelog`**。
-- **只計例行賽局數**（`kinds_counted=['A']`，不用 `KIND_GROUPS`）；跨季時中間的季後賽出賽
-  ER=0 跳過、ER>0 中斷，被跳過者列在 `skipped_postseason_games`。需求方裁定 2026-07-28，
-  理由與實例見 `docs/research/ML-PITCHER-SCORELESS1_RESULTS.md` §1.6。
-- 所有不確定一律往「中斷」解讀 → 回傳值是**下界**。口徑與保守性規則的單一來源是
-  `src/cpbl/models/scoreless_streak.py` 的模組 docstring。
-- **尾段走 `pigeonhole_tail_outs()`**：以官方逐局比分（`game_scoreboard`，取**對手打擊側**）
-  界定「零得分後綴」，取鴿籠下界 `官方出局數 − 3 × 前綴局數`。故與投手更替、規則 5.10(d)
-  再入賽、牽制出局皆無關。**採計前必驗逐局比分完整**：逐局總和須等於 `games` 的官方終場
-  對手得分（官方對官方），不等即尾段 0——`game_scoreboard` 是逐列 UPSERT、無完整性
-  constraint，缺一個得分局就會高估。**`score_cnt` 的 NULL 不得正規化為 0**（NULL＝這一局
-  得幾分不知道，非 0 分；折成 0 會讓官方終場 0 分的比賽以 `0 == 0` 通過對帳），載入層保留
-  `None`、見到即 fail-closed。`DATA_FROM_YEAR`（SQL ＋ 核心函式兩層）仍 enforce；
-  `kind_code` 鎖 `^(A|D)$`。
-- **尾段採計率低是方法邊界不是缺陷**：一軍 343 個尾段查詢只有 24 個（7%）採得到，因為
-  官方逐局比分只知道某局有沒有得分、不知道那分是誰掉的（先發退場後後援掉分會吃掉整個
-  後綴）。細節與實例見模組 docstring「方法邊界」節。
-- **不要再用逐打席資料推導出局數歸屬**（七輪查核的結論）：`pitch_cnt` 與 `main_event_no`
-  主序號**都不是列的唯一鍵**（68,372 組重複投球序號；2,457 個事件序號槽含多列，其中 204 個
-  同時含換人列與比賽列），且不消耗投球的出局事件只以「列」存在——**列的缺席偵測不到**。
-  任何「以看得見的量設界再證明資料完整」的修法都會被同一類反例打穿。
-- **以棒球規則為前提前，先查 `docs/reference/棒球規則.txt`**：我曾自稱「投手換下後不得
-  再入賽」，而 5.10(d) 原註明文允許 P→守備位置→P，整個設計因此作廢。
-- 窮舉對帳：`uv run python scripts/reconcile_scoreless_streak.py`（全母體、零例外才 exit 0；
-  改動演算法後必跑）。交付報告見 `docs/research/ML-PITCHER-SCORELESS1_RESULTS.md`。
+演算法與口徑的單一來源是 `src/cpbl/models/scoreless_streak.py` 的模組說明，現在只供對帳腳本使用。改動後必跑 `uv run python scripts/reconcile_scoreless_streak.py`，零例外才回 0。理由與實例見 [`research/ML-PITCHER-SCORELESS1_RESULTS.md`](research/ML-PITCHER-SCORELESS1_RESULTS.md)。
 
 ### 投打對決查詢 contract
 
@@ -1248,9 +662,9 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 
 ---
 
-## 6. 前端地圖（`web/`，Next.js 15 App Router + Tailwind v4 + recharts）
+## 6. 前端地圖（`web/`，Next.js App Router + Tailwind + recharts；版本見 `web/package.json`）
 
-- 路由：`/`(戰績) `/predict`(賽果卡) `/players/[id]`(旗艦) `/games`+`/games/[sno]`(賽況狀態板) `/batters` `/pitchers` `/matchups`。
+- 首頁 `/` 是今日比賽，戰績在 `/standings`。導覽與路由看 `web/src/lib/nav.ts` 與 `web/src/app/`；`/predict` 只轉址到方法說明。
 - 大頁採同目錄模組拆分：`players/[id]/` 的 `page.tsx` 只留 state+抓取+組裝，區塊 UI 在 `hero/season/tracking/trend/fielding/detail.tsx`、共用在 `lib.ts`/`parts.tsx`；`teams/[code]/` 同法（`parts.tsx`）。
 - `lib/`：`client.ts`(Client fetch) `api.ts`(Server) `teams.ts`(隊色/字母徽章)。
 - 元件：`game-board.tsx`(ESPN 狀態板) `spray-chart` `zone-scatter` `perf-heatmap` `la-ev-scatter` `leaderboard` `ui.tsx`(Card/StatTile/TeamLogo/PercentileBar)。
@@ -1260,73 +674,14 @@ host 缺 `libomp.dylib`。**勿 `brew install libomp` 污染 host**；需 LightG
 
 ## 7. 驗證與部署
 
-### 7.1 多 AI 控制平面（remote coordination + local resource lock）
-
-- **新任務入口**：GitHub Issue＋[user Project #10「cpbl-analytics vNext 任務看板」](https://github.com/users/ruan6047/projects/10)（`.wf/config.json`）；開卡／關卡由 PM 以 `gh` 執行。在本 repo 工作樹內直接用 `wfx` 獨立 venv 的 console script 取當下規則（不依賴 PATH；venv 不在 `~/.venvs/wfx` 就換成你的位置；該檔不存在依下方安裝段排查，`python -m wfx` 只作診斷；自動注入 `.wf/*.md`）：`"$HOME/.venvs/wfx/bin/wfx" --project-root "$(git rev-parse --show-toplevel)" brief --task 193 --role 執行者 --stage 執行`（Issue 號、角色、階段依任務替換，值域見 `wfx/rules/core/values.md`）。`wfx` 只提供 `brief`／`facts`／`write`（`write` 須依 `facts` 基準寫入），⛔ 不開卡／關卡。改動共享資源（本機 DB、服務、排程、既有 worktree）須依 vNext 規則取得資源租用。
-- **舊卡凍結**：Project #4 舊卡已凍結——停止舊流程派工與 `wfcli` 寫入，後續逐張研究、承接或判定無需續做後才關閉。本節下方「⛔ 歷史唯讀」標記以下的 `wfcli`／Project #4／claim／lease 程序只供歷史查閱，⛔ 不得執行。
-- **`wfx` 安裝（獨立環境）**：`wfx` 是 wheel `ai-workflow-vnext`（採用驗證版本 0.1.0，`requires-python >=3.14`），裝進**獨立的 Python 3.14 venv**；本專案 `uv` 環境維持 Python 3.12（`.python-version`），⛔ 不把 `wfx` 裝進本專案 `.venv`。⛔ 不以 `PYTHONPATH` 指向來源樹或來源樹 egg-info 充當安裝——必須是 `pip install` 該 wheel。安裝步驟以 wheel 內附的 `wfx/docs/ADOPTION.md` §1 為準：
-
-  ```bash
-  WFX_VENV="$HOME/.venvs/wfx"                              # 任選 repo 外的固定位置
-  WFX_WHEEL="ai_workflow_vnext-0.1.0-py3-none-any.whl"     # 取得的 wheel 檔路徑
-  python3.14 -m venv "$WFX_VENV"
-  "$WFX_VENV/bin/python" -m pip install "$WFX_WHEEL"
-  ls -l "$WFX_VENV/bin/wfx"                                # 安裝驗證：console script 必須存在
-  "$WFX_VENV/bin/wfx" --project-root "$(git rev-parse --show-toplevel)" facts --adopt   # 採用檢查（不依賴 PATH）
-  ```
-
-  `command -v wfx` 為空但 `$WFX_VENV/bin/wfx` 存在＝只是 PATH 未設定（可 `source "$WFX_VENV/bin/activate"`），不是安裝缺陷；`$WFX_VENV/bin/wfx` 不存在才是安裝不完整，排查見 `wfx/docs/ADOPTION.md` §1。
-
-> **⛔ 歷史唯讀（至 §7.2 前）**：以下為 Project #4 舊流程程序（`wfcli`、claim／lease、Ledger、`review_prompt.py`，契約見 [`CONTROL_PLANE_CONTRACT.md`](CONTROL_PLANE_CONTRACT.md)），已隨舊卡凍結停用，只供歷史查閱。舊制度的 Coordinator 規則（本機 Coordinator 為 ruan6047；未經使用者明確指派，AI 不得自行派工、認領或釋放其他卡）僅適用舊卡；vNext 下 PM 已獲授權管理流程與選卡。
-
-- **Remote coordination（既有舊卡）**：舊卡 current-state 的唯一事實來源是 GitHub Issues＋[user Project #4「cpbl-analytics 任務看板」](https://github.com/users/ruan6047/projects/4)；Issue timeline 的結構化 comment 是 lifecycle 留痕。狀態寫入只可經 PM 祕書的 `wfcli`，不得直接改 GitHub UI。[`control-plane/events.jsonl`](control-plane/events.jsonl) 與 [`TASKS.md`](TASKS.md) 已於 cutover 封存唯讀，僅供歷史稽核。
-- **lifecycle 寫入與分支（cutover 後）**：claim／handoff／review／merge／release 由 `wfcli` 寫入 Issue／Project，不跟執行分支走；執行分支不得改動 `docs/control-plane/**` 或封存的 `docs/TASKS.md`。merge 時這些路徑衝突以 main 為準；push 前使用 `git pull --ff-only`。
-- **Local resource lock**：鎖根目錄固定為 `/private/tmp/cpbl-analytics-control-plane`（不進 git）；`mkdir` 的原子成功／失敗只保護暫時資源，**不得改 card state**。每個 claim 目錄保存 `card_id`、owner、worktree、`claimed_at`、`lease_expires_at`、`resources`；預設 lease 4 小時，可續約。共享可寫資源須逐一宣告，例如 `file:<path>`、`port:<n>`、`container:<name>`、`db:local:schema`、`db:production:schema`。
-
-```bash
-# Coordinator：先確認 event projection、依賴、WIP 與無有效 owner，追加 claim event 後才建立 local lease。
-mkdir -p /private/tmp/cpbl-analytics-control-plane
-mkdir /private/tmp/cpbl-analytics-control-plane/<CARD_ID>  # 已存在即 claim 失敗，停止
-# 建立 lease.json（不得含 secret），再建 worktree。
-# worktree 位置統一（2026-07-17 起）：.claude/worktrees/<card_id小寫>-execution；
-# 查核進駐副本用 <card_id小寫>-review[-rN]。鎖根目錄仍在 /private/tmp（鎖≠worktree）。
-git -C ~/Dev/cpbl-analytics worktree add .claude/worktrees/<card_id小寫>-execution -b ai/<model>/<CARD_ID>
-
-# claim／handoff／review／merge／release 前後：對帳所有活卡與 worktree。
-git worktree list
-find /private/tmp/cpbl-analytics-control-plane -mindepth 1 -maxdepth 1 -type d
-# workflow_ledger.py --check／--live（已於 #405 隨舊制工具鏈移除，原檔對照用 `git show e3bfc02:scripts/<name>`）
-
-# 交付後要查核：從最新 handoff event + 卡片驗收條件自動產生查核提示詞（不必向執行者索取）
-# ⚠️ 2026-08-17 起【僅服務 2026-08-04 cutover 之前的卡】——見下方警示，新卡跑它會得到錯誤答案
-# review_prompt.py <CARD_ID>（已於 #405 隨舊制工具鏈移除，原檔對照用 `git show e3bfc02:scripts/<name>`）
-```
-
-> ⚠️ **`review_prompt.py` 對 cutover 後的卡失效，而且是靜默的。** 它讀 `docs/control-plane/events.jsonl`，
-> 而該檔已於 2026-08-04（`8271d7c`）宣告封存唯讀；此後的 handoff 由 `wfcli` 寫進 GitHub Issue，
-> **不進那個檔**。對新卡執行它會回報「尚未交付查核——查無任何 handoff event」，**那是工具讀錯地方，
-> 不是卡沒交付**。實測：`ML-UMP2`（cutover 前）正常運作並正確拒絕；`WP-DISCLOSURE-SYNC1` 與
-> `OPS-SCHEDULE-FAILURE-BLIND1`（cutover 後）皆誤報查無 handoff。
->
-> **新卡的派審詞目前只能手寫。** 這不是慣例而是缺口——根治見
-> [`ai-workflow#66 WF-DISPATCH-FROM-HANDOFF1`](https://github.com/ruan6047/ai-workflow/issues/66)
-> （核心痛點即「handoff 與手寫派審詞雙來源必然漂移」）。本註記只是止血。
->
-> ⚠️ 這個缺口從 cutover 到 2026-08-17 無人發現，因為期間沒有人跑過這支被指定「就是給你跑的」工具。
-
-- 遠端 event 的 `state_version` 由 1 單調遞增；handoff、review、merge、release 必填 source SHA 與 evidence。`occurred_at` 取寫入當下系統時鐘（先 `date`，禁估算／沿用——WF-18）。逾期前可由 owner 續約；回收前 Coordinator 必須檢查 worktree 的未提交變更，禁止靜默刪除工作內容。
-- **release 必以終態落地**（WF-18）：免部署卡 release 即 `🏁完成`、需部署卡 `✅已驗證` 後才 release；結案五步（終態事件→封存→Ledger→lease／分支清理→對帳）見舊 canonical [`worktree-lifecycle.md` @ `f207d2e`](https://github.com/ruan6047/ai-workflow/blob/f207d2ecf80556d6b90beeb0438bf648288a5fd9/templates/worktree-lifecycle.md)，代 Coordinator 結案的查核者同樣適用。
-- **查核通過即 merge**（2026-07-25 起）：APPROVE 且零阻塞 finding 時 Coordinator 直接 merge，不再逐卡請示；merge 後把 merge_sha 與後續待辦回傳原執行者，由執行者向需求方確認部署。例外（blocking finding、需 rebase 重驗、`db_scope` 為 schema／data-migration、卡面要求 sign-off）仍須停下請示。全文見 [`CONTROL_PLANE_CONTRACT.md`](CONTROL_PLANE_CONTRACT.md)「交付→查核→合併慣例」。
-- 同一卡族（原卡及 `<CARD_ID>-FIX<n>`）共用一個 worktree。merge 者在卡族全數結案後依序移除 worktree、刪本地分支、刪遠端分支。
-- 對 DB 的 claim 另依 [`DATABASE_CONTRACT.md`](DATABASE_CONTRACT.md) 取得資源 lease；schema 與 data migration 不可並行。
-
 ### 7.2 測試與驗證
 
-**push 前必過**（`CLAUDE.md` 驗證清單的事實層；實測基線 2026-07-26：pytest 479+ tests ~9s、web 165 tests ~0.3s）：
+**push 前必過**：
 
 ```bash
 uv run ruff check                 # 後端 lint
-uv run pytest                     # 後端（44 檔中 39 檔零 DB 依賴，整套 <10s）
+uv run pytest                     # 後端（先確認 DATABASE_URL，見 §2）
+cd web && npm run lint           # 前端 lint
 cd web && npx tsc --noEmit        # 前端型別
 cd web && npm test                # 前端契約測試（node:test + strip-types，零框架依賴）
 uv run --locked --group typecheck --group scrape basedpyright   # 型別檢查（#414）：只擋 baseline 外的新錯誤
@@ -1390,14 +745,18 @@ gh pr merge <PR> --merge --match-head-commit <審過的 head SHA>
 gh pr view <PR> --json state,mergeCommit    # 看到 MERGED 才算，不看上一個指令的退出碼
 ```
 
-合併後把停在 `main` 的主 checkout 快轉：`git -C ~/Dev/cpbl-analytics pull --ff-only`。由合併那張卡的任務 PM 在結案前做，請求合併授權時一併問需求方；有未提交的差異或不能快轉就停下（規則見 [`.wf/cpbl-local.md`](../.wf/cpbl-local.md)〈工作樹與共用資源〉）。
+合併後把停在 `main` 的主 checkout 快轉：`git -C ~/Dev/cpbl-analytics pull --ff-only`。由合併那張卡的任務 PM 在結案前做，請求合併授權時一併問需求方；有未提交的差異或不能快轉就停下（規則見 [`.wf/cpbl-local.md`](../.wf/cpbl-local.md)〈工作樹與本機資源〉）。
 
 舊的直推 main 做法要求 PR 上的 `api`、`web` 都是 success；現在純文件或純後端的 PR，`web` 會是 skipped，照舊步驟會卡住，所以不再使用。原文見 `git show 350310b3:docs/AI_RUNBOOK.md`。
 
 ### 7.2.2 Dependabot 月更 PR 操作清單（#418）
 
-決策邊界（誰接、三類最低要求、失敗處置、major 分流、不設 auto-merge）見 `.wf/cpbl-local.md`「Dependabot 月更 PR」，
-本節只放步驟與指令。合、關、留言、本機冒煙與容器回測都由需求方在 Mac 執行；雲端角色只做盤點、定位、設定變更與紀錄。
+**決策邊界**
+
+- Dependabot 每月初開的 PR 不一張一卡，由專案 PM 開一張月更卡，集中處理整批，當月處理完（PR 開滿 30 天就停止自動 rebase）。
+- 合併、關 PR、留言、本機冒煙與容器回測由需求方在 Mac 執行；雲端角色只做盤點、定位、設定變更與紀錄。不設 auto-merge，CI 綠也不免除步驟 2 的群組驗證。
+- 群組 PR 紅了先定位到套件，只 ignore 該套件，不整群 ignore，也不另開卡追蹤。根因在本專案型別標註或測試抓法、而且修正不改執行期行為時，就修正，不 ignore。
+- GitHub Actions 的 major 併入月更卡，CI 綠即可合。程式相依的 major 在月更卡不評估、不升級：留言 ignore、yml 加條目、候選登記到 `docs/REQUIREMENT_IDEAS.md`，需要時另開評估卡。
 
 **0 · 盤點**（月更卡開卡時；全部唯讀）：
 
@@ -1469,6 +828,8 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 ### 7.3 部署（#512）
 
 部署只有一個入口：本 repo 的 GitHub Actions〈Deploy〉，手動觸發。合併不會自動部署；主站部署也不會更新或重啟 CPBL。**按之前要有需求方授權。**
+
+容器內的就緒檢查見 [`READINESS_PROBE_CONTRACT.md`](READINESS_PROBE_CONTRACT.md)。
 
 **怎麼按**
 
@@ -1552,20 +913,20 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 | **VPS 來源邊界** | `www.cpbl.com.tw` 機房 IP 被擋，只能從台灣住宅 IP 抓；Mac 抓的只進本機庫，不再同步正式站（#517）。stats 只有經 T4 核可且 exact allowlist 的隔離 observer／worker 可在 VPS 執行（§3），不可泛化為任意官網爬蟲。 |
 | **爬蟲失敗連續重跑** | HiNet 節流會升級，症狀惡化。冷卻 15–20 分再單次重試；排查照 `CPBL_SITE_MAP.md` §5 |
 | **「找不到 token」偶發** | 多半是挑戰未過（機率性），非官網改版；`page_html(require=)` 會自癒。冷卻後仍 100% 失敗才是改版 |
-| **pitch_tracking 覆蓋隨時間變動** | TrackMan 是球場端設備，**設備狀態隨時間變動**：同一球場可某段期間整場 0、其他期間正常，不得以固定球場名單判「無設備」。源頭沒有時兩支官方端點（單場 API `LiveLog`、逐投手 logs）都回投球事件但 `Trackman=null`（`_record` 不收）。本機整場 0 的可能原因有兩類：「當時沒抓到」（可補），或「源頭沒有／尚未發布」；只看本機無法區分，須事後重抓：兩支官方端點對該場皆有投球事件但 Trackman 非空為 0，且每週全季重跑 log 仍為 `→ 0 球`，才判「源頭沒有」；任一端點有 Trackman 即屬可補。逐球場逐月覆蓋查詢口徑：`SELECT g.venue, date_trunc('month', g.game_date)::date AS month, count(*) AS completed_games, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM cpbl.pitch_tracking p WHERE p.year = g.year AND p.kind_code = g.kind_code AND p.game_sno = g.game_sno)) AS games_with_pitches FROM cpbl.games g WHERE g.year = <年> AND g.kind_code = 'A' AND COALESCE(g.home_score,0) + COALESCE(g.away_score,0) > 0 AND g.game_date <= CURRENT_DATE GROUP BY 1, 2 ORDER BY 1, 2;`（已完成場＝比分和>0 且日期不晚於今日；`kind_code='A'` 必加，見下一列）。官方有的指標一律用官方全季值，勿用逐球重算。 |
+| **pitch_tracking 覆蓋隨時間變動** | TrackMan 是球場端設備，**設備狀態隨時間變動**：同一球場可某段期間整場 0、其他期間正常，不得以固定球場名單判「無設備」。源頭沒有時兩支官方端點（單場 API `LiveLog`、逐投手 logs）都回投球事件但 `Trackman=null`（`_record` 不收）。本機整場 0 的可能原因有兩類：「當時沒抓到」（可補），或「源頭沒有／尚未發布」；只看本機無法區分，須事後重抓：兩支官方端點對該場皆有投球事件但 Trackman 非空為 0，才判「源頭沒有」；任一端點有 Trackman 即屬可補。逐球場逐月覆蓋查詢口徑：`SELECT g.venue, date_trunc('month', g.game_date)::date AS month, count(*) AS completed_games, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM cpbl.pitch_tracking p WHERE p.year = g.year AND p.kind_code = g.kind_code AND p.game_sno = g.game_sno)) AS games_with_pitches FROM cpbl.games g WHERE g.year = <年> AND g.kind_code = 'A' AND COALESCE(g.home_score,0) + COALESCE(g.away_score,0) > 0 AND g.game_date <= CURRENT_DATE GROUP BY 1, 2 ORDER BY 1, 2;`（已完成場＝比分和>0 且日期不晚於今日；`kind_code='A'` 必加，見下一列）。官方有的指標一律用官方全季值，勿用逐球重算。 |
 | **pitch_tracking 含二軍** | 有 `kind_code='D'`；逐球查詢**必須加 `kind_code='A'`** |
 | **pitch_tracking `pitcher_name` 亂碼** | 編碼問題；比對一律用 `*_acnt`，勿用 name |
 | **衍生欄恆 NULL** | `ops_plus/era_plus/fip` DB 永遠 NULL，由 API 即時算。記憶 `derived-stats-computed-live` |
 | **`team_current` 是當前半季口徑** | 存官網 `/standings/season` 頁預設範圍＝**當前半季**，勿當全年資料（TEAM-STYLE1 §4 實證：全季聚合對帳全 FAIL、`game_season_code='2'` 聚合 5/6 隊逐位吻合）。`batting_current`／`pitching_current` 已實證為**全年**；`fielding_current` 已排除半季（全年未逐值對帳）。四表口徑對照與證據見 [`reference/GLOSSARY.md`](reference/GLOSSARY.md)；全年團隊數據由 gamelog 聚合（先例 `/api/v1/season/team-split`） |
 | **分項主鍵** | `*_splits` 主鍵含 `item_name`（mig 022）；前端分類用 item_name 內容非 group_code |
 | **官網 token** | `/schedule` inline JS 抽 `RequestVerificationToken`，放 **header**；不是 hidden input 的 `__RequestVerificationToken`（會 500） |
-| **前端 env** | **兩個都在用，不可互相取代**：`API_URL` → Server Component 取資料（`web/src/lib/api.ts:7`，全站 SSR 幾乎都走這支）；`NEXT_PUBLIC_API_URL` → 瀏覽器端（`web/src/lib/client.ts:5`，球員頁等 client component）。兩者預設皆 `http://localhost:4001`，故 **API 開在預設埠時兩個都不必設**；一旦改埠（例如同時跑兩個分支的 API）**必須兩個一起設**，只設一個會出現「SSR 拿到 A 的資料、client 拿到 B 的資料」或整區靜默空白。**此格原記「用 `NEXT_PUBLIC_API_URL`，`API_URL` 會連不到」是錯的**，已於 2026-08-02 更正——當時的誤記曾害人把非預設埠的 SSR 資料誤判為功能缺失。 |
+| **前端 env** | **兩個都在用，不可互相取代**：`API_URL` → Server Component 取資料（`web/src/lib/api.ts`，全站 SSR 幾乎都走這支）；`NEXT_PUBLIC_API_URL` → 瀏覽器端（`web/src/lib/client.ts`，球員頁等 client component）。兩者預設皆 `http://localhost:4001`，故 **API 開在預設埠時兩個都不必設**；一旦改埠（例如同時跑兩個分支的 API）**必須兩個一起設**，只設一個會出現「SSR 拿到 A 的資料、client 拿到 B 的資料」或整區靜默空白。 |
 | **同年多隊** | 球員一年多列(多 team_id)，季彙總查詢要 `GROUP BY player_id, year` 加總 |
 | **build 污染 dev 快取** | `next build` 與 `next dev` 共用 `web/.next` → dev 跑著時跑 build，dev 讀到對不上的 `./NNN.js`／`Internal Server Error`。**已有 `prebuild` 守衛**（`web/scripts/guard-build.mjs`）：偵測 :3000 有 dev 就中止 `npm run build`。**驗證一律用 `npm run build:check`**（獨立 `.next-check`，守衛不擋、不影響 dev）。萬一仍中招：停 dev → `rm -rf web/.next` → 重啟 dev |
 
 ---
 
-## 9. DB schema 重點（`cpbl`，migrations 001–022）
+## 9. DB schema 重點（`cpbl`；完整定義看 `migrations/`）
 
 - season/ML：`*_seasons`、`projections`、`model_versions`。
 - 歷史冠軍：`championships`（1990–2025 逐年官方來源＋franchise；2026 起由收官判定自動補列，見 §3〈新球季冠軍自動補列（#469）〉）→ `championship_members`（離線重建成員）。
@@ -1575,134 +936,30 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 - 當季累計：`batting_current`、`pitching_current`、`team_current`、`fielding_current`。**口徑不一致**：`team_current`＝當前半季，batting/pitching＝全年（fielding 已排除半季）——見 §8 陷阱與 [`reference/GLOSSARY.md`](reference/GLOSSARY.md)。
 - 對戰/分項：`matchups`、`vs_team_splits`、`batting_splits`、`pitching_splits`。
 - 進階：`advanced_stats`、`pitch_tracking`、`team_standings`、`refresh_log`。
-- 慣例：無 ORM、psycopg3 參數化(`%s`)、走 `cpbl.db.conn()`；新 migration `00X_*.sql` 須 `IF NOT EXISTS`（migrate() 每次全跑）；player_id 10 碼字串對齊 opendata。
+- 慣例：無 ORM、psycopg3 參數化(`%s`)、走 `cpbl.db.conn()`；新 migration `00X_*.sql` 須 `IF NOT EXISTS`（`migrate()` 跳過跑過且內容沒變的檔；沒有紀錄表的庫第一次會全跑）；player_id 10 碼字串對齊 opendata。
 
-## 10. 晚間事件鏈（#268 WP3；#365 起**常設**：A／E／C 有排定比賽的夜晚才動作）
+## 10. 晚間事件鏈（Mac 排程已停用，#393）
 
-官方完賽或公告新賽程後，首頁／季後頁／日曆要在**同一晚**反映（需求方裁定，含 23:30 以後才公布的資料；**沒有鐘點截止**）。
-#365（#343 WP2）起涵蓋一軍 A（例行賽也同晚送達；⛔ 不含 D，D 隔日由每日鏈處理），全年安裝，休賽季與無賽日靠**動作條件**靜默。
-**Mac 不再同步正式站（#517）**：本節寫到的正式站同步都是停用前的行為。
-在 Mac 上走到同步時會被拒絕，本鏈會停機並需人工清除 `halted`；不要在 Mac 上手動跑它來補正式站。
-**本排程已停用（#393）**：登記表是 `expected_installed: false`（#477）。本節寫「常設」「全年安裝」的地方是停用前的做法，保留供回復。
-名稱仍是 `postseason_*`（job、腳本、狀態檔）：已不準確，但改名會連坐登記表、plist、本節與 #358 的 check 名，刻意保留。
-重新安裝（bootstrap）、清 `halted`、晚間 prod 資料還原仍屬共享操作，須需求方授權。
+Mac 的晚間鏈與先發時點旗標都已停用，⛔ 不要手動跑它來補正式站：走到同步會被拒絕，並留下需人工清除的 `halted`。
+程式仍在：`src/cpbl/ingest/postseason_evening.py`、`starter_watch.py`、`starter_checkpoints.py`，入口說明看 `bash scripts/postseason-evening.sh --help`。名稱寫 `postseason_*`，實際涵蓋一軍 A、E、C。
+停用前的安裝、時點與回復細節看 `git show f85898b0:docs/AI_RUNBOOK.md` 的 §10。
 
-- 入口：`bash scripts/postseason-evening.sh --help`（只印用法）；邏輯在 `src/cpbl/ingest/postseason_evening.py`。
-- launchd 樣板：`ops/launchd/com.cpbl.postseason-evening.plist`（`StartInterval` 見 `docs/SCHEDULE_TIMELINE.md` §1.5；留在 `ops/` 不改變清冊對 `scripts/` 排程的分類）。
-  已登記於 `scripts/schedule-registry.json`（cadence `interval`）：偵測器只對帳 plist、安裝狀態與狀態檔 `halted`，不做週期缺席判定。
-  #365 到 #477 之間登記為**長期** `expected_installed=true`（授權：#365 需求完成卡 6361271444、Q4 裁定 6361900121）；不再有「系列結束 bootout、改回 `false`」的例行步驟。
-  與 #293 A7 的先後（#365 規劃 4 §5.4）：**分支 A**（#365 先於 A7 合併）＝不 bootout、不重新 bootstrap，`effective_from` 維持 2026-10-14，A7 不翻回休眠、只收尾；
-  **分支 B**（A7 先於 #365 合併）＝A7 照原授權 bootout 並翻回休眠，#365 合併後在授權窗口重新 bootstrap，登記翻回 `true`、`effective_from`＝重新安裝日。
-  休賽季狀態檔可能很久不更新（plan 回 `quiet` 不寫檔），偵測器不因此告警。
-- 聯盟收官（#391，見 §3〈聯盟收官〉）：今日賽程檔 `closed_leagues` 與狀態檔 `league_closed`（同一晚）所含軍的賽別不算排定場；
-  `record-sync` 成功後重算收官。**二軍總冠軍賽 F 夜抓**（R2）：該晚今日賽程檔有 F 列、二軍未收官 → 台北 23:00 起（沿用 #342 的 23:00 常數）
-  以 `_farm_final_games_step` 抓一次 F（www，`WWW_REQ card=391`）→ 結果同步 → 重算收官；每晚成功一次即止，失敗 ≤3 次、間隔 ≥20 分，
-  共用讓位 10:10／挑戰停。F ⛔ 不探 stats、⛔ 不寫異動訊號；晚間告警對 F 不武裝（R4）。
-- 賽別：`POSTSEASON_EVENING_KINDS`（預設 `A,E,C`；只收不重複的 A／E／C，含 D 或其他值 exit 64）。晚間 scrape 讀它，⛔ 不讀 plist 的 `REFRESH_POSTSEASON_KINDS`（那是每日鏈／live worker 的設定，plist 裡保留不動）。
-- 每次喚醒：
-  0. **動作條件**（#365）：「一晚」＝台北 12:00 起到次日 09:45（延長賽跨 24:00 仍屬同一晚；09:45–12:00 不屬任何一晚）。
-     讀 #364 J1 寫的今日賽程檔 `POSTSEASON_TODAY_SCHEDULE`（預設 `logs/daily-schedule-today.json`；只認 `schema_version == 1`、`stage` ∈ decide／after_scrape、`date`＝該晚；排定場＝`games[]` 中晚間賽別且 `game_date == date`，**不看 `present_status`**，其他欄位忽略）：
-     該晚有晚間賽別的排定場，或狀態檔有待辦（`halted`、`pending_sync`、`signals_unsynced`、未結事件、目標窗內未終態的 box／PA）→ 照下列流程跑；
-     兩者皆無 → `plan → quiet`：**不寫狀態檔、不連 DB、不連 stats、不取鎖**，連 `boxpa-plan --dry` 都不跑，log 只留這一行。
-     賽程檔缺、壞、日期不是該晚 → `fallback_db`：連本機 DB 查該晚 `cpbl.games` 有無晚間賽別的場（⛔ 不判 quiet，避免 J1 沒跑時連坐晚間鏈）。
-     判定與理由記在狀態檔 `gate`，log 另有「動作條件：…」一行；`plan --dry` 另印 `gate`、`kinds`、`targets`（該晚目標場）。
-  1. `plan`：不取鎖；到期才以 httpx **唯讀**讀 `stats.cpbl.com.tw/api/proxy/v1/games/schedule`（**只查該晚有排定的賽別**∪待辦所屬賽別 × 上月／本月／下月＋未結事件所在月份；跨月界不放掉前月，stats 沒回到的場次不當作已解決），與本機 DB 比對。
-     事件只有三類：stats `FINISHED` 但本機未完成、stats 有本機沒有的 `(year, kind, sno)`、日期或主客異動。沒有事件就結束，**不連 www**。
-     stats 資料不寫賽程／狀態表、不作完賽依據（判準仍是 `cpbl.completion`）；唯一例外是 #268 D1 待更新訊號：新場次／異動寫本機 `cpbl.official_change_signals`（migration 075），同步對帳通過或偵測不再成立才寫 `resolved_at`，首頁／季後頁／日曆據此標「賽程待更新」（`official_change_not_ingested`）。此表隨三表一起同步到 prod（每日鏈與晚間鏈共用 `sync_postseason_results`，需求方裁定 6142744045）；本機表變了而三表沒變（www／同步失敗、對帳通過後才解決）時，晚間鏈另走一次**僅訊號變動**的同步（plan／sync-due 回 `signals`；同一條已驗證備份→同步→對帳路徑，同樣受 halted／68 停當晚／讓位 10:10 約束）。⚠️ prod 須先部署含 075 的映像，否則同步在此表失敗（同 073 前例）。
-  2. 有事件：取 refresh lock，E／C 跑既有 `_postseason_games_step`、A 直呼既有 `scrape_games(year, year, "A")`（www getgamedatas），只抓冷卻已過的賽別（請求以賽別為單位，冷卻亦以賽別計）。每事件最多 3 次、間隔 ≥20 分鐘；
-     挑戰類失敗第 2 次即停止當晚所有 www（`www_blocked_at`，隔日 12:00 後才解除）；10:10 前後（09:45–10:15）讓位給每日鏈。
-     **`P-A-FETCH-GATE`**（#343 裁定 6361673244 第 1 項；放行集合依 #365 規劃 4、#343 PLAN-r6 §3.8）：該晚**每一場** A 的 stats 狀態都在放行白名單 `{FINISHED, POSTPONED}` 才對 A 發 www；
-     `RESERVED`（保留賽可能帶非零比分）、`START`、`SCHEDULED`（含尚未開賽）、未知字、缺值、任一 A 列的 `PreExeDate` 不是嚴格 `YYYY-MM-DDTHH:MM:SS` 有效日期時刻（週日期、基本格式、時區尾碼等都不收）、最近一次 stats 讀取失敗一律擋
-     （reason `a_reserved`／`a_in_progress_or_pending`／`a_status_unknown`／`a_date_unknown`／`probe_unavailable`）。閘門讀 stats 的**未去重原始 A 列**（狀態檔 `a_stats_rows`）：
-     每列只解析一次，同一場取最新 `PreExeDate`（與回傳順序無關）、當晚判定都用這個解析值（不讀 `game_date` 字串），同時刻多筆時任一筆非放行即擋。stats 回應必須是明確的 `Data.Games` list（`[]`＝合法空月份）；
-     `{}`、缺 `Data`／`Games`、`null` 都算讀取失敗（不會清空賽程）。擋下時結果抓取、box／PA 明細、先發時點都不抓 A（記 `a_fetch_gate`，不計次、不寫冷卻帳本）。
-     保留賽那晚的 A 交隔日每日鏈。⚠️ 閘門只管 www 抓取，不管同步：該晚若本機已有其他待同步變化或待同步的異動訊號（`pending_sync`／`signals_unsynced`），
-     既有的 `POSTSEASON_RESULTS_ONLY` 同步仍會照常執行並整表帶上 `games`（上游已接受的殘餘風險：手動或他卡路徑寫入的部分比分會隨之同步）。
-     只擋 A；E／C 與 stats 逐球重抓不受影響；沒有關閉開關。代價（需求方已接受）：同晚多場時先結束者延到最後一場終局後送達；手動或他卡在賽中抓 A 仍會寫入部分比分。
-     晚間鏈內部的 A 完賽判定用每日鏈判準 `daily_chain_completed_games_sql`（官方 final 或證據；比分不作依據），E／C 不變。
-  3. 本機有變化：`POSTSEASON_RESULTS_ONLY=1 SKIP_SCRAPE=1 BACKUP_DIR=<晚間專用> bash scripts/refresh-cpbl-prod.sh`
-     ＝已驗證備份 → 只同步 `games`／`game_schedule_status_revisions`／`game_source_revisions`／`official_change_signals` → `/api/info` data-only 對帳。
-     不訓練、不 build-features、不 migration、不同步 074 公告表、**不寫 prod refresh 標記**。
-- **每晚首次同步前備份一次**（#365，P-EVENING-BACKUP；需求方裁定 #343 6361011713 第 2 項、6361069621）：同一晚第一次寫 prod 的同步
-  （`POSTSEASON_RESULTS_ONLY` 或 `POSTSEASON_BOXPA_ONLY`）照常備份並驗證，路徑＋sha256 記進狀態檔 `night_backup`；同晚之後的同步由
-  `backup-plan` 判可沿用時帶 `REUSE_VERIFIED_BACKUP`／`_SHA256`，`refresh-cpbl-prod.sh` 在同一行程、緊接同步前重驗（存在、位於本次 BACKUP_DIR、sha256 相符）
-  才略過備份，log 記 `沿用 night_backup=<路徑>`；任一不符就照常重備（fail closed）。09:45–12:00 的同步一律重備；首次備份在驗證前失敗不記，下一次仍算首次。
-  每次喚醒的使用紀錄（結果同步與 box／PA 同步都算）寫進 `last-postseason-evening.json` 的 `backup_uses`；結果鏈有嘗試、或只有 box／PA 同步用到備份時，
-  另寫本機 `refresh_log`（detail 的 `backup`：「沿用 night_backup=…」／「新備份 …」）。refresh_log 寫入失敗時紀錄保留在狀態檔，**下次執行到 `finish` 時**才補寫（`plan → quiet`、或結果鏈與 box／PA 都 idle 而提前退出的喚醒不會執行 finish，補寫可能延後；紀錄不會遺失）。
-  回退：`touch logs/postseason-evening-backup-per-sync.enabled`＝每次同步都備份（`POSTSEASON_BACKUP_PER_SYNC_FLAG` 可改路徑；下次喚醒生效、不需重新 bootstrap），`rm` 即回每晚一次。
-  代價（需求方已接受）：還原粒度變粗——同晚後面的同步若寫壞，只能退回該晚首次同步前。
-- 備份範圍：`backup-prod-db.sh` 備的是**整庫**（cpbl schema＋主站 public）。晚間鏈用獨立的 `POSTSEASON_BACKUP_DIR`（預設
-  `~/Library/Application Support/cpbl-analytics/backups-postseason-evening`，保留 3 份），**不輪替掉每日鏈的 7 份**；
-  備份腳本自身在參數守衛後設 `umask 077`：新建目錄 0700、檔案 0600（每日與晚間共用；既有備份權限不回頭處理）。
-  資料寫錯時只考慮還原 **cpbl schema**，⛔ 不還原主站 public；還原屬破壞性 prod 寫入，發生時交需求方決定。
-- 排他：與每日／每週排程共用 `/private/tmp/cpbl-analytics-refresh.lock`。公告 owner 持有時有界等待；其他一律 exit 75，**不刪、不搶**（即使 pid 已死）。
-- 紀錄：`logs/postseason-evening-state.json`（跨次狀態）、`logs/last-postseason-evening.json`（最終狀態與時點）、`logs/postseason-evening-YYYYMMDD.log`；
-  本機 `refresh_log` 只在嘗試 www／同步時寫一列（scope `postseason-evening`）。
-- 時點：T1＝stats 首次觀測（官方發佈的上界近似）、T2＝本機狀態修訂表首見、T3＝三表（＋訊號表）同步＋對帳完成、T4＝使用者可見（只能以正式 Chrome 抽樣）。
-  跨過 24:00 照實記錄實際日期時刻，不改寫成賽事日；由隔日每日鏈補上的事件記 `unreached`（`resolved_outside_evening_chain`），**不算同晚達成**。
-- 錯誤即停：data-only 對帳不等（refresh 回 68）→ 記失敗並**停止當晚**（`sync_blocked_at`，隔日 12:00 後重試未同步的變化）；
-  其他同步非零（64–67、psql／schema 錯誤、備份失敗）→ 狀態檔 `halted`，launchd 觸發時另 `launchctl bootout`；之後每次喚醒直接退出，
-  直到人工檢視後把 `logs/postseason-evening-state.json` 與 `logs/last-postseason-evening.json` 兩檔的 `halted` 都改回 `null`（偵測器讀後者，閒置喚醒不重寫它）。www 成功但本機 C 列仍為 0 → 只停該項（`needs_owner_decision`），交需求方，不換工具、不繞道。
-- 晚間跑過後隔日每日鏈若出現挑戰類失敗：具名本機角色 bootout 本 job 並回報（以 `logs/last-launchd-status.json` 核對；本鏈不自動判讀它）。
-- **TM 重抓**（#365，P-TM-RECHECK）：本機首見完賽（`finished_first_seen` 的 `finished_at`，沒有時用 `first_seen_finished_at`）後滿 `POSTSEASON_TM_RECHECK_MIN`
-  分（預設 45；非正整數 exit 64）→ 目標窗內已送達（或更正待同步）的場以 `reopened_tm_recheck` 重開，每場只做一次（box／PA 紀錄 `tm_recheck {due_at, fetched_at, outcome}`，
-  outcome ∈ changed／unchanged／failed／quota_exhausted），跑一次既有 `boxpa-tracking`（只打 stats、不連 www、
-  不寫冷卻帳本），之後照既有 PA build → sync（同步額度仍以場計 2 次，不新增重試）。晚間鏈**沒有** E／C 進階 leaderboard 重抓（P-LB-RECHECK 已刪，#343 裁定 6361673244 第 2 項）。
-- 回復（各自可單獨執行）：排程＝`launchctl bootout gui/$(id -u)/com.cpbl.postseason-evening` 並移除 LaunchAgents 連結；
-  程式＝revert 本卡 PR（主 checkout fast-forward 後下一次喚醒即回舊碼；舊碼載入新狀態檔時多出的 `night_backup`／`gate`／`a_fetch_gate`／`backup_uses`／`tm_recheck` 原樣保留不讀；
-  A7 之後才 revert 時，bootout 與 revert 授權一起向需求方請示，⛔ 不預先執行）；
-  只退備份規則＝per-sync 旗標（見上）；資料＝見上方備份範圍（晚間出錯時先複製保全該晚 `night_backup` 再做任何操作）。
-- 常設前提（恢復安裝時才適用）：Mac 晚間保持喚醒且登入（不改個人電源設定，只記錄）、登記表 `expected_installed=true` 且主 checkout 在含它的 main；
-  因停止條件停用前先處置本機未解決的 `official_change_signals`（否則每日鏈會持續把它鏡像成公站「賽程待更新」）。
+改這些程式或沿用其判準時要守的規則：
 
-### 先發 23:00 時點（#342；旗標預設關，啟用另需授權）
-
-依中職「官網於比賽前一天公布先發」慣例，每場前一天 23:00 固定抓官網一次、只更新先發投手並同步正式站（需求方裁定 #342 6405678916／6405698649）。邏輯在 `src/cpbl/ingest/starter_watch.py`，接線在 `postseason_evening`（plan／scrape／record-sync），⛔ 不新增 launchd job。
-
-- 時點：每場 `F＝開賽前一天 23:00`（S＝狀態檔 stats `PreExeDate`；改期後新 S 的 F 自動成為新時點）。F 起第一次喚醒抓該賽別 getgamedatas 一次（同晚同賽別合併）；只對 stats `SCHEDULED` 的 A／E／C 場（⛔ 不含 D）；本機 games 已有先發**不算**已處理（可能是改期前舊日期的），每個 F 都抓一次、結局看這次抓到的目前賽前 entry。待抓期間最新賽程已改期或不再是 `SCHEDULED` ⇒ 記 `superseded`（不抓、不通知，新 S 的 F 另起一筆）。同晚 A 有事件／#292 時點時，A 也只走本路徑（既有晚間 A 抓取會在 `www_marker` 失敗，#365 既有行為）。共用賽別冷卻 20 分、挑戰停、`halted`、68 停當晚；被擋只延後、不計次，最遲 01:00，過了記 `missed`。休兵日也會醒（狀態檔賽程，或 23:00–01:00 唯讀查本機 `games` 當場比賽日）。
-- 只寫先發：目標場 `games.home_starter_id`／`away_starter_id` 設成目前賽前 entry 的值（與 `upsert_games` 對這兩欄同語意：官網空就寫空；本機已有比分或 `delay_kind='保留'` 的列不動、不新增列），修訂表只記目標場賽前 entry（同組有終局／保留／非零比分整組不碰）。因此不受 `P-A-FETCH-GATE` 約束（閘門判定未改）；有變化才走既有 `POSTSEASON_RESULTS_ONLY` 同步。
-- 失敗通知：抓取失敗（`failed`）、抓完先發仍空（`empty`）、01:00 前沒抓成（`missed`）、寫入後同步失敗（`sync_failed`）⇒ 本機通知（重用 `scripts/schedule_watch.py` 的 `notify`；⚠️ osascript rc=0 不是送達證據）＋持久檔 `logs/starter-watch-alert.json`（開賽後不再列）；由隔日每日鏈補上。紀錄在狀態檔 `starter_watch`。
-- log 辨識：本路徑寫進 `logs/postseason-evening-*.log` 的行以 `starter-watch ` 開頭；www 導頁記 `WWW_REQ card=342`／`WWW_NAV card=342`（src=342）。shell 既有的 `plan → scrape`、`scrape → changed`、`sync exit=` 等行照舊，`plan` 的理由為 `starter_watch` 時由 `starter-watch plan …` 行標出。
-- 旗標：`logs/starter-watch.enabled`（`POSTSEASON_STARTER_WATCH_FLAG` 改路徑；持久檔 `POSTSEASON_STARTER_WATCH_ALERT`）。存在＝開，`touch`／`rm` 下次喚醒生效。`plan --dry` 另印 `starter_watch`（`enabled`、此刻的 23:00 目標，不查 DB）。
-- 已知未解：開賽前 1 小時才公布等例外不處理（需求方 6405678916）。重播證據：`uv run python tests/starter_watch_replay_harness.py --out <報告.json>`（#342 exec-1 REPLAY）。
-- 回復：`rm logs/starter-watch.enabled`（行為回到 #365 基準）；撤碼以 revert 合併 commit。
-
-### 先發查核時點（#292 S11 A1；旗標預設關，啟用另需授權）
-
-官方先發投手（www getgamedatas `HomePitcherAcnt`／`VisitingPitcherAcnt` → `games.home_starter_id`／`away_starter_id`，原始 payload 進 `game_schedule_status_revisions`）
-除每日鏈之外，由晚間鏈在下列時點再查一次（需求方裁定 #292 6184111089；容許窗 D9、重送 D2，規劃確認 6184976448）。邏輯在 `src/cpbl/ingest/starter_checkpoints.py`，接線在 `postseason_evening.plan`。
-
-- 時點（S＝狀態檔中最近一次 stats `PreExeDate`；F＝本機觀測到該場「未完賽→完賽」轉變的時刻；**首次看到時就已完賽的場次沒有 F、不產生 F+60**，狀態檔 `finished_first_seen` 的舊字串值也不當錨點）：
-  `S-60`（最遲 S−40，失敗不重送）、`S-30`（須早於開賽，開賽整點不算；失敗於 ≥20 分後重送 1 次，同樣須早於開賽）、`F+60`（最遲 F+90，失敗於 ≥20 分後重送 1 次）。
-  launchd 依晚間鏈的間隔喚醒（見 `docs/SCHEDULE_TIMELINE.md` §1.5），實際執行通常晚 0 到一個間隔；挑戰類失敗不重送；鎖被占、冷卻、讓位 10:10 只延後不計次；超過最遲時刻記 `missed`（被挑戰停／對帳停擋下記 `blocked`），⛔ 事後補打。
-  S−60／S−30 只對未開打場次（stats 狀態 `START`／`FINISHED`／`POSTPONED`／`RESERVED` 以外）；取不到 S ⇒ `start_time_unknown`；延賽／保留 ⇒ F+60 記 `no_final`，改期後依新 S 產生新時點，舊錨點的待辦一看到新時程即結清（`rescheduled`），⛔ 再以舊時刻抓取。www `GameDateTimeS` 只並列記錄（`www_start_raw`／`start_mismatch`），以 stats 為準。
-- 抓取與送達都沿用既有路徑：plan 回 `scrape`（理由 `starter_checkpoint`；與同賽別事件合併成一次），只抓目標賽別，共用 www 冷卻帳本、挑戰停、`halted`／68 停當晚。
-  本機 E／C 指紋（`local_signature`）含兩隊先發欄位與「每場目前觀測版本」（依 `last_seen_at` 的 payload_hash 集合），修正、撤回、**改回舊值（A→B→A）**都會觸發既有 `POSTSEASON_RESULTS_ONLY` 同步；同內容重抓不觸發。
-- 旗標：`logs/postseason-starter-checkpoints.enabled`（可用 `POSTSEASON_STARTER_FLAG` 改路徑）。**存在＝開**：`touch` 開、`rm` 關，下次喚醒生效、不需重新 bootstrap；開啟前已到點的時點不補建。
-  預覽（不連網、不碰 DB、不寫狀態）：`uv run python -m cpbl.ingest.postseason_evening plan --dry [--now 2026-10-17T12:00:00]`。
-  輸出既有三鍵 `now`／`starter_enabled`／`points` 不變；#365 另加 `gate`（`decision`／`reason`）、`kinds`、`targets`（該晚目標場；賽程檔不可用時 dry 不查 DB、`targets` 為空）。
-  #365 起 A 也會產生時點，但 `P-A-FETCH-GATE` 的放行集合只有 `FINISHED`／`POSTPONED`（`SCHEDULED` 不放行）：**A 的 S−60／S−30 在開賽前一律被擋**
-  （記 `a_fetch_gate`、不計次，過最遲時刻記 `missed`），實際上抓不到 A 的賽前先發；A 的 F+60 要等該晚每一場 A 都 `FINISHED`／`POSTPONED` 才會放行。
-  ⇒ A 的賽前先發公告若要同晚取得，須另案（#342），⛔ 不得以關閉閘門達成。
-- 紀錄：狀態檔 `starter_checkpoints`（每時點 `key／point／phase／due_at／deadline_at／fired_at／attempts[]／outcome／sync_code`）、`finished_first_seen`；`last-postseason-evening.json` 的 `starter_checkpoints` 為摘要。
-  outcome ∈ `changed／unchanged／failed／missed／blocked／start_time_unknown／no_final`；`phase`：S 兩點 `pregame`、F+60 `postgame`（**開賽後觀測，⛔ 不是賽前公告**）。
-- ⚠️ 時間語意：`fired_at`、修訂列 `fetched_at`（首見）／`last_seen_at`（最後一次看到）都是**本機觀測時刻**，⛔ 不是官方公布時刻；任何層都不得產生或宣稱「公布時刻」。`last_seen_at` 只留最後一次，不能重建每次查詢歷史——查詢歷史以時點紀錄為準。
-- 同步的提交邊界（演練見 #292 E4）：四表各自一次 `--single-transaction`、逐表提交。寫入前的參數／目錄（64）、本機 freshness 基準（65）、已驗證備份失敗 ⇒ 四表都未寫；第 k 表的寫入前檢查（欄位守衛、序列名 66、payload 斷言 67、序列遙測）或交易失敗 ⇒ 前 k−1 表已提交（`games` 投影可能先於修訂證據更新；舊修訂列不刪不改，下一次成功同步收斂）；68 ⇒ 四表已寫入。
-- 正式站讀取（C-1 以 E-4 為錨點）：`GET /api/v1/games/4/report?season=2026&kind_code=E&context_only=true` 取 `journey_context.context_hash` →
-  `GET /api/v1/games/4/report?season=2026&kind_code=E&next_kind=C&next_sno=1&context_hash=<hash>`，讀 `comparison.game.{away,home}_starter`；C-2 起錨點改前一場 C、讀 `next_game.*_starter`。另 `/api/v1/games/calendar` 的 `home_starter`／`away_starter`。
-  已知限制（D7，A2 修）：A→B→A 時 report 的賽前選版仍依 `max(fetched_at)` 選到 B；日曆依 `games` 顯示 A。
-- 停止與恢復（晚間鏈被時點連坐停止時）：① 先 `rm` 旗標；② 讀 `logs/postseason-evening-YYYYMMDD.log` 與同步 log 判斷失敗類別，production 狀態未明先停、交 PM，⛔ 盲目重跑；
-  ③ 依上方〈錯誤即停〉把兩份狀態檔的 `halted` 改回 `null`；④ 若已 bootout：`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.postseason-evening.plist`（避開 09:30–10:30、21:00–21:15）；
-  ⑤ 確認下一次喚醒 log `plan → idle`／`scrape`、`launchctl list | grep postseason-evening` 有載入、`last-postseason-evening.json` 的 halted 為 null、schedule-watchdog 未報 FAILED；⑥ 68（停當晚）不需人工，隔日 12:00 後自動重試，不調時段補洞。各步由具名本機角色在需求方授權下執行。
+- **完賽判準**：一律用 `cpbl.completion`，stats 狀態只用來偵測變化，不當完賽依據。首次看到就已完賽的場次，沒有「完賽時刻」可用。
+- **一軍當晚結果的門檻 `P-A-FETCH-GATE`**（[#343 裁定](https://github.com/ruan6047/cpbl-analytics/issues/343#issuecomment-6361673244)）：當晚每一場 A 都是 `FINISHED` 或 `POSTPONED` 才抓官網 A；保留賽、進行中、未知狀態、日期無效或讀取失敗都擋。原因是整表寫入會把其他未完場次的部分比分當成完賽。E、C 不受影響。
+- **請求節制**：同賽別冷卻至少 20 分鐘，每事件最多 3 次；挑戰類失敗第 2 次就停當晚所有官網請求。
+- **先發欄位**：只寫 `games.home_starter_id`、`away_starter_id`；官網空就寫空，已有比分或保留的列不動。
+- **時間語意**：`fired_at`、`fetched_at`、`last_seen_at` 都是本機觀測時刻，⛔ 不是官方公布時刻。開賽後才看到的先發不能說成賽前公告。
+- **錯誤即停**：對帳不等停當晚；其他同步失敗寫 `halted`，人工檢視後才清，⛔ 不換工具繞道、不盲目重跑。
+- **還原**：只考慮還原 `cpbl` schema，⛔ 不動主站 public；屬破壞性寫入，交需求方決定。
 
 ## 11. 外部告警（#358；healthchecks.io，信件推播到手機）
 
-每日鏈、晚間鏈與本機服務（DB／redis 容器）出事時，要有 **Mac 以外、Mac 睡著時也收得到**的訊號（#358 驗收 1、5）。
-做法是「沉默就告警」：Mac 端只送 ping，告警由外部服務在**期限到還沒收到成功**時發出（需求方裁定 6348735853 第 1、2 項），
-通知目的地與 #353 共用同一個信箱（同裁定第 3 項；偵測器不共用）。模組：`scripts/alert_ping.py`（stdlib、相容系統 Python 3.9）。
+Mac 只送 ping，期限到還沒收到成功，就由外部服務告警。現在只有 `services`（Mac 本機的 DB 與 redis）還在送；`daily`、`evening` 隨 Mac 排程停用，不再有訊號。正式站看下一節。模組：`scripts/alert_ping.py`（只用標準庫，相容系統 Python 3.9）。
 
 - **金鑰**：只放主 checkout 的 `.env`（已在 `.gitignore`），由需求方親自填（裁定第 8 項；⛔ AI 不經手）：
-  `CPBL_HC_PING_KEY`（專案 ping key，網址形狀 `<ping-base>/<ping-key>/<check 名>`）、`CPBL_HC_API_KEY`（Management API，可寫；晚間鏈武裝用）。
+  `CPBL_HC_PING_KEY`（專案 ping key，網址形狀 `<ping-base>/<ping-key>/<check 名>`）、`CPBL_HC_API_KEY`（Management API，可寫；目前沒有使用者）。
   選填：`CPBL_HC_PING_BASE`、`CPBL_HC_API_BASE`、`CPBL_HC_TIMEOUT_SECONDS`（預設 10 秒，最多 3 次）。⛔ 不從行程環境讀金鑰。
 - **檢查設定**（只印 set／missing，不印值、不連網）：`python3 scripts/alert_ping.py status`
 - **fail-open**（驗收 6，6429229525）：ping 逾時、斷網、服務錯誤、金鑰缺席都只在 stderr 留一行遮罩過的摘要，⛔ 不改呼叫端的退出碼與狀態寫入。
@@ -1727,54 +984,21 @@ Dependabot → 該生態系「Check for updates」（備援；未實測，第一
 
 限制：GitHub 的信件或推播要看需求方的通知設定，沒有核對過。
 
-### 11.1 每日鏈（check `daily`）
+### 11.1 已停用的 check
 
-- **現況**：Mac 每日鏈停用後，沒有程式會送這個 check。healthchecks 端目前是暫停還是逾期，沒有查過。以下是停用前的設定。
-- 服務端（需求方設定）：cron、時區、grace 與完成期限見 `docs/SCHEDULE_TIMELINE.md` §1.1；預期值登記在 `scripts/schedule-registry.json` 的 `alert` 段（`.alert.schedule`、`.alert.tz`、`.alert.grace_minutes`、`.alert.deadline`；裁定 6348735853 第 4 項）。
-- 接線：`scripts/refresh_status.py` 的 `start` 送 `/start?rid=`，`finish` 送 `/<exit code>?rid=`（同一個 rid，由 `started_at` 決定）；**只在 `--trigger launchd` 且 label 是 `com.cpbl.scrape-daily`** 時送，手動 fallback 不送。
-  狀態檔與歷史**先寫完才 ping**；`scripts/scrape-daily.sh` 本身不送 `daily` 的 ping。甲型略過日照樣是 `succeeded`，送 `/0`。
-- 正式站可用性 check（`cpbl-prod-availability`，#353／#398）在非同步日的來源：同步日由 `refresh-cpbl-prod.sh` 的收尾哨兵送；
-  鏈有跑但沒走到那一步（甲型 skip、爬取失敗、DB 容器沒開、`SYNC_PROD=0`、refresh 在啟動哨兵前結束、start 寫入失敗 70、可攔到的訊號）時，
-  `scrape-daily.sh` 的 EXIT trap 在狀態檔寫完後以同一支 `prod_availability.py sentinel` 補跑一次（約 2 分鐘、判準相同），log 有「可用性補位」一行。
-  兩者以 refresh 寫的 marker（`DAILY_SENTINEL_MARKER`）互斥：refresh 寫成功才啟動自己的哨兵、寫不進去就交給補位，同一次執行只送一個；
-  補位等待上限 240 秒：逾時送 SIGTERM（哨兵以偵測器失敗告警），寬限 20 秒仍未結束就 SIGKILL（該次沒有告警，由 check 逾時涵蓋），最壞持鎖約 4.5 分鐘；不改離開碼與狀態檔。75／64／`--help` 不補位（鏈本身沒執行）。
-  **現況（#512 查證）**：Mac 每日鏈停用、主站部署後的探針也隨 CPBL 移出主站而移除後，repo 內已沒有任何會自動執行的程式回報這個 check。部署流程自己會從外面核對網站，不靠它。
-- 四類對應：失敗（exit 非 0）立即 down；中斷（有 start、沒有結束）與整天沒跑在期限（registry `.alert.deadline`，見 `docs/SCHEDULE_TIMELINE.md` §1.1）down；延後＝期限先 down，之後成功 ping 到達時服務端再寄一則恢復通知。
-- 已知盲區：取鎖失敗（75）、參數錯誤（64）、start 寫入失敗（70）都發生在 `start` 之前，不立即送，由 `.alert.deadline` 期限涵蓋（規劃 2 §4.1）。
-  ping 的結果只寫一行到 launchd stderr（`alert ping:<訊號> check=daily ok|failed|skipped`），金鑰與 URL 已遮罩。
+- `daily`、`cpbl-prod-availability`：repo 內已沒有會自動送的程式，healthchecks 端的狀態沒有查過。
+- `evening`：今日賽程檔不再更新，不會被啟動，所以目前沒有告警涵蓋晚間更新。
+- 停用前的設定看 `git show f85898b0:docs/AI_RUNBOOK.md` 的 §11。
 
-### 11.2 本機服務（check `services`）與晚間鏈（check `evening`）
+### 11.2 本機服務（check `services`）
 
-**現況**：晚間鏈與每日鏈停用後，今日賽程檔不再更新，`evening` 不會被武裝；`services` 照常。
+由本機 `scripts/alert_watch.py` 處理（launchd job `com.cpbl.alert-watch`，間隔見 `docs/SCHEDULE_TIMELINE.md` §1.6）。它不取鎖、不連 DB、不動容器；狀態寫 `logs/alert-watch/state.json`。
 
-兩者都由本機 watcher `scripts/alert_watch.py`（launchd job `com.cpbl.alert-watch`，`StartInterval` 見 `docs/SCHEDULE_TIMELINE.md` §1.6，樣板 `ops/launchd/com.cpbl.alert-watch.plist`）處理；
-走系統 `/usr/bin/python3`，⛔ 不取 refresh lock、不連 DB、不動容器、⛔ 不改晚間鏈檔。本機狀態只寫 `logs/alert-watch/state.json`，ping／武裝結果一行一筆寫 `logs/launchd-alert-watch.out.log`（遮罩過）。
-
-- **安裝**（D4，6429157634：合併後由需求方親自 bootstrap；⛔ AI 不動 launchd）：
-  `ln -sf "$PWD/ops/launchd/com.cpbl.alert-watch.plist" ~/Library/LaunchAgents/com.cpbl.alert-watch.plist` 後 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.alert-watch.plist`。
-  登記表 `expected_installed=true`：合併到安裝之間 schedule-watchdog 會報 `JOB_NOT_INSTALLED`，那是刻意的提醒。
-- **本機服務停擺**（驗收 5；6418264766、D1／D2）：每次觀測讀 `pmset -g systemstate`、`sysctl -n kern.sleeptime`、`docker inspect`（兩個容器各一次，逾時 15 秒）。
-  送 `/fail`（附「哪個容器什麼狀態」或「Docker 無回應」，不含 log）的條件：本次與上次都**完全喚醒**（能力清單含 `Graphics`）、`kern.sleeptime` 相同（中間沒睡）、間隔 4–15 分、兩次都停擺。
-  停擺＝不是 `running`（`exited`／`created`／`restarting`／`paused`／`dead`／查無此容器），以及 Docker daemon 無回應（D1）。仍停擺時每次都再送；服務端只在狀態轉換時寄信。
-  恢復或距上次成功滿 60 分時送成功 ping。睡眠、DarkWake、剛醒的第一次觀測都**不送**，所以 Mac 睡著不會誤報；最壞約 10 分鐘內響。
-  服務端（需求方設定）：`services` 的 period／grace 設到允許的上限，只認明確的 `/fail`。上限實測為 31536000 秒（365 天），超過回 400（#358 exec-2a §1.4）。
-- **晚間鏈**（門檻＝今晚最晚開賽加 registry `.evening_alert.deadline_after_start_minutes`，見 `docs/SCHEDULE_TIMELINE.md` §1.6；6348735853 第 5 項；plan FATAL 不立即送，第 6 項）：
-  - 武裝：今日賽程檔（`logs/daily-schedule-today.json`；判法同 §10 動作條件，`date`＝今晚、排定場＝A／E／C 且 `game_date == date`，不看 `present_status`）有場，
-    就以 Management API 把 `evening` 設成只對今天生效的 cron `MM HH D M *`（`Asia/Taipei`，grace＝`.evening_alert.deadline_after_start_minutes`）。晚間狀態檔 `schedule[].starts_at` 還沒有今晚每一場的開賽時刻時，
-    先以 registry `.evening_alert.fallback_deadline` 為期限（D3），取得後改成開賽加 `.evening_alert.deadline_after_start_minutes`；每晚最多**成功**武裝一次、改正一次；API 失敗就在下一次喚醒再試，沒有放棄上限（#358 審核第 1 輪 blocking 2）；每次 `arm_schedule` 是查詢（GET ?slug=）＋更新（POST）兩個請求，各自最多試 3 次（10 秒逾時＋退避），最壞約 66 秒，仍短於喚醒間隔（registry `cadence`）。「今晚」＝台北 09:45 起到次日 09:45 前。
-  - 成功：今晚每一場在狀態檔是 `FINISHED`／`POSTPONED`、`pending_sync` 為 `false`、狀態檔有 `halted` 欄且為空、兩份狀態檔都沒有 halted、`events` 每一筆都是物件且 `state` ∈ {`synced`, `unreached`}（`open`、`ingested`＝已入庫未同步、缺 `state`、格式錯、不認得的值都不算），才送成功（每晚一次）。
-    欄位缺失一律不送（fail closed，結果是期限告警；#358 審核第 1 輪 blocking 1）。保留賽（`RESERVED`）不算終態，該晚會在期限告警。
-  - halted：`logs/postseason-evening-state.json` 或 `logs/last-postseason-evening.json` 有 `halted` 時立即送 `/69`（同一原因每晚一次）。
-  - 已知限制：系列已封王但官方仍列 `SCHEDULED` 的場（例：C-7 2026-10-27）分不出「不會進行」，會被武裝並在期限誤報（每季約 2 次）；需求方已裁定**接受誤報**、不加人工通知（#358 issuecomment-6430106528）。
-    每日鏈延後或失敗時今日賽程檔不會更新，晚間鏈就不會被武裝——這種情況由 `daily` 告警涵蓋（連帶盲區）。
-    晚間鏈完成後 Mac 隨即入睡時，成功 ping 會延到醒來才送，可能造成假的延後告警。
-- **故障注入**（規劃 2 §7；只打 `test`、不停正式容器）：
-  `CPBL_ALERT_SLUG_OVERRIDE=test /usr/bin/python3 scripts/alert_watch.py --only services --containers cpbl358-fi-redis --state <暫存檔>`
-  （容器以 `docker create` 建、不啟動；daemon 無回應以只對該行程設 `DOCKER_HOST=unix:///nonexistent` 模擬）。
-- **watchdog**：`scripts/schedule_watch.py` 對登記了 `alert`／`evening_alert` 段的 job 做兩件事——段落與 cadence 不一致報 `REGISTRY_INVALID`；
-  主 checkout `.env` 缺金鑰報 `ALERT_NOT_CONFIGURED`（退出碼 10；「沒設定」不當成健康）。watchdog 核對不到 healthchecks 端的設定（殘餘風險）。
-- 殘餘風險：watcher 沒裝或壞掉時沒有遠端訊號（本機 schedule-watchdog 報 `JOB_NOT_INSTALLED`；Mac 整天沒醒原本由 `daily` 的沉默告警涵蓋，每日鏈停用後沒有替代）；
-  `pmset` 判準已以 FI-S4 一夜取樣驗證（#358 exec-2c）：落在 DarkWake 的 18 筆取樣 systemstate 都是 `CPU Network`、判 not_awake、零 ping；限制是取樣由使用者程序觸發、非 launchd，且單夜／單機／AC。
+- **安裝**由需求方執行，⛔ AI 不動 launchd：`ln -sf "$PWD/ops/launchd/com.cpbl.alert-watch.plist" ~/Library/LaunchAgents/com.cpbl.alert-watch.plist`，再 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cpbl.alert-watch.plist`。
+- **送失敗的條件**：這次與上次都完全喚醒、中間沒睡、間隔 4–15 分鐘，而且兩次容器都不是 `running` 或 Docker 沒回應。恢復或距上次成功滿 60 分鐘送成功。Mac 睡著不送，所以不會誤報。
+- **故障注入**只打 `test`，不停正式容器：`CPBL_ALERT_SLUG_OVERRIDE=test /usr/bin/python3 scripts/alert_watch.py --only services --containers <未啟動的測試容器> --state <暫存檔>`。
+- **watchdog**：`scripts/schedule_watch.py` 在登記表與設定不一致時報 `REGISTRY_INVALID`，缺金鑰報 `ALERT_NOT_CONFIGURED`。它核對不到 healthchecks 端的設定。
+- 殘餘風險：alert-watch 沒裝或壞掉時沒有遠端訊號，只有本機 schedule-watchdog 會報 `JOB_NOT_INSTALLED`。
 
 ### 11.3 輪換、止血與回復
 
