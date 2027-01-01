@@ -6,10 +6,10 @@
 ## 1. API Contract（3 個新端點，全 GET、唯讀）
 
 `{venue}` 用**短名**（`games.venue`／`venue_dim.venue` 口徑，如 `大巨蛋`、`新莊`）。
-歷史別名自動歸一：`桃園`→`樂天桃園`、`亞太副場`→`亞太副`（同座球場）。
+歷史別名自動歸一：`桃園`→`樂天桃園`、`亞太副場`→`亞太副`、`台中`→`國體`（同座球場）。
 查無資料回 404。
 
-### 1.1 `GET /api/v1/venues/{venue}/factors?from_year=2018&to_year=<今年>`
+### 1.1 `GET /api/v1/venues/{venue}/factors?from_year=2018&to_year=<本季>`
 
 Park factor（主客對照法），一軍例行賽（kind A），逐季＋跨季合併。
 
@@ -43,7 +43,7 @@ Park factor（主客對照法），一軍例行賽（kind A），逐季＋跨季
 - **UI 義務**：`low_sample=true` 必須可見（如淡化/標籤）；顯示 `games` 樣本；
   文案禁止寫成因果斷言（「不容易全壘打」→「HR 產出低於同隊他場基準 34%（124 場）」）。
 
-### 1.2 `GET /api/v1/venues/{venue}/stats?from_year=2018&to_year=<今年>`
+### 1.2 `GET /api/v1/venues/{venue}/stats?from_year=2018&to_year=<本季>`
 
 球場打擊環境逐年（splits 球場 family 全選手合計）＋聯盟同年基準。
 
@@ -95,7 +95,7 @@ UX-VENUE1 以短名自列表挑出該場。
 
 - 直接呼叫 `build_splits(year, ("A","D"))`，2018–2025 逐年，每年每 kind 單一交易
   DELETE+INSERT（冪等，可重跑）。
-- **刻意不跑 `build_career`**：生涯(9999)＝base＋**2026 本季**，base 錨定於 2026 快照；
+- **刻意不跑 `build_career`**：生涯(9999)＝base＋**本季**，base 在每年開季結轉；
   若對歷史年呼叫會把生涯表改寫成 base+該年。⚠️ `cpbl-build-splits <year>` CLI 會
   連跑 build_career，**歷史回填不可用該 CLI**，須直接呼叫 `build_splits()`。
 - C/E（季後賽）未回填：與現行本季 build 口徑一致（kinds 預設 A/D）；PF 亦不含季後。

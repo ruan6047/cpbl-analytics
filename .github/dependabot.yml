@@ -4,7 +4,7 @@
 # 程式相依的主版本升級刻意排除（Next 17、recharts 4、TypeScript 7、react、@types、eslint 10、polars 2、LightGBM；
 # Next 16 已由 #419 升級、recharts 3 已由 #423 升級。各 ignore 條目附理由與回看月份；評估走獨立卡，不是例行更新）；
 # GitHub Actions 的 major 不排除，併入月更卡、CI 綠即合。
-# 慣例見 .wf/cpbl-local.md「Dependabot 月更 PR」，操作清單見 docs/AI_RUNBOOK.md §7.2.2（#418）。
+# 決策邊界與操作清單見 docs/AI_RUNBOOK.md §7.2.2（#418）。
 version: 2
 updates:
   - package-ecosystem: npm

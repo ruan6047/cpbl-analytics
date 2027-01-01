@@ -118,7 +118,9 @@ for entry in index["entries"]:
   `--timeout` 仍是 SFTP 工作預算；取源預算與退出餘裕沿 manifest，部署核發須涵蓋兩段總長。
   bundle 的 `complete=true` 代表原文完成，sender 的 `transfer_complete` 代表 batch 完成，兩者均非 VPS 入庫成功。
 
-### 新請求讀取與完成收條候選（未部署）
+### 請求讀取與完成收條
+
+唯讀請求帳號已部署並在用；這一節的「候選」「提案」是設計當時的用語，設定內容沒有變。
 
 既有 `cpbl393-sftp-drop/v1-candidate.1` receiver 是上傳接口：`sshd-receiver.conf.in` 的
 allowlist 沒有 `read`／`readdir`，獨立原 manifest 在 chroot 外，亦沒有已核的 `/requests` 讀取路徑。
@@ -175,6 +177,8 @@ WP4 post批包含page＋post，與原 manifest「post參照最近page」相容�
 `--request-job` 只處理一批；以下有界服務模式負責重入。兩者均不以舊 DIRECT／F2 固定包或舊HTTP額度假證新供給。
 
 ### 同入口有界服務與 private state
+
+這一節的三個來源 timer 沒有啟用。正式在跑的是 `cpbl393-feature-only.timer` 與 `cpbl393-vps-www-supply.timer`。
 
 `SUPPLY_VERSION=393-pi-auto-source.2-candidate`；依賴固定 WP4 producer `8081536d` 的 `ops/jobs/SOURCE.md`。
 原文／index仍是manifest/1與bundle/1，完成收條仍只上列五欄；沒有新增done／current協議。
@@ -252,7 +256,9 @@ Pi服務與VPS S1時序、全部poll／raw／metadata額，以及raw停寫即可
 本機測試只用虛構token／session文字與受控子程序；不是新的官網或Pi證據。
 成熟來源14c的ORIGINAL1兩端成功仍為取源路徑依據；本候選正式原文落檔／受控傳輸與範圍驗證尚待新核發及正式審核。
 
-## Pi → VPS 直送候選
+## Pi → VPS 直送
+
+接收端已於 2026-11-02 部署並直送成功（#393）；以下「候選」是設計當時的用語。
 
 `cpbl_pi_send.py` 只使用標準庫、未改的 `www_fetch.py` 與系統 `/usr/bin/sftp`。
 同版 receiver 文件／設定原樣保存在 `receiver-v1-candidate/`，版本
@@ -350,7 +356,7 @@ stats、逐球或衍生資料流程。
 入口每次驗私有 seed 根、啟動不監聽 TCP 的 PostgreSQL，帶入當日台北日期
 呼叫原 `run --source-once --send --notify`。收到正常或失敗退出都收掉自有 PG；
 systemd 停止時範圍涵蓋整個服務的子程序。工作目錄使用專用私有 out，不改舊三支
-來源計時器或服務。這些檔案未安裝或啟用。採系統層時，寫入環境檔與單元檔、
+來源計時器或服務。`cpbl393-feature-only.timer` 已於 2026-11-19 啟用。採系統層時，寫入環境檔與單元檔、
 daemon-reload 和 enable 需已授權的管理者。採使用者層時，需另用對應的
 user unit（不帶 `User=`、使用私有環境檔），且須先證明重開機後 user manager
 會自行運作；目前無此證據。

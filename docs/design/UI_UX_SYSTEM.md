@@ -4,7 +4,7 @@
 > **定位**：全站**視覺／元件層的單一事實來源 [single source of truth]**。以球員個人頁旗艦（`web/src/app/players/[id]/` + `web/src/components/*`）為 100% 基準，把已落地的設計語言**逆向抽出、明確化**。
 > **本檔性質**：**描述現況＋明確化**，不推翻球員頁已定案語言。本卡不改 `globals.css`／元件碼；標「建議」者為未來遷移目標，非本卡執行。
 > **#220 視覺識別改版（2026-10-02）**：全站已套用 #218 核可的郵戳／手札識別（核可稿：`design/brand-218/proposal/`）。本檔 §1 原則 2／3／7、§2 token、§3 卡片與徽章、§4 頁籤 active 態與同列導覽＋面板（修正輪）、§5.1 表格隔行、§9 隊伍圖示、§10.4、§11.1 已依實作同步；其餘章節（資訊架構、表格減法契約、響應式、可及性、模組邊界）不變。衝突時以核可稿與 `web/src/app/globals.css` 為準。
-> **配套文件**：逐頁差距見 [`UI_UX_CONFORMANCE.md`](UI_UX_CONFORMANCE.md)；token hygiene 修復見 [`../tasks/UX-TOKEN-HYGIENE1.md`](../tasks/UX-TOKEN-HYGIENE1.md)。
+> **配套文件**：逐頁差距見 [`UI_UX_CONFORMANCE.md`](UI_UX_CONFORMANCE.md)；token hygiene 修復見 [`../tasks/UX-TOKEN-HYGIENE1.md`](../archive/tasks/UX-TOKEN-HYGIENE1.md)。
 
 ---
 
@@ -331,7 +331,7 @@
 
 **共用積木（多已存在，非發明）**：`StickyNavBar` 殼（抽，全用）＋ `LevelYearNav`（kind＋year，**已是 batters/pitchers 共用件，須推廣到 standings/games 消滅手刻不一致**）＋ `HierarchicalTabs`/`ContextSwitcher`/`YearSelect`/隊徽 chip。`AxisNav` 大抽象仍不需（現有件足以組合）。
 
-**實作歸屬**：以上為 doc 定案；**實作＝頁面重構**，收斂為單一傘型卡 [`../tasks/UX-NAV-INTEGRATE1.md`](../tasks/UX-NAV-INTEGRATE1.md)（提案草稿；基底抽 `StickyNavBar`＋推廣 `LevelYearNav`，分階套 standings/batters/pitchers/games），不在本 doc-only 卡。
+**實作歸屬**：以上為 doc 定案；**實作＝頁面重構**，收斂為單一傘型卡 [`../tasks/UX-NAV-INTEGRATE1.md`](../archive/tasks/UX-NAV-INTEGRATE1.md)（提案草稿；基底抽 `StickyNavBar`＋推廣 `LevelYearNav`，分階套 standings/batters/pitchers/games），不在本 doc-only 卡。
 
 **仍 proposed 的較小子題（單軸 tab 過多）**：若某**單一軸**選項 >~7 且非年份型（不宜 select），才需「常駐 tab ＋ 更多▾ 溢出」（§4.1 `MainTabs` ＋ §4.2「更多 Menu」組合）。此子題待有真實頁面需求再定 API，不預先建置。
 
@@ -649,4 +649,4 @@
 ## 附錄：配套產物
 
 - **逐頁 conformance 差距清單** → [`UI_UX_CONFORMANCE.md`](UI_UX_CONFORMANCE.md)（players=100% 基準；15 路由偏離項 + 嚴重度；供 `UX-DESIGN-CONFORM1` 消費）。
-- **token/元件 hygiene 修復卡 spec** → [`../tasks/UX-TOKEN-HYGIENE1.md`](../tasks/UX-TOKEN-HYGIENE1.md)（chart-7/8 重複/深色缺定義、CVD 驗證、amber 數字色階、ad-hoc 載入態、sub-legible 字級——本卡只記錄，修復另卡執行）。
+- **token/元件 hygiene 修復卡 spec** → [`../tasks/UX-TOKEN-HYGIENE1.md`](../archive/tasks/UX-TOKEN-HYGIENE1.md)（chart-7/8 重複/深色缺定義、CVD 驗證、amber 數字色階、ad-hoc 載入態、sub-legible 字級——本卡只記錄，修復另卡執行）。

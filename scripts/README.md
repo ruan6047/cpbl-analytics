@@ -34,23 +34,23 @@
 
 規劃階段的方案是把一次性產物 `git mv` 進 `docs/research/<CARD-ID>/`、CI 繫結守衛移入 `scripts/ci/`。**引用完整性掃描一跑就否決了它**：
 
-- 該搬的共 **26** 支；其中 **19** 支的活引用落在本卡射程（`scripts/` ＋ `tests/`）之外
+- 該搬的共 **26** 支；其中 **16** 支的活引用落在本卡射程（`scripts/` ＋ `tests/`）之外
 - 阻擋的引用絕大多數是**凍結證據文件裡的重現指令**（`docs/research/<CARD>_RESULTS.md` 的「重現方法：`uv run python scripts/x.py …`」），另有 `src/` 的 docstring 與 3 張活卡的 spec 檔
 - 搬走而不同步 ＝ **親手弄壞歷史證據的重現指令**，與 `data_tie_remedy1.py` 的 `FROZEN_FILES` 被抓到的是同一種傷害
-- 只搬「免費的 7 支」會製造**更糟的假訊號**：一個只裝了部分成員的 `scripts/ci/`，會讓留在 `scripts/` 的其餘同類看起來像常設工具
+- 只搬「免費的 10 支」會製造**更糟的假訊號**：一個只裝了部分成員的 `scripts/ci/`，會讓留在 `scripts/` 的其餘同類看起來像常設工具
 
 **所以本輪零搬動。** 位置債逐支登記如下，**這個集合只能縮不能長**——新增的位置不符即 CI 紅。後續卡以正確射程（含 `docs/research/`、`src/`、他卡 spec）執行時，本表就是工單。
 
 | 入口 | 分類 | 應在 | 射程外活引用（阻擋原因） |
 |---|---|---|---|
-| `audit_game_recap_data.py` | CI 繫結守衛 | `scripts/ci/` | `docs/research/GAME-RECAP-DATA1_RESULTS.md:29`、`docs/research/GAME-RECAP-DATA1_REVIEW.md:4` |
-| `backfill_player_bio_gap1.py` | CI 繫結守衛 | `scripts/ci/` | `docs/archive/tasks/INGEST-PLAYER-BIO-GAP2.md:121`、`docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:180`、`docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:192`　…另 1 處 |
+| `audit_game_recap_data.py` | CI 繫結守衛 | `scripts/ci/` | `docs/research/GAME-RECAP-DATA1_RESULTS.md:29` |
+| `backfill_player_bio_gap1.py` | CI 繫結守衛 | `scripts/ci/` | `docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:180`、`docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:192`、`docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:217` |
 | `backfill_player_bio_gap2.py` | CI 繫結守衛 | `scripts/ci/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
 | `check_scoreless_null_folding.py` | 一次性產物 | `docs/research/ML-PITCHER-SCORELESS1/` | `docs/research/ML-PITCHER-SCORELESS1_RESULTS.md:249` |
-| `check_splits_pa_split1_results.py` | 一次性產物 | `docs/research/INGEST-SPLITS-PA-SPLIT1/` | `docs/archive/tasks/INGEST-SPLITS-PA-SPLIT1.md:65` |
+| `check_splits_pa_split1_results.py` | 一次性產物 | `docs/research/INGEST-SPLITS-PA-SPLIT1/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
 | `compare_runless_vs_er_streak.py` | 一次性產物 | `docs/research/ML-PITCHER-RUNLESS1/` | `docs/research/ML-PITCHER-RUNLESS1/RESULTS.md:287`、`docs/research/ML-PITCHER-RUNLESS1/RESULTS.md:292`、`docs/research/ML-PITCHER-RUNLESS1/RESULTS.md:338`　…另 1 處 |
 | `data_tie_remedy1.py` | CI 繫結守衛 | `scripts/ci/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
-| `data_tz_boundary1.py` | 一次性產物 | `docs/research/DATA-TZ-BOUNDARY1/` | `docs/tasks/DOC-G4-FREEZE-STALE1.md:6` |
+| `data_tz_boundary1.py` | 一次性產物 | `docs/research/DATA-TZ-BOUNDARY1/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
 | `dryrun_game_tm_fullseason.py` | CI 繫結守衛 | `scripts/ci/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
 | `g4_gate_report.py` | 一次性產物 | `docs/research/INGEST-GAME-TM-REFACTOR1-G4/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
 | `g4_redline1_probe.py` | 一次性產物 | `docs/research/INGEST-GAME-TM-REFACTOR1-G4/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
@@ -59,16 +59,16 @@
 | `outcome_simple_calibration_audit.py` | 一次性產物 | `docs/research/ML-OUTCOME-SIMPLE-LEAK2/` | `docs/research/ML-OUTCOME-SIMPLE-LEAK2_RESULTS.md:111`、`docs/research/ML-OUTCOME-SIMPLE-LEAK2_RESULTS.md:255`、`docs/research/ML-OUTCOME-SIMPLE-LEAK2_RESULTS.md:259`　…另 1 處 |
 | `reconcile_game_tm.py` | 一次性產物 | `docs/research/INGEST-GAME-TM-REFACTOR1/` | `docs/research/GAME_TM_SHADOW_OBSERVATION.md:43`、`docs/tasks/INGEST-GAME-TM-REFACTOR1-G4.md:141`、`docs/tasks/INGEST-GAME-TM-REFACTOR1.md:62`　…另 1 處 |
 | `reconcile_splits_recalc1.py` | 一次性產物 | `docs/research/INGEST-SPLITS-RECALC1/` | `docs/research/INGEST-SPLITS-IBB-GHOST1_RESULTS.md:184` |
-| `rehearsal_pa_build.py` | 一次性產物 | `docs/research/GAME-RECAP-PA1-BUILD1/` | `docs/research/GAME-RECAP-PA1-BUILD1_HANDOFF.md:170`、`docs/research/GAME-RECAP-PA1-BUILD1_HANDOFF.md:215`、`docs/research/GAME-RECAP-PA1-BUILD1_HANDOFF.md:50` |
+| `rehearsal_pa_build.py` | 一次性產物 | `docs/research/GAME-RECAP-PA1-BUILD1/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
 | `replay_schedule_branches.py` | 一次性產物 | `docs/research/INGEST-GAME-TM-REFACTOR1-G4/` | `docs/research/GAME_TM_SHADOW_OBSERVATION.md:141`、`docs/research/GAME_TM_SHADOW_OBSERVATION.md:146` |
 | `report_pa_rebuild_fix1.py` | 一次性產物 | `docs/research/GAME-RECAP-PA1-FIX1/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
-| `restate1_reconcile.py` | 一次性產物 | `docs/research/INGEST-SPLITS-IMPORT-RESTATE1/` | `.github/dependabot.yml:71`、`docs/REQUIREMENT_IDEAS.md:25`、`docs/archive/tasks/INGEST-SPLITS-IMPORT-RESTATE1.md:122`　…另 8 處 |
+| `restate1_reconcile.py` | 一次性產物 | `docs/research/INGEST-SPLITS-IMPORT-RESTATE1/` | `.github/dependabot.yml:71`、`docs/REQUIREMENT_IDEAS.md:23` |
 | `strength1_report_tables.py` | CI 繫結守衛 | `scripts/ci/` | `docs/research/GAME-RECAP-WP-STRENGTH1_RESULTS.md:368`、`docs/research/GAME-RECAP-WP-STRENGTH1_RESULTS.md:399`、`docs/research/GAME-RECAP-WP-STRENGTH1_RESULTS.md:49`　…另 1 處 |
 | `team_style2_manager_pairs.py` | CI 繫結守衛 | `scripts/ci/` | `docs/research/TEAM-STYLE2_RESULTS.md:104`、`docs/research/TEAM-STYLE2_RESULTS.md:121` |
-| `team_style_vectors.py` | 一次性產物 | `docs/research/TEAM-STYLE1/` | `docs/archive/tasks/UX-TEAM-STYLE1.md:49`、`docs/research/TEAM-STYLE1_RESULTS.md:100`、`docs/research/TEAM-STYLE1_RESULTS.md:101`　…另 2 處 |
+| `team_style_vectors.py` | 一次性產物 | `docs/research/TEAM-STYLE1/` | `docs/research/TEAM-STYLE1_RESULTS.md:100`、`docs/research/TEAM-STYLE1_RESULTS.md:101`、`docs/research/TEAM-STYLE1_RESULTS.md:89`　…另 1 處 |
 | `verify_pa_build_fix1.py` | 一次性產物 | `docs/research/GAME-RECAP-PA1-FIX1/` | **無**——射程內可搬，但為避免部分搬動造成假訊號，本輪一併保留 |
-| `verify_splits_pa_split1.py` | 一次性產物 | `docs/research/INGEST-SPLITS-PA-SPLIT1/` | `docs/archive/tasks/INGEST-SPLITS-PA-SPLIT1.md:65`、`docs/research/INGEST-SPLITS-PA-SPLIT1_RESULTS.md:19`、`src/cpbl/ingest/splits_pa_merge.py:12` |
-| `wp_bio_prior1.py` | CI 繫結守衛 | `scripts/ci/` | `docs/archive/tasks/INGEST-PLAYER-BIO-GAP1.md:10`、`docs/archive/tasks/INGEST-PLAYER-BIO-GAP1.md:44`、`docs/archive/tasks/INGEST-PLAYER-BIO-GAP1.md:72`　…另 7 處 |
+| `verify_splits_pa_split1.py` | 一次性產物 | `docs/research/INGEST-SPLITS-PA-SPLIT1/` | `docs/research/INGEST-SPLITS-PA-SPLIT1_RESULTS.md:19`、`src/cpbl/ingest/splits_pa_merge.py:12` |
+| `wp_bio_prior1.py` | CI 繫結守衛 | `scripts/ci/` | `docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:204`、`docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:208`、`docs/research/INGEST-PLAYER-BIO-GAP1_DIAGNOSIS.md:295`　…另 4 處 |
 
 ## 欄位語意（哪些有機械讀者，哪些沒有）
 
@@ -90,7 +90,7 @@
 - `pyproject [project.scripts]`：**53**
 - **三面總和：137**
 
-檔案面分類分佈：CI 繫結守衛 10、一次性產物 41、待產品裁定 1、常設工具 32
+檔案面分類分佈：CI 繫結守衛 10、一次性產物 42、待產品裁定 1、常設工具 31
 
 ## 寫入面：兩套獨立判準交叉複算
 
@@ -166,70 +166,15 @@
 
 ## 引用完整性（不變式 3）
 
-全庫 `scripts/<name>.<ext>` 字面路徑共 **1121** 處。**只有 `enforced` 那一面強制**——其餘的過期是歷史事實不是缺陷：
+全庫 `scripts/<name>.<ext>` 字面路徑共 **801** 處。**只有 `enforced` 那一面強制**——其餘的過期是歷史事實不是缺陷：
 
 | 面別 | 處數 | 強制？ | 為什麼 |
 |---|---:|---|---|
-| `scan` | 363 | 回報 | 掃描器產物 JSON 是當時的快照 |
-| `enforced` | 275 | ✅ 強制 | `scripts/`、`src/`、活契約與設計文件——壞了就是現在的缺陷 |
-| `self` | 249 | 不適用 | 掃描器自身的說明範例 |
-| `historical` | 163 | 回報 | `docs/archive/**` 與卡片交付產物＝凍結證據，**本卡射程外** |
+| `enforced` | 261 | ✅ 強制 | `scripts/`、`src/`、活契約與設計文件——壞了就是現在的缺陷 |
+| `scan` | 206 | 回報 | 掃描器產物 JSON 是當時的快照 |
+| `self` | 197 | 不適用 | 掃描器自身的說明範例 |
 | `fixture` | 71 | 不適用 | `tests/**` 的合成路徑；真實路徑壞掉 pytest 自己會紅（更強的機制） |
-
-**壞路徑——歷史面（僅回報）（52）**：
-
-- `docs/archive/REVIEW_GATE_CONTRACT.md:218 → scripts/review_prompt.py`
-- `docs/archive/REVIEW_GATE_CONTRACT.md:222 → scripts/workflow_ledger.py`
-- `docs/archive/REVIEW_GATE_CONTRACT.md:225 → scripts/review_gate_inventory.py`
-- `docs/archive/REVIEW_GATE_CONTRACT.md:260 → scripts/workflow_ledger.py`
-- `docs/archive/REVIEW_GATE_CONTRACT.md:284 → scripts/review_gate_preflight.py`
-- `docs/archive/TASKS_ARCHIVE.md:66 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-BASELINE-GUARD-DECL1.md:44 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-BASELINE-GUARD-DECL1.md:9 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-CI-RED-OWNERSHIP1.md:9 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-CI-RED-OWNERSHIP1.md:9 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-EVENT-REPAIR-ANCHOR1.md:109 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-EVENT-REPAIR-ANCHOR1.md:9 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-EVENT-REPAIR-ANCHOR1.md:96 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-EVENT-SCHEMA-GUARD1.md:9 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-REVIEW-DEACCEPT-TRAIL1.md:11 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-REVIEW-DEACCEPT-TRAIL1.md:23 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-REVIEW-INDEP-FIELD1.md:67 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-INDEP-FIELD1.md:8 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-GATE1.md:13 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-GATE1.md:13 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-GATE1.md:14 → scripts/review_gate_inventory.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-GATE1.md:14 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-GATE1.md:14 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-GATE1.md:87 → scripts/review_gate_inventory.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-SELFCHECK1.md:62 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PREFLIGHT-SELFCHECK1.md:8 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-BASE1.md:12 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-BASE1.md:9 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-GATE1.md:11 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-GATE1.md:8 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-GUARD1.md:15 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-GUARD1.md:72 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-GUARD1.md:8 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-REVIEW-PROMPT-GUARD1.md:80 → scripts/review_prompt.py`
-- `docs/archive/tasks/DEV-TRAILER-GUARD-SCOPE1.md:78 → scripts/review_prompt.py`
-- `docs/archive/tasks/DOC-WORKFLOW-ADOPT1.md:14 → scripts/review_prompt.py`
-- `docs/archive/tasks/INGEST-DEEP-TM-BACKFILL1.md:49 → scripts/backup-cpbl-prod.sh`
-- `docs/archive/tasks/OPS-CONTROL-PLANE-PR-GUARD1.md:55 → scripts/workflow_ledger.py`
-- `docs/archive/tasks/OPS-PROCESS-GUARD1.md:9 → scripts/review_prompt.py`
-- `docs/archive/tasks/OPS-REVIEW-BASELINE1.md:8 → scripts/review_prompt.py`
-- `docs/archive/tasks/OPS-REVIEW-BASELINE1.md:9 → scripts/review_prompt.py`
-- `docs/archive/tasks/OPS-STATE-PLANE-MIG1.md:32 → scripts/state_plane_migrate.py`
-- `docs/archive/tasks/OPS-STATE-PLANE-MIG1.md:8 → scripts/state_plane_migrate.py`
-- `docs/research/GAME-RECAP-PA1-BUILD1_HANDOFF.md:179 → scripts/backup-cpbl-prod.sh`
-- `docs/research/OPS-STATE-PLANE-MIG1_field_mapping.md:107 → scripts/state_plane_migrate.py`
-- `docs/research/OPS-STATE-PLANE-MIG1_field_mapping.md:177 → scripts/state_plane_migrate.py`
-- `docs/research/OPS-STATE-PLANE-MIG1_field_mapping.md:180 → scripts/state_plane_migrate.py`
-- `docs/research/OPS-STATE-PLANE-MIG1_field_mapping.md:3 → scripts/state_plane_migrate.py`
-- `docs/research/OPS-STATE-PLANE-MIG1_reconciliation.md:3 → scripts/state_plane_migrate.py`
-- `docs/tasks/DEV-ROADMAP-GATE-DERIVED1.md:13 → scripts/roadmap_lines.py`
-- `docs/tasks/DEV-ROADMAP-LINES-SILENT-ZERO1.md:13 → scripts/roadmap_lines.py`
-- `docs/tasks/DEV-VERIFY-TM-ASSERTS1.md:8 → scripts/verify_deep_tm_backfill.py`
+| `historical` | 66 | 回報 | `docs/archive/**` 與卡片交付產物＝凍結證據，**本卡射程外** |
 
 > [!important] 這條不變式是被 `scripts/data_tie_remedy1.py` 的 `FROZEN_FILES` 逼出來的——它以**字面路徑**硬編兩支一次性產物，而 CI 只 import `_streaks_for` 碰不到 `is_frozen`。搬走那兩支會讓守衛靜默回 `False`，零訊號。
 > **現在搬走它們會讓 CI 紅**，這就是那個缺陷的修法。
@@ -407,9 +352,9 @@ shell 沒有 argparse，判準原本是一條寬鬆正則（「有 `getopts`／`
 | `build_verdict_list.py` | 一次性產物 | `docs/research/RESEARCH-VERDICT-AUDIT1/` | ✅ | 唯讀 | ✅ --help 安全 | RESEARCH-VERDICT-AUDIT1 | RESEARCH-VERDICT-AUDIT1 §3 — 把窮舉母體與逐檔處置合成裁決清單，並硬性檢查覆蓋。 | ⚠️ 未查證 |
 | `scan_verdicts.py` | 一次性產物 | `docs/research/RESEARCH-VERDICT-AUDIT1/` | ✅ | 唯讀 | ✅ --help 安全 | RESEARCH-VERDICT-AUDIT1 | RESEARCH-VERDICT-AUDIT1 §1 — 否定判定的指令窮舉掃描。 | ⚠️ 未查證 |
 | `r1_measure.py` | 一次性產物 | `docs/research/SCHED-TIMING-400/` | ✅ | 唯讀 | ⚠️ --help 不安全 | SCHED-TIMING-400 | #400 R1 唯讀量測：launchd 排程實際觸發／完成時間分布 vs 服務事件。 | ⚠️ 未查證 |
+| `scan_time_semantics.py` | 一次性產物 | `docs/research/TIME-SEMANTICS-CONTRACT1/` | ✅ | 唯讀 | ✅ --help 安全 | TIME-SEMANTICS-CONTRACT1 | TIME-SEMANTICS-CONTRACT1：時間語意用點盤點（**唯讀**，artifact 由本腳本產生）。 | ⚠️ 未查證 |
 | `bases_outs_extraction_proof.py` | 一次性產物 | `docs/research/UX-HOME-LIVE-STRIP1/` | ✅ | 唯讀 | ⚠️ --help 不安全 | UX-HOME-LIVE-STRIP1 | UX-HOME-LIVE-STRIP1 取證工具：證明壘包圖上抽為共用元件後，賽況頁的渲染輸出沒有變。 | ⚠️ 未查證 |
 | `keyplay_garbage_time.py` | 一次性產物 | `docs/research/WP-DISCLOSURE-SYNC1/` | ✅ | 唯讀 | ✅ --help 安全 | WP-DISCLOSURE-SYNC1 | WP-DISCLOSURE-SYNC1：關鍵打席選法 × 垃圾時間打席 的完整母體重測（唯讀）。 | ⚠️ 未查證 |
-| `scan_time_semantics.py` | 常設工具 | `docs/research/TIME-SEMANTICS-CONTRACT1/` | ✅ | 唯讀 | ✅ --help 安全 | TIME-SEMANTICS-CONTRACT1 | TIME-SEMANTICS-CONTRACT1：時間語意用點盤點（**唯讀**，artifact 由本腳本產生）。 | ⚠️ 未查證 |
 
 ## 清冊：`pyproject [project.scripts]`（53）
 
@@ -505,7 +450,6 @@ shell 沒有 argparse，判準原本是一條寬鬆正則（「有 `getopts`／`
 |---|---|
 | `docs/research/DEV-CLI-HELP-GUARD1/audit_cli_help.py` | 推導判 CI 繫結（`tests/test_cli_help_guard.py::test_seal_surface_matches_audit_tool` 以硬編路徑載入它防兩份 seal 漂移），但它是 DEV-CLI-HELP-GUARD1 的**交付產物**、已住在自己卡的目錄裡。搬它要同時改 `tests/test_cli_help_guard.py` 的路徑常數與 `docs/research/DEV-CLI-HELP-GUARD1/cli-help-audit.md`——後者射程外 |
 | `docs/research/ISSUE-383/replace_derived_tables.py` | 推導判 CI 繫結（`tests/test_replace_derived_tables.py` 以硬編路徑載入它，守住庫名守衛與 交易內 md5 斷言不被拿掉），但它是 #383 段 2 P-B 的**一次性交付產物**（S2-3a 演練、S2-3 由需求方 --apply），不是常設 CI 守衛；住在自己卡的目錄裡，同 DEV-CLI-HELP-GUARD1 前例 |
-| `docs/research/TIME-SEMANTICS-CONTRACT1/scan_time_semantics.py` | ⚠️ **本卡掃出來的既有不一致**：`docs/TIME_SEMANTICS_CONTRACT.md:243` 給了重跑指令（`uv run python docs/research/…/scan_time_semantics.py --verify`），依推導規則屬常設工具，卻住在 research 卡目錄。判準與位置真的不符，但它是 TIME-SEMANTICS-CONTRACT1 的交付產物，搬它要改活契約——射程外。列為交付報告的待裁項 |
 | `scripts/data_rules_audit1.py` | scripts/data_tie_remedy1.py 的 FROZEN_FILES 以**字面路徑**硬編它，而 CI 只 import `_streaks_for` 碰不到 `is_frozen`——搬走會讓守衛靜默回 False。凍結理由是「必須能重現當初的數字」，動它會讓歷史證據不可重現 |
 | `scripts/g4_phase_a_metrics.py` | 同上：FROZEN_FILES 字面路徑成員判定，凍結理由是「判準一換觀測就不可比」 |
 
@@ -514,5 +458,5 @@ shell 沒有 argparse，判準原本是一條寬鬆正則（「有 `getopts`／`
 - **「未找到消費者」不等於「沒有消費者」**：本清冊的觀測面只有 **git 追蹤檔案**。本機執行歷史、需求方手動操作、封存前的口頭流程都不在裡面。用詞一律「未找到」。
 - **本輪零刪除**。已用盡的只標記，刪除是需求方的獨立裁定。
 - 位置不變式證明的是「位置與分類一致」，**不是「分類是對的」**。分類含具名人工改判，機器只驗一致性不驗真假。
-- **分段路徑**（`"scripts/" + name` 這類靜態解析不了的組裝）共 131 處，引用完整性檢查涵蓋不到，逐處列出：`docs/research/TIME-SEMANTICS-CONTRACT1/scan_time_semantics.py:149`、`scripts/data_rules_audit1.py:761`、`scripts/data_tie_remedy1.py:322`、`scripts/script_inventory.py:72`、`scripts/script_inventory.py:404`、`scripts/script_inventory.py:408`、`scripts/script_inventory.py:1099`、`scripts/script_inventory.py:1353`、`scripts/script_inventory.py:2049`、`src/cpbl/ingest/starter_watch.py:246`、`tests/test_alert_ping.py:23`、`tests/test_alert_watch.py:33`、`tests/test_alert_watch.py:34`、`tests/test_alert_watch.py:36`、`tests/test_alert_watch.py:493`、`tests/test_alert_watch.py:494`、`tests/test_alert_watch.py:500`、`tests/test_backup_prod_db.py:16`、`tests/test_backup_prod_db.py:186`、`tests/test_backup_prod_db.py:202`、`tests/test_backup_prod_db.py:251`、`tests/test_bio_gap2_backfill.py:19`、`tests/test_bio_gap_backfill.py:27`、`tests/test_boxpa_sync_mode.py:30`、`tests/test_boxpa_sync_mode.py:129`、`tests/test_boxpa_sync_mode.py:132`、`tests/test_boxpa_sync_mode.py:154`、`tests/test_change_scale.py:13`、`tests/test_daily_gate.py:365`、`tests/test_daily_gate.py:379`、`tests/test_daily_gate.py:386`、`tests/test_daily_gate.py:394`、`tests/test_daily_gate.py:442`、`tests/test_daily_gate.py:451`、`tests/test_daily_gate.py:975`、`tests/test_evening_night_backup.py:31`、`tests/test_evening_night_backup.py:32`、`tests/test_evening_night_backup.py:135`、`tests/test_evening_night_backup.py:136`、`tests/test_evening_night_backup.py:137`、`tests/test_evening_night_backup.py:151`、`tests/test_evening_night_backup.py:152`、`tests/test_evening_night_backup.py:157`、`tests/test_evening_night_backup.py:307`、`tests/test_evening_night_backup.py:310`、`tests/test_evening_night_backup.py:314`、`tests/test_evening_tm_recheck.py:154`、`tests/test_evening_tm_recheck.py:156`、`tests/test_evening_tm_recheck.py:162`、`tests/test_game_features_sync_443.py:45`、`tests/test_gamelog_reconcile.py:519`、`tests/test_gamelog_reconcile.py:520`、`tests/test_gamelog_reconcile.py:578`、`tests/test_linux_jobs_393.py:25`、`tests/test_linux_jobs_393.py:27`、`tests/test_mac_cutover_guard_393.py:23`、`tests/test_pa_sync_shell_353.py:95`、`tests/test_postseason_boxpa_stage.py:30`、`tests/test_postseason_boxpa_stage.py:380`、`tests/test_postseason_boxpa_stage.py:385`、`tests/test_postseason_boxpa_stage.py:396`、`tests/test_postseason_evening_sync.py:32`、`tests/test_postseason_evening_sync.py:33`、`tests/test_postseason_evening_sync.py:48`、`tests/test_postseason_evening_sync.py:75`、`tests/test_postseason_evening_sync.py:119`、`tests/test_postseason_evening_sync.py:214`、`tests/test_postseason_evening_sync.py:219`、`tests/test_postseason_evening_sync.py:231`、`tests/test_prod_availability_353.py:19`、`tests/test_prod_availability_353.py:241`、`tests/test_prod_availability_353.py:301`、`tests/test_prod_availability_353.py:568`、`tests/test_prod_sync_revision_seq.py:33`、`tests/test_prod_sync_revision_seq.py:202`、`tests/test_prod_sync_revision_seq.py:203`、`tests/test_prod_sync_revision_seq.py:204`、`tests/test_prod_sync_revision_seq.py:244`、`tests/test_refresh_info_cache_wait_353.py:15`、`tests/test_refresh_pitch_ingest.py:26`、`tests/test_refresh_remote_train.py:20`、`tests/test_refresh_status.py:29`、`tests/test_refresh_status.py:30`、`tests/test_refresh_status.py:31`、`tests/test_refresh_status.py:32`、`tests/test_refresh_status_alert.py:26`、`tests/test_refresh_status_alert.py:27`、`tests/test_refresh_status_alert.py:98`、`tests/test_refresh_status_alert.py:100`、`tests/test_refresh_status_alert.py:121`、`tests/test_refresh_status_alert.py:264`、`tests/test_schedule_watch.py:24`、`tests/test_schedule_watch.py:25`、`tests/test_schedule_watch.py:293`、`tests/test_schedule_watch.py:366`、`tests/test_scrape_daily.py:77`、`tests/test_scrape_daily.py:78`、`tests/test_scrape_daily.py:104`、`tests/test_scrape_daily.py:197`、`tests/test_scrape_daily.py:214`、`tests/test_scrape_daily.py:238`、`tests/test_scrape_daily.py:392`、`tests/test_scrape_daily.py:494`、`tests/test_scrape_daily.py:639`、`tests/test_scrape_daily.py:753`、`tests/test_scrape_daily.py:754`、`tests/test_scrape_daily.py:769`、`tests/test_script_inventory.py:250`、`tests/test_script_inventory.py:714`、`tests/test_script_inventory.py:728`、`tests/test_script_inventory.py:736`、`tests/test_script_inventory.py:744`、`tests/test_script_inventory.py:756`、`tests/test_script_inventory.py:809`、`tests/test_script_inventory.py:867`、`tests/test_script_inventory.py:872`、`tests/test_script_inventory.py:873`、`tests/test_script_inventory.py:874`、`tests/test_script_inventory.py:1022`、`tests/test_season_close_schedule.py:187`、`tests/test_season_close_schedule.py:293`、`tests/test_season_reopen.py:341`、`tests/test_season_reopen_shell.py:42`、`tests/test_shell_help_guard.py:314`、`tests/test_shell_help_guard.py:386`、`tests/test_sync_table_column_guard.py:22`、`tests/test_team_comparison_only_mode.py:192`、`tests/test_team_comparison_only_mode.py:193`、`tests/test_verify_refresh_info.py:27`、`tests/wp6_393_support.py:219`、`tests/wp6_393_support.py:504`
+- **分段路徑**（`"scripts/" + name` 這類靜態解析不了的組裝）共 131 處，引用完整性檢查涵蓋不到，逐處列出：`docs/research/TIME-SEMANTICS-CONTRACT1/scan_time_semantics.py:149`、`scripts/data_rules_audit1.py:761`、`scripts/data_tie_remedy1.py:322`、`scripts/script_inventory.py:72`、`scripts/script_inventory.py:404`、`scripts/script_inventory.py:408`、`scripts/script_inventory.py:1094`、`scripts/script_inventory.py:1348`、`scripts/script_inventory.py:2044`、`src/cpbl/ingest/starter_watch.py:246`、`tests/test_alert_ping.py:23`、`tests/test_alert_watch.py:33`、`tests/test_alert_watch.py:34`、`tests/test_alert_watch.py:36`、`tests/test_alert_watch.py:493`、`tests/test_alert_watch.py:494`、`tests/test_alert_watch.py:500`、`tests/test_backup_prod_db.py:16`、`tests/test_backup_prod_db.py:186`、`tests/test_backup_prod_db.py:202`、`tests/test_backup_prod_db.py:251`、`tests/test_bio_gap2_backfill.py:19`、`tests/test_bio_gap_backfill.py:27`、`tests/test_boxpa_sync_mode.py:30`、`tests/test_boxpa_sync_mode.py:129`、`tests/test_boxpa_sync_mode.py:132`、`tests/test_boxpa_sync_mode.py:154`、`tests/test_change_scale.py:13`、`tests/test_daily_gate.py:365`、`tests/test_daily_gate.py:379`、`tests/test_daily_gate.py:386`、`tests/test_daily_gate.py:394`、`tests/test_daily_gate.py:442`、`tests/test_daily_gate.py:451`、`tests/test_daily_gate.py:975`、`tests/test_evening_night_backup.py:31`、`tests/test_evening_night_backup.py:32`、`tests/test_evening_night_backup.py:135`、`tests/test_evening_night_backup.py:136`、`tests/test_evening_night_backup.py:137`、`tests/test_evening_night_backup.py:151`、`tests/test_evening_night_backup.py:152`、`tests/test_evening_night_backup.py:157`、`tests/test_evening_night_backup.py:307`、`tests/test_evening_night_backup.py:310`、`tests/test_evening_night_backup.py:314`、`tests/test_evening_tm_recheck.py:154`、`tests/test_evening_tm_recheck.py:156`、`tests/test_evening_tm_recheck.py:162`、`tests/test_game_features_sync_443.py:45`、`tests/test_gamelog_reconcile.py:519`、`tests/test_gamelog_reconcile.py:520`、`tests/test_gamelog_reconcile.py:578`、`tests/test_linux_jobs_393.py:25`、`tests/test_linux_jobs_393.py:27`、`tests/test_mac_cutover_guard_393.py:23`、`tests/test_pa_sync_shell_353.py:95`、`tests/test_postseason_boxpa_stage.py:30`、`tests/test_postseason_boxpa_stage.py:380`、`tests/test_postseason_boxpa_stage.py:385`、`tests/test_postseason_boxpa_stage.py:396`、`tests/test_postseason_evening_sync.py:32`、`tests/test_postseason_evening_sync.py:33`、`tests/test_postseason_evening_sync.py:48`、`tests/test_postseason_evening_sync.py:75`、`tests/test_postseason_evening_sync.py:119`、`tests/test_postseason_evening_sync.py:214`、`tests/test_postseason_evening_sync.py:219`、`tests/test_postseason_evening_sync.py:231`、`tests/test_prod_availability_353.py:19`、`tests/test_prod_availability_353.py:241`、`tests/test_prod_availability_353.py:301`、`tests/test_prod_availability_353.py:568`、`tests/test_prod_sync_revision_seq.py:33`、`tests/test_prod_sync_revision_seq.py:202`、`tests/test_prod_sync_revision_seq.py:203`、`tests/test_prod_sync_revision_seq.py:204`、`tests/test_prod_sync_revision_seq.py:244`、`tests/test_refresh_info_cache_wait_353.py:15`、`tests/test_refresh_pitch_ingest.py:26`、`tests/test_refresh_remote_train.py:20`、`tests/test_refresh_status.py:29`、`tests/test_refresh_status.py:30`、`tests/test_refresh_status.py:31`、`tests/test_refresh_status.py:32`、`tests/test_refresh_status_alert.py:26`、`tests/test_refresh_status_alert.py:27`、`tests/test_refresh_status_alert.py:98`、`tests/test_refresh_status_alert.py:100`、`tests/test_refresh_status_alert.py:121`、`tests/test_refresh_status_alert.py:264`、`tests/test_schedule_watch.py:24`、`tests/test_schedule_watch.py:25`、`tests/test_schedule_watch.py:293`、`tests/test_schedule_watch.py:366`、`tests/test_scrape_daily.py:77`、`tests/test_scrape_daily.py:78`、`tests/test_scrape_daily.py:104`、`tests/test_scrape_daily.py:197`、`tests/test_scrape_daily.py:214`、`tests/test_scrape_daily.py:238`、`tests/test_scrape_daily.py:392`、`tests/test_scrape_daily.py:494`、`tests/test_scrape_daily.py:639`、`tests/test_scrape_daily.py:753`、`tests/test_scrape_daily.py:754`、`tests/test_scrape_daily.py:769`、`tests/test_script_inventory.py:250`、`tests/test_script_inventory.py:714`、`tests/test_script_inventory.py:728`、`tests/test_script_inventory.py:736`、`tests/test_script_inventory.py:744`、`tests/test_script_inventory.py:756`、`tests/test_script_inventory.py:809`、`tests/test_script_inventory.py:867`、`tests/test_script_inventory.py:872`、`tests/test_script_inventory.py:873`、`tests/test_script_inventory.py:874`、`tests/test_script_inventory.py:1022`、`tests/test_season_close_schedule.py:187`、`tests/test_season_close_schedule.py:293`、`tests/test_season_reopen.py:341`、`tests/test_season_reopen_shell.py:42`、`tests/test_shell_help_guard.py:314`、`tests/test_shell_help_guard.py:386`、`tests/test_sync_table_column_guard.py:22`、`tests/test_team_comparison_only_mode.py:192`、`tests/test_team_comparison_only_mode.py:193`、`tests/test_verify_refresh_info.py:27`、`tests/wp6_393_support.py:219`、`tests/wp6_393_support.py:504`
 

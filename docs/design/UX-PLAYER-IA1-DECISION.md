@@ -1,5 +1,7 @@
 # UX-PLAYER-IA1 球員頁 IA 骨架與 prototype 決策文件
 
+> 已被 [`UX-PLAYER-SCOPE1-BRIEF.md`](UX-PLAYER-SCOPE1-BRIEF.md) 取代，只留作走查頁的背景，不照這份實作。
+
 > 狀態：**已核可（2026-07-20，需求方 ruan6047）**——變體採 **C・Hybrid**；§1 骨架／角色規則／狀態契約與 §2 遷移 map 全數凍結。UX-PLAYER-SECTIONS1 依此實作，不得再改層結構。
 > 日期：2026-07-18　執行：Fable-5　基線：PRODUCT_UX_BLUEPRINT v0.2 §5.7／§12
 > Prototype：`npm run dev` 後開 `/dev/player-ia`（dev only，production 404）
@@ -130,7 +132,7 @@
 ### 2026-07-20：§1 凍結項經需求方核可修訂 → 見 UX-PLAYER-IA2
 
 本文件 §1 凍結的四層骨架與 role 切換鈕機制，經需求方走查上線版後裁決修訂，
-由 [`UX-PLAYER-IA2-BRIEF.md`](UX-PLAYER-IA2-BRIEF.md) 取代下列三項：
+由 UX-PLAYER-IA2-BRIEF（已刪，看 git 歷史） 取代下列三項：
 
 1. **role 不再是切換鈕**，改攤為標籤頁——雙棲球員出現「打擊」與「投球」兩個內容頁；
    §1 表格中「role 切換範圍＝全域、切換保留當前層」與 §1.1「role tab 出現」規則隨之失效。

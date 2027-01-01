@@ -1,6 +1,6 @@
 # Database Contract — cpbl-analytics
 
-> 本檔是本專案資料庫**技術操作事實**的來源；不得記錄 secret、連線字串或 production 憑證。任務流程（階段、確認、資源租用）以安裝版 vNext 規則（`wfx brief`）為準；本檔只管 DB 技術與安全邊界。舊制度的通則（[`AI_WORKFLOW.md` §4.2 @ `f207d2e`](https://github.com/ruan6047/ai-workflow/blob/f207d2ecf80556d6b90beeb0438bf648288a5fd9/AI_WORKFLOW.md)）只作歷史查閱。
+> 本檔是本專案資料庫**技術操作事實**的來源；不得記錄 secret、連線字串或 production 憑證。本檔只管 DB 技術與安全邊界。
 
 ## 1. 技術與責任邊界
 
@@ -48,6 +48,6 @@ migration_phase: none | expand | migrate | contract
 
 ## 5. 回滾與緊急處理
 
-- 生產 `cpbl` schema 的同步或結構操作前，先依 [`AI_RUNBOOK.md`](AI_RUNBOOK.md) §3 建立備份；只可動 `cpbl` schema。
+- 生產結構變更的備份由〈Deploy〉在套 migration 前建立（[`AI_RUNBOOK.md`](AI_RUNBOOK.md) §7.3）；只可動 `cpbl` schema。
 - schema 演進採 expand → migrate → contract；刪欄／刪表、大量轉換與破壞性 DDL 必須獨立卡與人工 sign-off。
 - 停止條件、資料同步與 API 驗證依 Runbook §3、§7；production 寫入憑證不提供給本機 AI session。

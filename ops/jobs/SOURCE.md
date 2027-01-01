@@ -1,7 +1,7 @@
-# #393 VPS逐批請求／相符新包供給候選
+# VPS 逐批請求與相符新包供給（#393）
 
-此為774之後的獨立候選；621六入口及774訊號錯誤修正的審核不含本增量。
-不新增daemon、排程器、HTTP層、傳輸工具或manifest/bundle schema。尚未部署或核發新權限。
+VPS 寫出取源清單，樹莓派取回官網原文後送件，VPS 驗包才使用。正式使用中；現行額度與請求目錄看
+[`compose.season-pi-source.yml`](../vps/season-lane/compose.season-pi-source.yml) 與 [`ops/vps/README.md`](../vps/README.md)。
 
 ## 觸發與工作對應
 
@@ -31,7 +31,6 @@ job收尾仍持writer鎖時，核最後export檔inode/hash後只撤自己的出�
 Pi在已見本job隨機prefix後看到出口不存在可結束本job等候；看到不同prefix不得接管成同一run。
 突然中止可能留到期出口；Pi不得因看見它就重取或延窗，已開始的遠端工作也不能由出口撤回推定已停止。
 root必須為已存在絕對非symlink實路徑；private state、export、inbox彼此獨立。缺設定／權限／租用不可冒稱ready。
-新request-ro帳號／key／群組／根及唯讀SFTP方向仍未授，不在本增量建立或測試。
 
 ## 額度與失敗
 
@@ -45,7 +44,7 @@ root必須為已存在絕對非symlink實路徑；private state、export、inbox
 未取得收條會等到共同截止後失敗，沒有舊包fallback、延窗、重試或自動刪除。已提交的前面業務步驟不冒稱被回滾。
 job退出不代控制或證明Pi/SFTP程序已退出；其退出／失敗清理及剩餘私有資料由原owner在同次核發下收尾，不能用job lock釋放推定遠端停止。
 
-## 完成metadata候選及消費次序
+## 完成收條及消費次序
 
 原WP3在raw batch native wait完成且rc0後，再同一既有sender發起一次metadata SFTP，
 先寫 `incoming/<manifest_id>/.delivery.json.upload`，最後rename成 `delivery.json`，大小≤4096 bytes。
@@ -57,34 +56,19 @@ job退出不代控制或證明Pi/SFTP程序已退出；其退出／失敗清理�
 
 VPS核精確id／原bytes hash、真int rc0／true waited、index hash後，呼叫原ReplaySession→verify_bundle整包gate；
 只接受complete=true、stopped=null、close_returned=true及每筆bytes/hash等原不變條件，驗後再核index未改，讀原文時仍逐筆重驗。
-收條不是身份簽章或server強制immutable證據；信任被授權的原sender不在發布後改raw，hash只驗完整性。
-此方案把「raw已停寫且metadata收條已原子發布」作消費點；metadata連線可能還未完全退出，
-**與舊『所有傳輸程序退出才消費』的逐字要求有差異**。尚待本人在後續同次完整核發採認，不冒稱已生效；候選與實網明確分開。
-server目前只write/incoming，沒有requests讀向、完成驗收或immutable保證；這些未知不能靠index存在或本機fixture補成正式收據。
-
-## 多批節奏的有界候選（非已核額度）
-
-VPS一個job仍持既有refresh.lock，原業務呼叫逐批推進；Pi需沿原CLI加有界串行服務／timer，不能要求人工逐批重叫。
-Pi全三job共用一個WWW執行互斥；同prefix的id只取一次，raw或metadata失敗後不重送，依原15–20分鐘跨run冷卻紀律處理。
-WP3的串行服務／去重／冷卻與native退出收據為它的ownership，本文件不代其創建服務或宣稱它已實作。
-建議作完整核發起點的VPS上限：daily 600操作／3000秒（原daily 10:10至11:00 grace），evening 600操作／240秒（原300秒喚醒間隔內的供給預算），weekly-box 600操作／3600秒（候選操作預算，非實測時長）。
-數值尚未採認或實證足夠完成全年每日；由consumer按job明確注入同兩個設定，不默認啟用。Pi有效讀取窗口需覆蓋實際首次發布至共同期限，不能拿cron起點冒首次WWW時刻。
-建議Pi有待處理工作時最多每5秒讀一次、重複id不取源，並受同job窗口與明確read次數上限約束；單一job若一次只讀其出口，保守read上限為操作上限＋ceil(總秒數/5)＋2，包含空等／重複／缺檔讀，raw和metadata SFTP另各≤批次數。
-若Pi實作每輪掃3個job，上述read輪詢上限必須再乘3，不能以每成功batch read1替代；各job窗口重疊仍共用單一串行worker、不開多個冷啟動。
-具體timer讀向與冷卻後不重送的共同契約由原WP3固定後一起審核；沒有無限輪詢或無界重試授權。
+收條不是身份簽章，hash 只驗完整性；信任被授權的傳送端不在發布後改原文。
+消費點是「原文已停寫且收條已原子發布」，metadata 連線可能還沒完全退出。
 
 ## 相容固定依賴與驗證限制
 
 原樣採用WP3 commit `2ba17326da2c9e9263c1a410124d832b10e5cc04` 的www_fetch.py，25819B／
 SHA256 `f711488057028133b2d168e7e596b1fb7ca20ad30d2fbd90866714964667d4f9`，VERSION393-wp3-original.2；
 僅3已知HTML API（含單數 `/player/trans`）及4具名function token相容，其他JSON gate、A/B及原ReplaySession不改。
-供給候選不自行重寫這個WP3檔，不把依賴採入當它已獨立審核或部署。
-本機只用fixture sender/收條及mock Linux setgid metadata，實際Linux mount/群組權限／SFTP／官網／DB／時窗／量額未驗。
 手動模式可明確指定原CPBL_REPLAY_MANIFEST/BUNDLE供固定回放；scheduled trigger=jobs只要走WWW就拒用這組固定包環境，必須走新供給。
 
 ## Pi 特徵結果的一次性 VPS 發布
 
-待核發的一次性入口是 `python /app/jobs/jobs.py features-only`。它使用既有
+入口是 `python /app/jobs/jobs.py features-only`。它使用既有
 受保護 DB 環境、`CPBL_JOBS_STATE_DIR`、`CPBL_JOBS_INBOX_ROOT` 與固定
 `CPBL_FEATURE_SOURCE_ID`。在原 `locks/refresh.lock` 下，以當日
 `incoming/feature-notify/<run_id>.ready` 及其中的摘要驗原收件兩檔，再核
@@ -96,15 +80,13 @@ SHA256 `f711488057028133b2d168e7e596b1fb7ca20ad30d2fbd90866714964667d4f9`，VERS
 若交易、連線退出或收據未知，保留 `refresh.lock` 交原管控者處置。
 Mac 手動備援須等 VPS 確退、交易結果已確認且寫入權交回。
 
-目前可在 Pi 原生 SFTP 確退後由原管控者手動叫用一次。既有
-`response.json` 在每日不同子目錄，監看 `features` 的目錄變更不會遞迴捕捉
-該改名。用 `PathExistsGlob` 直接監看永久 marker 會讓條件持續成立。
+`PathExistsGlob` 直接監看永久 marker 會讓條件持續成立，所以監看通知目錄的變更。
 systemd 原生事件的驗收使用 `features-only --verify-only`。同一 SFTP 批次先
 發布原兩檔，再將 `features/<run_id>/.ready.upload` 原子改名到平層私有
 `feature-notify/<run_id>.ready`。通知只含 `version: 1`、`run_id` 和
 `response_sha256`，摘要綁定原 `response.json` 的精確 bytes。驗收依既有
 `read_response` 契約檢查完整包，以獨立驗證鎖和 `features-verified`
-收據去重，拒帶 DB 連線環境。正式發布入口仍須由管控者另行放行。
+收據去重，拒帶 DB 連線環境。
 
 對已存在的 `feature-notify` 目錄使用 `PathChanged=` 呼叫 `Type=oneshot`。
 收據不寫進監看目錄。事件只證明檔案就位，SFTP 原生退出另由 Pi 收據證明。
