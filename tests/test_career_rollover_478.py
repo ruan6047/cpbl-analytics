@@ -628,6 +628,10 @@ def _seed_2026():
             _insert(c, "pitching_gamelog", year=2026, kind_code=kind, game_sno=1, pitcher_acnt="T1",
                     visiting_home_type="1", role_type="先發", inning_pitched_cnt=5, inning_pitched_div3=2,
                     plate_appearances=20, earned_runs=1, so=6)
+            for seat, (action, acnt) in enumerate((action, acnt) for action in ("一安", "三振", "二滾", "二滾") for acnt in ("P1", *PINNED)):
+                _insert(c, "game_livelog", year=2026, kind_code=kind, game_sno=1, main_event_no=f"{seat:04d}", inning_seq=1 + seat // 5,
+                        visiting_home_type="2", hitter_acnt=acnt, pitcher_acnt="T1", batting_order=1 + seat % 5, out_cnt=0,
+                        batting_action_name=action, is_strike=True, visiting_score=0, home_score=0, content="球")
             for acnt in ("P1", *PINNED):
                 _insert(c, "batting_splits_career_base", kind_code=kind, acnt=acnt, item_group_code="8",
                         item_index=8, item_name="八月", item_note="8", plate_appearances=28, at_bats=28)

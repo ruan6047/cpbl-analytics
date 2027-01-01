@@ -821,6 +821,10 @@ WRITE_ADJUDICATION: dict[str, tuple[bool, str]] = {
         "`subprocess.run(['docker'|'ssh', … 'psql'], input=sql)` 送出單一交易的 "
         "`DELETE FROM cpbl.<11 表>` ＋ `COPY … FROM stdin`，不經 Python DB cursor。"
         "預設（不加 --apply）與 `export` 只走 default_transaction_read_only 的唯讀連線"),
+    "docs/research/ISSUE-521/rewrite_splits_2026.py": (
+        True,
+        "#521：`apply` 經 `splits_calc.build_splits`／`build_career` 重寫 2026 一個賽別的四張分項表與生涯分項，"
+        "差異雜湊不等於核准值就整筆回滾；`plan` 是唯讀交易"),
 }
 
 # ⚠️ shell／plist 只有 W2 一套判準（W1 需要 Python AST）。這一格**沒有交叉複算**，
@@ -943,6 +947,9 @@ POSITION_EXCEPTIONS: dict[str, str] = {
         "推導判 CI 繫結（`tests/test_replace_derived_tables.py` 以硬編路徑載入它，守住庫名守衛與 "
         "交易內 md5 斷言不被拿掉），但它是 #383 段 2 P-B 的**一次性交付產物**（S2-3a 演練、"
         "S2-3 由需求方 --apply），不是常設 CI 守衛；住在自己卡的目錄裡，同 DEV-CLI-HELP-GUARD1 前例"),
+    "docs/research/ISSUE-521/rewrite_splits_2026.py": (
+        "推導判 CI 繫結（`tests/test_rewrite_splits_521.py` 以路徑載入它，守住差異雜湊不同就不寫、範圍外不得變動），"
+        "但它是 #521 的**一次性交付產物**，只用來重寫 2026 兩個賽別各一次；住在自己卡的目錄裡，同上例"),
 }
 
 # 一次性產物的歸屬卡（決定 `docs/research/<CARD-ID>/` 的目標目錄）。

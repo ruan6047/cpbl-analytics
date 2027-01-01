@@ -11,6 +11,7 @@
 
 紅線：未知 batting_action_name 一律收集進 diagnostics 並由 verify CLI fail-loud，
 不得靜默略過；分類規則未經 harness 對照官方值前不得上線。
+寫表前逐（場, 打者）與官方單場打席核對，差一席就整個賽別不寫並指出是誰（#521）。
 
 每位選手可帶 cutoff 日期（官方 splits 的 updated_at::date）：只納入 game_date < cutoff
 的場次，使重算值與「官方快照當下」可精確對照（官方分項只在該員出賽日被刷新，
@@ -51,6 +52,9 @@ def scoped_transaction(connection):
 
 
 _RBI = re.compile(r"(\d+)分打點")
+# 沒有投球列的一段，要有這種敘述才算打席（#521）。刻意正向列舉：沒見過的句子預設不算，
+# 由寫表前的官方打席核對擋下，不會靜默多算。
+_RESULT = re.compile("故意四壞|四壞球上壘|觸身|三振|擊出|安打|打者")
 
 
 def _is_local(pid: str, country: str) -> bool:
@@ -382,7 +386,9 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
     diag = {"unknown_action": Counter(), "missing_batter_bio": Counter(),
             "missing_pitcher_bio": Counter(), "missing_role": Counter(),
             "islands": 0, "pa": 0, "skipped_no_outcome": 0,
-            "skipped_no_pitch": Counter()}
+            "skipped_no_pitch": Counter(),
+            "pa_by_batter": Counter(),   # (場次, 打者) → 計入的打席；不含未來場次、不受 cutoff 影響
+            "zero_pitch_pa": []}         # 沒有投球列而仍計入的打席，逐席列出
 
     pa_seq: dict[tuple, int] = {}  # (game_sno, vht) → 該隊已完成 PA 數（打序重建用）
 
@@ -402,16 +408,19 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
         if delta is None:
             diag["unknown_action"][outcome] += 1
             return
-        # 幽靈島：換人公告列會掛「即將上場打者」acnt + 傳播的結果字串自成一島，
-        # 但無任何投球列 → 非 PA（harness 實證 box 不計，全季 117 例）
+        # 幽靈島：換人公告、牽制、教練暫停列會掛「即將上場打者」acnt + 傳播的結果字串自成一島，
+        # 無投球列也沒有打擊結果敘述 → 非 PA。零投球的真打席（多為故意四壞）有敘述，錨定那一列
         lp = next((i for i in range(len(island) - 1, -1, -1)
                    if island[i][12] or island[i][13]), None)
+        zero_pitch = lp is None
+        if lp is None:
+            lp = next((i for i, r in enumerate(island) if not r[16] and _RESULT.search(r[17] or "")), None)
         if lp is None:
             diag["skipped_no_pitch"][outcome] += 1
             return
         diag["pa"] += 1
         # 官方分項取「打席結束時」狀態（harness 實證：島尾分布≈官方、島首差數百）。
-        # 錨定「最後一顆投球列」而非島尾列：打席後的跑壘事件（K後抓盜壘、安打後牽制）
+        # 錨定「最後一顆投球列」（零投球打席為結果敘述列）而非島尾列：打席後的跑壘事件（K後抓盜壘、安打後牽制）
         # 會以同打者掛在島尾，其 out_cnt/壘包已含打席後變化，不可作為情境
         last = island[lp]
         sno, inning, vh, hitter = first[0], last[1], str(first[2]), first[4]
@@ -428,6 +437,10 @@ def calc_t2(year: int, kind: str, bat_cut: dict[str, date],
         gd, venue = gmeta[sno]
         if gd > date.today():   # 未完成保留賽殘段：官方分項排除至續完日
             return
+        diag["pa_by_batter"][sno, hitter] += 1
+        if zero_pitch:
+            diag["zero_pitch_pa"].append({"sno": sno, "event": last[3], "outcome": outcome,
+                                          "hitter": hitter, "pitcher": pitcher, "outs": outs})
         strikes = sum(1 for r in island if r[12])
         balls = sum(1 for r in island if r[13])
         # 打點：官方 T2 家族有填 rbi，由 content「N分打點」標記解析（僅結果列帶標記）
@@ -739,6 +752,29 @@ def _team_maps(year: int, kind: str) -> tuple[dict, dict, dict]:
     return name2code, own_b, own_p
 
 
+def _check_official_seats(year: int, kind: str, diag: dict) -> None:
+    """寫表前的核對：逐打席算出的打席必須與官方單場打席逐（場, 打者）相同，否則整個賽別不寫（#521）。
+
+    只比打席數，不比結果種類；投手側不比——打席中途換投時官方可能記給前一位（規則 9.16(h)）。
+    """
+    for pa in diag["zero_pitch_pa"]:
+        if pa["outs"] not in OUT_NAMES or not pa["pitcher"]:
+            raise ValueError(f"零投球打席缺出局數或投手，中止寫入（{year} {kind}）：場次 {pa['sno']} 事件 {pa['event']} "
+                             f"打者 {pa['hitter']} 出局 {pa['outs']} 投手 {pa['pitcher'] or '空值'}")
+    with _connection() as c:
+        official = {(sno, acnt): pa for sno, acnt, pa in c.execute(
+            "SELECT bg.game_sno, bg.hitter_acnt, bg.plate_appearances FROM cpbl.batting_gamelog bg "
+            "JOIN cpbl.games g ON g.year = bg.year AND g.kind_code = bg.kind_code AND g.game_sno = bg.game_sno "
+            "WHERE bg.year = %s AND bg.kind_code = %s AND g.game_date <= CURRENT_DATE", (year, kind)).fetchall()}
+    mine = diag["pa_by_batter"]
+    wrong = [key for key in sorted(official.keys() | mine.keys()) if (official.get(key) or 0) != mine[key]]
+    if wrong:
+        def stated(key):
+            return "沒有這位打者" if key not in official else "空值" if official[key] is None else official[key]
+        listed = "；".join(f"場次 {key[0]} 打者 {key[1]} 官方 {stated(key)} 自算 {mine[key]}" for key in wrong[:20])
+        raise ValueError(f"逐打席與官方單場打席不符，中止寫入（{year} {kind}，共 {len(wrong)} 筆）：{listed}")
+
+
 def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D"), *, support: Support | None = None) -> dict:
     """重算並寫回四張分項表（本季）。每 kind 一交易：DELETE 該 year+kind 全列後 INSERT。
 
@@ -755,6 +791,7 @@ def build_splits(year: int, kinds: tuple[str, ...] = ("A", "D"), *, support: Sup
         bat_t2, pit_t2, bat_gofo, diag = calc_t2(year, kind, None, None, support)
         if diag["unknown_action"]:
             raise ValueError(f"未知打席結果詞彙，中止寫入：{dict(diag['unknown_action'])}")
+        _check_official_seats(year, kind, diag)
         for key, cnt in bat_gofo.items():
             bat_t1.setdefault(key, Counter()).update(cnt)
         bat_t1.update(bat_t2)

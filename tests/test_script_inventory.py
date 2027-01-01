@@ -962,7 +962,7 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 1（#512：change_scale.py，Deploy 工作流程每次部署都呼叫的分級程式；"
         "runner 以 python3 直接執行，故只用標準庫、放 scripts/）"
         "＋ 1（#477：results_check.py，GitHub 排程工作流程每天呼叫的缺賽果檢查；同樣只用標準庫）")
-    assert len(research) == 24, (
+    assert len(research) == 25, (
         "19（基準）＋ 1（OPS-SCHEDULE-FAILURE-BLIND1／#132："
         "docs/research/OPS-SCHEDULE-FAILURE-BLIND1/measure_notification_delivery.py，"
         "通知投遞的可重建量測工具。住在自己卡的目錄裡，符合 oneshot 的位置規則）"
@@ -980,7 +980,9 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "− 1（#416 需求方核准：docs/research/INGEST-DEEP-TM-BACKFILL1/sync_deep_tm_prod.py，"
         "守衛只擋得住 --help、無參數仍直接寫生產）"
         "＋ 1（#457 WP1：docs/research/ISSUE-457/rebas_id_map.py，REBAS playerId ↔ 官方 acnt "
-        "對照的一次性唯讀快照與純計算。住在自己卡的目錄裡，符合 oneshot 的位置規則）")
+        "對照的一次性唯讀快照與純計算。住在自己卡的目錄裡，符合 oneshot 的位置規則）"
+        "＋ 1（#521：docs/research/ISSUE-521/rewrite_splits_2026.py，2026 分項的一次性重寫。"
+        "推導為 CI 繫結，具名列於 POSITION_EXCEPTIONS）")
     assert len(cli) == 53, (
         "47 ＋ 1（#284 S03：cpbl-roster，季後 32 人資格名單的本機唯一會員 writer；"
         "放在 cpbl.ingest 底下以受 test_cli_help_guard 的 --help 零副作用探針涵蓋）"
@@ -991,7 +993,7 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋ 1（#469 規劃修訂 r2：cpbl-champion-autofill，VPS timer 在 prod_cpbl_api 內執行的新球季冠軍補列；"
         "刻意不 migrate，入口放在 cpbl.ingest 底下受 --help 零副作用探針涵蓋）"
         "＋ 1（#396：cpbl-pregame-publish，例行賽賽前看點的發布入口；同樣不 migrate）")
-    assert len(scripts) + len(research) + len(cli) == 133 + len(pi_handoff), (
+    assert len(scripts) + len(research) + len(cli) == 134 + len(pi_handoff), (
         "#393 P1A：新增四個具名 Pi 常設模組；原三面合計 126 的核對基準＋1（#469 的 cpbl-champion-autofill CLI）。"
         "119＋1（#132 的量測工具）＋1（#100 的重測工具）＋1（#201 的收集工具）"
         "＋1（#268 的 postseason-evening.sh）＋1（#284 的 cpbl-roster CLI）"
@@ -1004,7 +1006,8 @@ def test_counts_reconcile_across_three_surfaces() -> None:
         "＋1（#478 的 season_reminders.py）"
         "＋1（#494 的 compare_head_managers.py）"
         "＋2（#396 的 cpbl-pregame-publish CLI 與 scripts/pregame_rehearsal.py 演練工具）＋1（#512 的 change_scale.py）"
-        "＋1（#477 的 results_check.py）")
+        "＋1（#477 的 results_check.py）"
+        "＋1（#521 的 rewrite_splits_2026.py）")
 
 
 def test_invariant_proof_enumerates_every_entry(capsys: pytest.CaptureFixture) -> None:
