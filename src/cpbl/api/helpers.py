@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
+
+from cpbl.rounding import round_half_up
 
 # 層級 → 該層級包含的所有 kind_code（含季後賽）：
 # 一軍 A ＋ 季後挑戰賽 E ＋ 台灣大賽 C；二軍 D ＋ 二軍季後 F。季後賽併入同層顯示。
@@ -62,6 +64,38 @@ def _dicts(cur) -> list[dict]:
     """cursor → list[dict]，欄名取自 cursor.description；real 已是 float。"""
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
+def batting_rates(r: Mapping[str, Any]) -> dict[str, float | None]:
+    """打擊計數 → 打擊率／上壘率／長打率／OPS。排行、本季卡、逐年表共用，同一個人各頁才會相同。
+
+    OPS 是捨入後的上壘率加長打率，與官方一致；沒有打數時沒有值。"""
+    ab, h, bb, hbp, sf, tb = (r.get(k) or 0 for k in ("ab", "h", "bb", "hbp", "sf", "tb"))
+    den = ab + bb + hbp + sf
+    obp = round_half_up((h + bb + hbp) / den, 3) if den else None
+    slg = round_half_up(tb / ab, 3) if ab else None
+    return {"avg": round_half_up(h / ab, 3) if ab else None, "obp": obp, "slg": slg,
+            "ops": round_half_up(obp + slg, 3) if obp is not None and slg is not None else None}
+
+
+def raw_ops(ab: int | None, h: int | None, bb: int | None, hbp: int | None,
+            sf: int | None, tb: int | None) -> float | None:
+    """未捨入的上壘率加長打率，由呼叫端一次捨入到顯示位數；沒有打數時沒有值。
+
+    給對戰與球場用，那裡的 OPS 不是「捨入後相加」（季成績才是，見 :func:`batting_rates`）。"""
+    ab, h, bb, hbp, sf, tb = (x or 0 for x in (ab, h, bb, hbp, sf, tb))
+    return (h + bb + hbp) / (ab + bb + hbp + sf) + tb / ab if ab else None
+
+
+def pitching_rates(r: Mapping[str, Any], ip: float | None) -> dict[str, float | None]:
+    """投球計數＋真實局數 → 防禦率／WHIP／K9，共用理由同 :func:`batting_rates`。
+
+    ⛔ ``ip`` 必須是真實局數（5⅓＝5.333…），不能傳 ``.1/.2`` 顯示用的局數。"""
+    if not ip:
+        return {"era": None, "whip": None, "k9": None}
+    er, h, bb, so = (r.get(k) or 0 for k in ("er", "h", "bb", "so"))
+    return {"era": round_half_up(er * 9 / ip, 2), "whip": round_half_up((h + bb) / ip, 2),
+            "k9": round_half_up(so * 9 / ip, 2)}
+
+
 def _round(x: float | None, n: int) -> float | None:
     return round(x, n) if x is not None else None
 

@@ -44,6 +44,7 @@ from datetime import UTC, datetime
 from cpbl.api.helpers import _dicts
 from cpbl.coverage import taipei_date
 from cpbl.rosters.canonical import role_fields
+from cpbl.rounding import round_half_up
 
 CONTRACT = "playoffs-roster/v1"
 READ_ONLY_TXN = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
@@ -115,7 +116,7 @@ class RosterInputs:
 
 
 def _r(v: float | None, n: int) -> float | None:
-    return None if v is None else round(v, n)
+    return None if v is None else round_half_up(v, n)
 
 
 def batting_line(c: dict) -> dict:

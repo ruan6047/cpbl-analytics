@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query
 from cpbl.api.helpers import _real_ip
 from cpbl.api.season import current_season
 from cpbl.db import conn
+from cpbl.rounding import round_half_up
 
 router = APIRouter()
 
@@ -102,7 +103,7 @@ def player_trend(
 def trend_items(cur, player_id: str, role: str, season: int, kind_code: str) -> dict:
     """:func:`player_trend` 的本體（呼叫端給 cursor：第 3 區抽屜在自己的唯讀交易內呼叫，回應形狀相同）。"""
     n_roll = N_ROLL
-    r3 = lambda v: round(v, 3) if v is not None else None  # noqa: E731
+    r3 = lambda v: round_half_up(v, 3) if v is not None else None  # noqa: E731
     if role == "batting":
         lg_obp = lg_slg = None
         if kind_code == "A":  # OPS+ 聯盟基準（僅一軍有）
@@ -136,7 +137,7 @@ def trend_items(cur, player_id: str, role: str, season: int, kind_code: str) -> 
             slg = None if small else ((tb or 0) / ab if ab else None)
             ops = (obp + slg) if obp is not None and slg is not None else None
             ops_raw = ops_plus_raw(obp, slg, lg_obp, lg_slg)
-            ops_plus = round(ops_raw) if ops_raw is not None else None
+            ops_plus = round_half_up(ops_raw) if ops_raw is not None else None
             items.append({
                 "name": f"{d.month}/{d.day}", "g": i, "date": d.isoformat(),
                 "avg": None if small else r3(h / ab if ab else None),
@@ -170,10 +171,10 @@ def trend_items(cur, player_id: str, role: str, season: int, kind_code: str) -> 
         for i, (d, so_c, h_c, bb_c, ipc, ip3, er, h_r, bb_r) in enumerate(cur.fetchall(), 1):
             ip = (ipc or 0) + (ip3 or 0) / 3
             small = ip < 10  # 滾動局數太小(早季未滿窗)→ rate 過度波動,不輸出
-            era = None if small or not ip else round((er or 0) * 9 / ip, 2)
-            whip = None if small or not ip else round(((bb_r or 0) + (h_r or 0)) / ip, 2)
+            era = None if small or not ip else round_half_up((er or 0) * 9 / ip, 2)
+            whip = None if small or not ip else round_half_up(((bb_r or 0) + (h_r or 0)) / ip, 2)
             era_raw = era_plus_raw(era, lg_era)
-            era_plus = round(era_raw) if era_raw is not None else None
+            era_plus = round_half_up(era_raw) if era_raw is not None else None
             items.append({
                 "name": f"{d.month}/{d.day}", "g": i, "date": d.isoformat(),
                 "era": era, "whip": whip, "era_plus": era_plus,
@@ -192,7 +193,7 @@ def player_trend_career(
     """生涯「時段分項」趨勢：把跨年份的同一時段合併為一點（所有 3 月上、3 月下…），
     看選手各時段強弱/是否慢熱、作為下時段參考。bucket 控制粒度：月/半月/旬/週。
     rate=該時段生涯合計率、OPS+/ERA+ 用生涯聯盟基準；計數型=生涯合計（柱狀）。樣本過小之 rate 略。"""
-    r3 = lambda v: round(v, 3) if v is not None else None  # noqa: E731
+    r3 = lambda v: round_half_up(v, 3) if v is not None else None  # noqa: E731
     # 子月份索引 SQL（白名單，非使用者字串直插）+ 標籤
     _SUB = {"month": "0", "half": "((extract(day FROM g.game_date)::int > 15))::int",
             "third": "least((extract(day FROM g.game_date)::int - 1) / 10, 2)",
@@ -236,7 +237,7 @@ def player_trend_career(
                 obp = None if small else (((h or 0) + (bb or 0) + (hbp or 0)) / den if den else None)
                 slg = None if small else ((tb or 0) / ab if ab else None)
                 ops = (obp + slg) if obp is not None and slg is not None else None
-                ops_plus = (round(100 * (obp / lg_obp + slg / lg_slg - 1))
+                ops_plus = (round_half_up(100 * (obp / lg_obp + slg / lg_slg - 1))
                             if obp is not None and slg is not None and lg_obp and lg_slg else None)
                 items.append({
                     "name": _label(m, sub), "years": yrs,
@@ -266,9 +267,9 @@ def player_trend_career(
             for m, sub, ipc, ip3, er, so, h, bb, yrs in cur.fetchall():
                 ip = (ipc or 0) + (ip3 or 0) / 3
                 small = ip < 8  # 該時段生涯局數太小
-                era = None if small or not ip else round((er or 0) * 9 / ip, 2)
-                whip = None if small or not ip else round(((bb or 0) + (h or 0)) / ip, 2)
-                era_plus = round(100 * lg_era / era) if lg_era and era and era > 0 else None
+                era = None if small or not ip else round_half_up((er or 0) * 9 / ip, 2)
+                whip = None if small or not ip else round_half_up(((bb or 0) + (h or 0)) / ip, 2)
+                era_plus = round_half_up(100 * lg_era / era) if lg_era and era and era > 0 else None
                 items.append({
                     "name": _label(m, sub), "years": yrs,
                     "era": era, "whip": whip, "era_plus": era_plus,

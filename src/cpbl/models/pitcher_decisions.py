@@ -22,6 +22,8 @@ SV 來源（需求方 2026-09-23 裁定「救援成功也改用官方」，見 `
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+
 from cpbl.db import conn
 
 
@@ -208,6 +210,56 @@ def game_decisions(year: int, kind_code: str, game_sno: int) -> dict[str, str]:
     saves = official_saves([(a, ok) for a, ok, _ in flags], g[2])
     dec = decide(livelog, pitching, g[0], g[1], saves=saves)
     return merge_blown(dec, blown_for_game([(a, fail) for a, _, fail in flags], livelog, pitching))
+
+
+def season_saves(cur, year: int, kind_code: str) -> dict[str, int]:
+    """整季每位投手的救援成功次數，與 `game_decisions` 逐場判定同一套順序與規則。
+
+    給沒有官方季累計的來源用（二軍歷年）。有官方來源的場次直接數；其餘場次才讀 livelog 推算，
+    而且只取每位投手的第一筆事件——推算只看登板狀態（`_entry_states`），不必讀整季逐球。
+    """
+    cur.execute("SELECT game_sno, home_score, away_score, closer_id FROM cpbl.games "
+                "WHERE year=%s AND kind_code=%s AND home_score IS NOT NULL", (year, kind_code))
+    games = cur.fetchall()
+    cur.execute("SELECT game_sno, pitcher_acnt, is_save_ok FROM cpbl.pitching_game_flags "
+                "WHERE year=%s AND kind_code=%s", (year, kind_code))
+    flags: dict[int, list[tuple[str, bool | None]]] = defaultdict(list)
+    for sno, acnt, ok in cur.fetchall():
+        flags[sno].append((acnt, ok))
+    count: Counter[str] = Counter()
+    unknown: dict[int, tuple[int, int]] = {}
+    for sno, home, away, closer in games:
+        saves = official_saves(flags.get(sno, []), closer)
+        if saves is None:
+            unknown[sno] = (home, away)
+        else:
+            count.update(saves)
+    if not unknown:
+        return dict(count)
+    params = (year, kind_code, list(unknown))
+    cur.execute("SELECT game_sno, pitcher_acnt, visiting_home_type, game_result, relief_point, "
+                "inning_pitched_cnt, inning_pitched_div3 FROM cpbl.pitching_gamelog "
+                "WHERE year=%s AND kind_code=%s AND game_sno = ANY(%s)", params)
+    pitching = _by_game(cur)
+    cur.execute("SELECT DISTINCT ON (game_sno, pitcher_acnt) game_sno, main_event_no, "
+                "visiting_home_type, pitcher_acnt, first_base, second_base, third_base, "
+                "visiting_score, home_score FROM cpbl.game_livelog "
+                "WHERE year=%s AND kind_code=%s AND game_sno = ANY(%s) "
+                "ORDER BY game_sno, pitcher_acnt, main_event_no::bigint", params)
+    entries = _by_game(cur)
+    for sno, (home, away) in unknown.items():
+        dec = decide(entries[sno], pitching[sno], home, away)
+        count.update(acnt for acnt, tag in dec.items() if tag == "SV")
+    return dict(count)
+
+
+def _by_game(cur) -> dict[int, list[dict]]:
+    cols = [d[0] for d in cur.description]
+    out: dict[int, list[dict]] = defaultdict(list)
+    for row in cur.fetchall():
+        r = dict(zip(cols, row, strict=True))
+        out[r["game_sno"]].append(r)
+    return out
 
 
 def official_blown(flags: list[tuple[str, bool | None]]) -> dict[str, str]:

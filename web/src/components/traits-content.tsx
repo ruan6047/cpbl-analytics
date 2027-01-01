@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { fixed } from "@/lib/format";
 export type TraitsData = { traits: Record<string, number | string | null> | null; league: { p_pa: number | null; go_fo: number | null; two_strike_k_pct: number | null } };
 /** 共用已取得的年度資料 renderer；本元件不抓取最新值。 */
 export function TraitsContent({ data, role }: { data: TraitsData | null; role: "batting" | "pitching" }) {
@@ -16,7 +17,7 @@ export function TraitsContent({ data, role }: { data: TraitsData | null; role: "
   const items: ReactNode[] = [];
   if (tr.p_pa != null) items.push(chip("打席耗球 P/PA", String(tr.p_pa), lg.p_pa != null ? String(lg.p_pa) : undefined));
   if (tr.go != null && Number(tr.fo) > 0) {
-    items.push(chip("滾飛比 GO/FO", (Number(tr.go) / Number(tr.fo)).toFixed(2), lg.go_fo != null ? String(lg.go_fo) : undefined));
+    items.push(chip("滾飛比 GO/FO", fixed(Number(tr.go) / Number(tr.fo), 2), lg.go_fo != null ? String(lg.go_fo) : undefined));
   }
   if (tr.two_strike_k_pct != null) {
     items.push(chip(role === "batting" ? "兩好球後被三振" : "兩好球後解決率",

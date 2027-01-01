@@ -227,7 +227,7 @@ export const BENCHMARK_NOTE =
  *  教練一項的年份界線沿 `cpbl.head_managers`：2025 以前取自外部資料，2026 起由本站名單。 */
 export const DATA_NOTES: { id: string; title: string; body: string }[] = [
   { id: "ds-source", title: "資料來源與起始年",
-    body: "逐年成績 1990 年起；逐局、逐打席與守備局數 2018 年起（二軍同）；官方逐球追蹤與官方進階 2026 年起。二軍的救援、中繼只有當季與歷年彙總。球場頁的選手差距用官方生涯分項，含 2018 年以前。" },
+    body: "逐年成績 1990 年起；逐局、逐打席與守備局數 2018 年起（二軍同）；官方逐球追蹤與官方進階 2026 年起。球場頁的選手差距用官方生涯分項，含 2018 年以前。" },
   { id: "ds-tracking", title: "逐球追蹤",
     body: "官方 TrackMan，由球場設備收集，有些球場沒有設備；資料可能晚幾天才到。沒有逐球的比賽不補值。" },
   { id: "ds-rebuild", title: "由逐打席重建的數字",

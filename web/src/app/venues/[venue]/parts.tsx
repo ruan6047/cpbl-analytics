@@ -2,9 +2,10 @@
 // 契約義務（VENUE_PARK1_CONTRACT §1.1/1.3）：樣本數與 low_sample 必須可見，
 // 文案不得寫成因果斷言 —— 故 pfPhrase() 一律輸出「相對同隊他場基準的偏離幅度＋樣本」。
 import type { FactorSplit, FactorStat, Factors } from "@/lib/api";
+import { fixed } from "@/lib/format";
 
-export const f3 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(3).replace(/^0\./, "."));
-export const f2 = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
+export const f3 = (v: number | null | undefined) => (v == null ? "—" : fixed(v, 3).replace(/^0\./, "."));
+export const f2 = (v: number | null | undefined) => (v == null ? "—" : fixed(v, 2));
 export const f1 = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(1)}%`);
 export const num = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString());
 

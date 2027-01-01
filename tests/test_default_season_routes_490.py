@@ -67,6 +67,9 @@ class _Capture:
     def conn(self):
         yield self
 
+    def cursor(self):
+        return self
+
     def execute(self, sql, params=()):
         self.sql.append(sql)
         return self

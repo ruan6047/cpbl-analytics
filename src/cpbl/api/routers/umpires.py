@@ -19,6 +19,7 @@ from fastapi import APIRouter, Query
 from cpbl.api.helpers import _dicts
 from cpbl.api.season import current_season
 from cpbl.db import conn
+from cpbl.player_names import clean_name
 
 router = APIRouter()
 
@@ -120,8 +121,8 @@ def game_umpire_card(game_sno: int, season: int = Query(default_factory=current_
         strikes += cs
         pitches.append({
             "side": p["side"], "height": p["height"], "called_strike": cs,
-            "inning_seq": p["inning_seq"], "pitcher_name": p["pitcher_name"],
-            "hitter_name": p["hitter_name"], "ball_cnt": p["ball_cnt"],
+            "inning_seq": p["inning_seq"], "pitcher_name": clean_name(p["pitcher_name"]),
+            "hitter_name": clean_name(p["hitter_name"]), "ball_cnt": p["ball_cnt"],
             "strike_cnt": p["strike_cnt"], "out_cnt": p["out_cnt"],
         })
     n = len(pitches)

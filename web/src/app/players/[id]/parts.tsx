@@ -6,7 +6,7 @@ import { EmptyState, LetterBadge, divBg } from "@/components/ui";
 import { DataTable, type Column } from "@/components/table";
 import { PIE_COLORS } from "@/lib/chart-theme";
 import { type StatRow } from "@/lib/client";
-import { fmtIP } from "@/lib/format";
+import { battingRates, fixed, fmtIP } from "@/lib/format";
 import { codeFromName, eraBadge, teamShort } from "@/lib/teams";
 import { type PitchType, type Role, type Tenure, eraOf, f3, ipOf, ipText, n0, numOf } from "./lib";
 
@@ -110,13 +110,21 @@ export function PitchTypeToggle({ value, onChange, types }: {
   );
 }
 
+// 分項與對各隊的 OPS 由計數重算（API 的四位值不能再縮位，見 battingRates）。
+// 沒有打數但有上壘時，沿用資料表的寫法：OPS＝上壘率。
+const splitOps = (r: StatRow) => {
+  if (r.ops == null) return "—";
+  const rates = battingRates(r);
+  return f3(rates.ops ?? rates.obp);
+};
+
 export function VsTeamTable({ items, role }: { items: StatRow[]; role: Role }) {
   const stat: { h: string; cell: (r: StatRow) => string; tone?: string }[] = role === "batting"
     ? [{ h: "PA", cell: (r) => n0(r.plate_appearances) },
        { h: "安打", cell: (r) => n0(r.hits) },
        { h: "HR", cell: (r) => n0(r.home_runs) },
        { h: "打點", cell: (r) => n0(r.rbi) },
-       { h: "OPS", cell: (r) => f3(numOf(r.ops)), tone: "text-ink" }]
+       { h: "OPS", cell: splitOps, tone: "text-ink" }]
     : [{ h: "局數", cell: ipText },
        { h: "ERA", cell: (r) => numOf(r.era)?.toFixed(2) ?? "—", tone: "text-ink" },
        { h: "WHIP", cell: (r) => numOf(r.whip)?.toFixed(2) ?? "—" },
@@ -165,8 +173,8 @@ export function SplitsTable({ rows, role }: { rows: StatRow[]; role: Role }) {
         { header: "打點", cell: (r) => String(r.rbi ?? "—") },
         { header: "四壞", cell: (r) => String(r.bb ?? "—"), className: "text-muted" },
         { header: "三振", cell: (r) => String(r.so ?? "—"), className: "text-muted" },
-        { header: "打擊率", cell: (r) => f3(r.avg), cellStyle: (r) => divBg(r.avg as number | null, avgs) },
-        { header: "OPS", cell: (r) => f3(r.ops), className: "font-medium text-ink", cellStyle: (r) => divBg(r.ops as number | null, opss) },
+        { header: "打擊率", cell: (r) => f3(battingRates(r).avg), cellStyle: (r) => divBg(r.avg as number | null, avgs) },
+        { header: "OPS", cell: splitOps, className: "font-medium text-ink", cellStyle: (r) => divBg(r.ops as number | null, opss) },
       ]
     : [
         { header: "分項", cell: (r) => String(r.item_name), nowrap: true, className: "font-sans text-ink" },
@@ -177,7 +185,7 @@ export function SplitsTable({ rows, role }: { rows: StatRow[]; role: Role }) {
         { header: "四壞", cell: (r) => String(r.bb ?? "—"), className: "text-muted" },
         { header: "三振", cell: (r) => String(r.so ?? "—") },
         { header: "自責", cell: (r) => String(r.earned_runs ?? "—"), className: "text-muted" },
-        { header: "ERA", cell: (r) => eraOf(r)?.toFixed(2) ?? "—", className: "font-medium text-ink", cellStyle: (r) => divBg(eraOf(r), eras, true) },
+        { header: "ERA", cell: (r) => { const v = eraOf(r); return v == null ? "—" : fixed(v, 2); }, className: "font-medium text-ink", cellStyle: (r) => divBg(eraOf(r), eras, true) },
       ];
   return <DataTable columns={columns} rows={rows} rowKey={(r) => String(r.item_name)} dense bare />;
 }

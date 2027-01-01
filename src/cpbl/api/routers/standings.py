@@ -14,6 +14,7 @@ from cpbl.api.season import current_season
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.db import conn
 from cpbl.models import matchup
+from cpbl.rounding import round_half_up
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ def _team_advanced_current_computed(season: int) -> dict[str, dict]:
             den = ab + int(bb or 0) + int(hbp or 0) + int(sf or 0)
             obp = ((int(h or 0) + int(bb or 0) + int(hbp or 0)) / den) if den else None
             slg = int(tb or 0) / ab
-            out.setdefault(tc, {})["ops"] = round(obp + slg, 3) if obp is not None else None
+            out.setdefault(tc, {})["ops"] = round_half_up(obp + slg, 3) if obp is not None else None
         cur.execute(
             "SELECT team_code, sum(floor(ip)+(ip-floor(ip))*10/3.0), sum(er), sum(h), sum(bb) "
             "FROM cpbl.pitching_current WHERE year=%s GROUP BY team_code",
@@ -55,8 +56,8 @@ def _team_advanced_current_computed(season: int) -> dict[str, dict]:
             if rip <= 0:
                 continue
             d = out.setdefault(tc, {})
-            d["era"] = round(float(er or 0) * 9 / rip, 2)
-            d["whip"] = round((float(h or 0) + float(bb or 0)) / rip, 2)
+            d["era"] = round_half_up(float(er or 0) * 9 / rip, 2)
+            d["whip"] = round_half_up((float(h or 0) + float(bb or 0)) / rip, 2)
     return out
 
 
@@ -85,7 +86,7 @@ def _team_advanced_from_seasons(season: int) -> dict[str, dict]:
             slg = tb / ab
             ops = (obp + slg) if obp is not None else None
             code = str(tid)[:3]
-            bat[code] = {"ops": round(ops, 3) if ops is not None else None}
+            bat[code] = {"ops": round_half_up(ops, 3) if ops is not None else None}
         cur.execute(
             "SELECT team_id, "
             "sum(floor(ip)+(ip-floor(ip))*10/3.0), sum(er), sum(h), sum(bb) "
@@ -98,8 +99,8 @@ def _team_advanced_from_seasons(season: int) -> dict[str, dict]:
                 continue
             code = str(tid)[:3]
             pit[code] = {
-                "era": round((float(er or 0) * 9) / rip, 2),
-                "whip": round((float(h or 0) + float(bb or 0)) / rip, 2),
+                "era": round_half_up((float(er or 0) * 9) / rip, 2),
+                "whip": round_half_up((float(h or 0) + float(bb or 0)) / rip, 2),
             }
     teams = set(bat) | set(pit)
     return {t: {**bat.get(t, {}), **pit.get(t, {})} for t in teams}
@@ -162,7 +163,7 @@ def _team_scoped_metrics(cur, season: int, half: str | None) -> dict[str, dict]:
         den = ab + int(bb or 0) + int(hbp or 0) + int(sf or 0)
         obp = ((int(h or 0) + int(bb or 0) + int(hbp or 0)) / den) if den else None
         slg = int(tb or 0) / ab
-        out.setdefault(tc, {})["ops"] = round(obp + slg, 3) if obp is not None else None
+        out.setdefault(tc, {})["ops"] = round_half_up(obp + slg, 3) if obp is not None else None
 
     tc_pit = "CASE pl.visiting_home_type WHEN '2' THEN g.home_team_code WHEN '1' THEN g.away_team_code END"
     cur.execute(
@@ -178,8 +179,8 @@ def _team_scoped_metrics(cur, season: int, half: str | None) -> dict[str, dict]:
         if not tc or rip <= 0:
             continue
         d = out.setdefault(tc, {})
-        d["era"] = round(float(er or 0) * 9 / rip, 2)
-        d["whip"] = round((float(h or 0) + float(bb or 0)) / rip, 2)
+        d["era"] = round_half_up(float(er or 0) * 9 / rip, 2)
+        d["whip"] = round_half_up((float(h or 0) + float(bb or 0)) / rip, 2)
 
     seg2 = " AND game_season_code = %s" if half in ("1", "2") else ""
     cur.execute(
@@ -199,9 +200,9 @@ def _team_scoped_metrics(cur, season: int, half: str | None) -> dict[str, dict]:
         d = out.setdefault(tc, {})
         rs_pg = float(rs or 0) / g
         ra_pg = float(ra or 0) / g
-        d["rs_pg"] = round(rs_pg, 2)
-        d["ra_pg"] = round(ra_pg, 2)
-        d["run_diff"] = round(rs_pg - ra_pg, 2)
+        d["rs_pg"] = round_half_up(rs_pg, 2)
+        d["ra_pg"] = round_half_up(ra_pg, 2)
+        d["run_diff"] = round_half_up(rs_pg - ra_pg, 2)
         d["g"] = g
     return out
 
@@ -242,9 +243,9 @@ def season_standings(season: int = Query(default_factory=current_season)) -> dic
     rows = [
         {
             "code": c, "name": v["name"], "w": v["w"], "l": v["l"], "g": v["g"],
-            "win_pct": round(v["win_pct"], 3),
-            "rs_pg": round(v["rs_pg"], 2), "ra_pg": round(v["ra_pg"], 2),
-            "run_diff": round(v["rs_pg"] - v["ra_pg"], 2),
+            "win_pct": round_half_up(v["win_pct"], 3),
+            "rs_pg": round_half_up(v["rs_pg"], 2), "ra_pg": round_half_up(v["ra_pg"], 2),
+            "run_diff": round_half_up(v["rs_pg"] - v["ra_pg"], 2),
             "form": v["last10"],
             "ops": (adv.get(c) or adv.get(c[:3]) or {}).get("ops"),
             "era": (adv.get(c) or adv.get(c[:3]) or {}).get("era"),
@@ -365,7 +366,7 @@ def _computed_standings(season: int, kind_code: str, season_code: int = 0) -> li
         items.append({
             "team_code": tc, "team_name": r["name"], "g": r["w"] + r["l"] + r["t"],
             "w": r["w"], "t": r["t"], "l": r["l"],
-            "win_pct": round(r["w"] / dec, 3) if dec else None,
+            "win_pct": round_half_up(r["w"] / dec, 3) if dec else None,
             "run_diff": r["rs"] - r["ra"],
             "home_record": f'{r["hw"]}-{r["ht"]}-{r["hl"]}', "away_record": f'{r["aw"]}-{r["at"]}-{r["al"]}',
             "elim": None, "streak": None, "last10": None,
@@ -375,7 +376,7 @@ def _computed_standings(season: int, kind_code: str, season_code: int = 0) -> li
     lead_w, lead_l = (items[0]["w"], items[0]["l"]) if items else (0, 0)
     for i, it in enumerate(items, 1):
         it["rank"] = i
-        it["gb"] = round(((lead_w - it["w"]) + (it["l"] - lead_l)) / 2, 1)
+        it["gb"] = round_half_up(((lead_w - it["w"]) + (it["l"] - lead_l)) / 2, 1)
     return items
 
 

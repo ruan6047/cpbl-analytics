@@ -27,6 +27,7 @@ from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.coverage import taipei_date
 from cpbl.models.as_of import accumulate_records
 from cpbl.models.matchup_insights import evaluate_pairs
+from cpbl.player_names import clean_name
 from cpbl.playoffs import watch_reader as wr
 from cpbl.playoffs.watch_rules import Appearance, bullpen_load
 from cpbl.pregame import rules
@@ -334,7 +335,7 @@ def _team_of(row: dict, games: dict[int, dict]) -> str:
 
 def read_names(cur, year: int, ids: Iterable[str]) -> dict[str, str]:
     cur.execute(_NAMES_SQL, {"year": year, "ids": sorted(set(ids))})
-    return {pid: name.lstrip("#*") for pid, name in cur.fetchall() if name}
+    return {pid: clean_name(name) for pid, name in cur.fetchall() if name}
 
 
 def read_hitters(cur, target: dict, prior: Sequence[dict]) -> dict[str, dict[str, list[dict]]]:

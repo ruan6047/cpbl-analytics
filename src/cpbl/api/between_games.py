@@ -16,13 +16,15 @@ from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from typing import Any
 
+from cpbl.rounding import round_half_up
+
 # —— 比率（單一共用函式；條件不成立回 None） ————————————————————————
 
 _RATE_FIELDS = ("ab", "h", "b2", "b3", "hr", "bb", "hbp", "sf")
 
 
 def _ratio(num: float, den: float, nd: int) -> float | None:
-    return round(num / den, nd) if den > 0 else None
+    return round_half_up(num / den, nd) if den > 0 else None
 
 
 def batting_rates(c: Mapping[str, Any]) -> dict[str, float | None]:
@@ -40,7 +42,7 @@ def batting_rates(c: Mapping[str, Any]) -> dict[str, float | None]:
         "avg": _ratio(h, ab, 3),
         "obp": obp,
         "slg": slg,
-        "ops": round(obp + slg, 3) if obp is not None and slg is not None else None,
+        "ops": round_half_up(obp + slg, 3) if obp is not None and slg is not None else None,
     }
 
 
@@ -51,7 +53,7 @@ def pa_rates(pa: int | None, so: int | None, bb: int | None) -> dict[str, float 
     """
     if pa is None or so is None or bb is None or pa <= 0 or so > pa or bb > pa:
         return {"k_rate": None, "bb_rate": None}
-    return {"k_rate": round(so / pa, 3), "bb_rate": round(bb / pa, 3)}
+    return {"k_rate": round_half_up(so / pa, 3), "bb_rate": round_half_up(bb / pa, 3)}
 
 
 def pitching_rates(c: Mapping[str, Any]) -> dict[str, float | None]:
@@ -60,9 +62,9 @@ def pitching_rates(c: Mapping[str, Any]) -> dict[str, float | None]:
     if outs is None or outs <= 0 or er is None or h is None or bb is None:
         era = whip = None
     else:
-        era = round(er * 27 / outs, 2)
-        whip = round((h + bb) * 3 / outs, 2)
-    so_bb = round(so / bb, 2) if so is not None and bb else None
+        era = round_half_up(er * 27 / outs, 2)
+        whip = round_half_up((h + bb) * 3 / outs, 2)
+    so_bb = round_half_up(so / bb, 2) if so is not None and bb else None
     return {"era": era, "whip": whip, "so_bb": so_bb}
 
 

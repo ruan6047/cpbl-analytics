@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 from cpbl import season_close
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.franchises import FRANCHISE_MAP, franchise_of
+from cpbl.rounding import round_half_up
 
 log = logging.getLogger("cpbl.head_managers")
 
@@ -389,7 +390,7 @@ def team_stints(terms: Iterable[Term], team_code: str, games: Sequence[TeamGame]
 
 
 def _win_pct(w: int, lo: int) -> float | None:
-    return round(w / (w + lo), 3) if w + lo else None
+    return round_half_up(w / (w + lo), 3) if w + lo else None
 
 
 def combine(team_code: str, wiki: Iterable[Mapping[str, Any]], stints: Iterable[Stint],

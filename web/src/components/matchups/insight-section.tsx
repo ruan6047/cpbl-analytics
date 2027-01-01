@@ -5,6 +5,7 @@
 // 統計判定全由 API 完成，此處只讀 API 明示欄位（T4 紅線）。
 import { useId } from "react";
 import { Card, dotNotes, InfoDot } from "@/components/ui";
+import { fixed } from "@/lib/format";
 import type { InsightItem, InsightsResponse, Role } from "./api";
 import {
   INSIGHT_COPY,
@@ -16,7 +17,9 @@ import {
 import OpponentTeamMark from "./opponent-team-mark";
 
 const fmt3 = (v: number | null | undefined) =>
-  v == null ? "—" : v.toFixed(3).replace(/^0\./, ".");
+  v == null ? "—" : fixed(v, 3).replace(/^0\./, ".");
+// wOBA 是模型輸出，API 已捨入到四位且沒有計數可重算，不套用剛好 5 進位（見 fixed 的說明）。
+const fmtWoba = (v: number | null) => (v == null ? "—" : v.toFixed(3).replace(/^0\./, "."));
 
 /** 覆蓋率量尺：以 API 回傳的 ratio/gate 畫刻度，不自創閾值。 */
 function CoverageMeter({ ratio, gate, passed }: { ratio: number; gate: number; passed: boolean }) {
@@ -100,7 +103,7 @@ function CandidateCard({
           </div>
         </dl>
         <p className="mt-1.5 text-[11px] leading-4 text-faint">
-          wOBA 實際 {fmt3(item.observed_woba)}・預期 {fmt3(item.expected_woba)}
+          wOBA 實際 {fmtWoba(item.observed_woba)}・預期 {fmtWoba(item.expected_woba)}
         </p>
       </Card>
     </li>
@@ -223,13 +226,13 @@ export default function InsightSection({
             {data.baseline?.woba != null && (
               <span>
                 主角官方 baseline wOBA{" "}
-                <span className="font-mono tabular-nums text-ink">{fmt3(data.baseline.woba)}</span>
+                <span className="font-mono tabular-nums text-ink">{fmtWoba(data.baseline.woba)}</span>
               </span>
             )}
             {data.league && (
               <span>
                 聯盟{" "}
-                <span className="font-mono tabular-nums text-ink">{fmt3(data.league.woba)}</span>
+                <span className="font-mono tabular-nums text-ink">{fmtWoba(data.league.woba)}</span>
               </span>
             )}
             {data.coverage && (

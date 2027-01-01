@@ -22,6 +22,8 @@ from cpbl.models.matchup_insights import (
     per_opportunity_variance,
     woba_line,
 )
+from cpbl.player_names import clean_name
+from cpbl.rounding import round_half_up
 
 CAREER_YEAR = 9999
 
@@ -84,7 +86,7 @@ _COUNT_FIELDS = (
 
 
 def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator else None
+    return round_half_up(numerator / denominator, 4) if denominator else None
 
 
 def aggregate_matchup_rows(
@@ -124,7 +126,7 @@ def aggregate_matchup_rows(
         item["obp"] = _rate(hits + bb + hbp, ab + bb + hbp + sf)
         item["slg"] = _rate(item["total_bases"], ab)
         item["ops"] = (
-            round(item["obp"] + item["slg"], 4)
+            round_half_up(item["obp"] + item["slg"], 4)
             if item["obp"] is not None and item["slg"] is not None
             else None
         )
@@ -187,7 +189,7 @@ def display_name(current: str | None, registry: str | None, snapshot: str | None
     在 API 表現為當季 `*_current`；退役球員不在 current，才退回主檔；主檔也缺才用
     快照名（保底不讓姓名變空）。
     """
-    return current or registry or snapshot
+    return clean_name(current or registry or snapshot)
 
 
 def overlay_display_names(

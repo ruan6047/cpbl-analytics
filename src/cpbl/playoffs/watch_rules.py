@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from types import MappingProxyType
 
+from cpbl.rounding import round_half_up
+
 POLICY_VERSION = "playoffs-policy/v2.0-proposed"
 
 #: PRD 第五節牛棚近期使用負荷門檻（建議值，未校準）。唯一來源；⛔ 執行期不可覆寫。
@@ -301,7 +303,7 @@ def consecutive_day_era(season_a_appearances: Iterable[Appearance]) -> dict:
         "outs": outs,
         "ip": f"{outs // 3}.{outs % 3}",
         "er": er,
-        "era": round(27 * er / outs, 2) if outs > 0 else None,
+        "era": round_half_up(27 * er / outs, 2) if outs > 0 else None,
         "complete": True,
         "excluded_untrusted": excluded,
     }
