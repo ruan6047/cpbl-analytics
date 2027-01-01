@@ -210,6 +210,7 @@ def fake_db(monkeypatch):
         yield _Conn()
 
     monkeypatch.setattr(players_module, "conn", fake_conn)
+    monkeypatch.setattr(players_module.matchup_store, "data_through", lambda cur: {})   # 資料日期由 test_matchup_through_510 驗
     return state
 
 

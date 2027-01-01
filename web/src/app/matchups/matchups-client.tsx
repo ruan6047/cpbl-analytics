@@ -29,7 +29,11 @@ const SORT_KEYS: SortKey[] = ["plate_appearances", "avg", "ops", "home_runs", "s
 // 取代先前手刻 Toggle；explorer 專屬控制不動）。
 const ROLE_LABEL: Record<Role, string> = { batting: "打者對投手", pitching: "投手對打者" };
 
-export default function MatchupsClient({ currentSeason }: { currentSeason: number }) {
+export default function MatchupsClient({ currentSeason, seasonKnown }: {
+  currentSeason: number;
+  /** false＝本季取不到，currentSeason 只是年度選單的替代值。 */
+  seasonKnown: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -93,22 +97,15 @@ export default function MatchupsClient({ currentSeason }: { currentSeason: numbe
   );
 
   // ---- 主角名稱（cold deep-link 時補抓 profile） ----
-  const [subjectName, setSubjectName] = useState<string | null>(null);
+  // 按球員存：網址直接換人時，新的姓名還沒查到或查不到，都不會拿前一位的頂著（#510）。
+  const [names, setNames] = useState<Record<string, string | null>>({});
+  const subjectName = names[pid] ?? null;
   useEffect(() => {
-    if (!pid) {
-      setSubjectName(null);
-      return;
-    }
-    let stale = false;
+    if (!pid) return;
     matchupApi
       .playerName(pid)
-      .then((n) => {
-        if (!stale) setSubjectName(n);
-      })
+      .then((n) => setNames((m) => ({ ...m, [pid]: n })))
       .catch(() => {});
-    return () => {
-      stale = true;
-    };
   }, [pid]);
 
   // ---- 主角搜尋 ----
@@ -134,6 +131,7 @@ export default function MatchupsClient({ currentSeason }: { currentSeason: numbe
         onPatch={onPatch}
         chrome="bar"
         currentSeason={currentSeason}
+        seasonKnown={seasonKnown}
         enablePaSim
         header={
           <>
@@ -160,7 +158,7 @@ export default function MatchupsClient({ currentSeason }: { currentSeason: numbe
               fetcher={subjectFetcher}
               selected={pid ? { id: pid, name: subjectName ?? pid } : null}
               onSelect={(h) => {
-                setSubjectName(h.name);
+                setNames((m) => ({ ...m, [h.id]: h.name }));
                 setParams({ pid: h.id, opp: null }, "push");
               }}
               onClear={() => setParams({ pid: null, opp: null })}

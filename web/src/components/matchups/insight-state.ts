@@ -34,10 +34,12 @@ export const INSIGHT_COPY = {
  * 洞察標題旁的說明（#498）：API 的 disclaimer 是後端用語，前端改用自己的短句。
  * 涵蓋率的分母依查詢範圍而變（後端 `load_insight_universe` 只取該範圍的官方季彙總），
  * 所以「官方生涯」這一句只在生涯範圍出現；其他範圍看畫面上的涵蓋率量尺。
+ * 對戰的來源（#478）同樣只在生涯範圍說明：單季全部由逐打席計算，沒有缺 2018 年前交手的問題。
  */
 export function insightNotes(r: InsightsResponse): { info: string[]; limits: string[] } {
   const info = ["描述過去的對戰，不是預測。右上角的差距，樣本少的已往平均拉近。"];
   if (r.scope === "career" && r.coverage) {
+    info.push("對戰以官方紀錄為主；未列的配對與 2027 年起由逐打席算，可能不含 2018 年前交手。");
     info.push(`現有對戰資料只涵蓋官方生涯的 ${Math.round(Math.min(r.coverage.ratio, 1) * 100)}%。`);
   }
   return { info, limits: r.sensitivity && !r.sensitivity.stable ? ["換個算法，名單就可能不同。"] : [] };

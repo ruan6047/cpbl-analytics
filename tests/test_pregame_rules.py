@@ -203,7 +203,7 @@ def test_postponed_and_suspended_games_are_not_gaps(result):
 def _payload(**over):
     base = {"schema": rules.SCHEMA, "rules": rules.rules_manifest(), "teams": [{"team_code": "AAA011"}],
             "matchups": [], "gaps": [], "data_through": "2026-08-04",
-            "sources": {"matchups_updated_at": "x"}, "input_fingerprint": "f1",
+            "sources": {"matchups_updated_at": "x", "matchups_through": "2026-08-04"}, "input_fingerprint": "f1",
             "win_probability": {"home_win_probability": 0.5}}
     return base | over
 
@@ -213,6 +213,7 @@ def test_hash_ignores_timestamps_but_not_content_or_the_shown_probability():
     assert len(base) == 64
     assert rules.content_hash(_payload(sources={"matchups_updated_at": "y"}, input_fingerprint="f2",
                                        win_probability={"home_win_probability": 0.504, "signals": {}})) == base
+    assert rules.content_hash(_payload(sources={"matchups_updated_at": "x", "matchups_through": "2026-08-05"})) == base
     for shown in (None, {"home_win_probability": 0.51}, {"home_win_probability": 0.5, "model_version": "m2"},
                   {"home_win_probability": 0.5, "degradation": "stale"}):
         assert rules.content_hash(_payload(win_probability=shown)) != base

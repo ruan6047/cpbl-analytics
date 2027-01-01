@@ -23,6 +23,7 @@ import time
 import httpx
 
 from cpbl.db import conn
+from cpbl.ingest import matchup_store
 from cpbl.ingest._browser import check_circuit as _check_circuit
 
 log = logging.getLogger("cpbl.fighting")
@@ -154,7 +155,17 @@ _COLS = (
 )
 
 
+def corrected_reason() -> str | None:
+    """要寫入的資料庫做過投打對戰補正時，說明為什麼一軍的對戰不能再寫；沒做過回 ``None``（#478）。"""
+    with conn() as c:
+        if not matchup_store.corrected(c):
+            return None
+    return ("這個資料庫已做過投打對戰補正，一軍（A、C、E）的對戰改由每日自算更新；"
+            "官方對戰清單是舊值，寫回去會蓋掉補正後的數字，所以略過")
+
+
 def upsert_matchups(records: list[tuple]) -> int:
+    """寫入對戰列，回傳寫入列數。補正過的資料庫只寫二軍（D）。"""
     records = [r for r in records if r[2] and r[3]]  # 需有 hitter+pitcher acnt
     if not records:
         return 0
@@ -164,6 +175,13 @@ def upsert_matchups(records: list[tuple]) -> int:
         for c in _COLS.split(",")[4:]  # PK 後的欄位都更新
     ) + ", updated_at=now()"
     with conn() as c:
+        if any(r[1] in KINDS_FIRST_TEAM for r in records):
+            # 補正正在寫時在這裡等它提交，再看補正做了沒有；先看再寫會用到提交前的答案。
+            c.execute("LOCK TABLE cpbl.batter_pitcher_matchups IN ROW EXCLUSIVE MODE")
+            if matchup_store.corrected(c):
+                kept = [r for r in records if r[1] not in KINDS_FIRST_TEAM]
+                log.warning("不寫入 %d 列一軍對戰：這個資料庫已做過投打對戰補正", len(records) - len(kept))
+                records = kept
         c.cursor().executemany(
             f"INSERT INTO cpbl.batter_pitcher_matchups ({_COLS}) VALUES {placeholders} "
             f"ON CONFLICT (year, kind_code, hitter_acnt, pitcher_acnt) DO UPDATE SET {updates}",
@@ -204,6 +222,7 @@ def scrape_matchups(
     （1 GET），再對各組合做 opts + 各隊 score。每請求間隔 `delay` 秒。
     `pitcher_ids` 不為 None 時，只保留對戰投手屬於該集合（本季登錄一軍投手）的列。
     冪等：中途中斷可重跑，已寫入的列會被覆寫更新。
+    補正過的資料庫（#478）只抓二軍：一軍的賽別略過並記警告，不丟例外，呼叫端後面的步驟照跑。
 
     `day_targets`（{打者 acnt: [(kind_code, 對手隊 team_no), ...]}）不為 None 時走
     「當日增量」捷徑：每位打者只抓其映射到的 (賽別, 對手隊) 各一次，**跳過 teams_faced
@@ -212,6 +231,14 @@ def scrape_matchups(
     未列於 `day_targets` 的打者當日視為無對戰、略過。
     """
     kinds = kinds or KINDS_FIRST_TEAM
+    wanted = kinds if day_targets is None else [kind for pairs in day_targets.values() for kind, _ in pairs]
+    if any(kind in KINDS_FIRST_TEAM for kind in wanted) and (reason := corrected_reason()):
+        log.warning("%s", reason)
+        kinds = [k for k in kinds if k not in KINDS_FIRST_TEAM]
+        if day_targets is not None:
+            day_targets = {acnt: [pair for pair in pairs if pair[0] not in KINDS_FIRST_TEAM] for acnt, pairs in day_targets.items()}
+        if all(kind in KINDS_FIRST_TEAM for kind in wanted):
+            return 0    # 沒有剩下要抓的，連官網都不必連
     batters = batter_ids if batter_ids is not None else _current_batters()
     incremental = day_targets is not None
     if incremental:

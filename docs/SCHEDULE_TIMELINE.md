@@ -104,7 +104,7 @@ grep -nE '^(DAILY_GUARD|BLOCK_RELEASE_AT|NIGHT_START|EVENING_GRACE|FALLBACK_DEAD
 ### 1.7 `cpbl393-vps-season-daily`、`cpbl393-vps-weekly-pitches`（VPS 賽季寫入 lane，#393／#478）
 
 - **時刻欄位**：`ops/vps/season-lane/cpbl393-vps-season-daily.timer`、`cpbl393-vps-weekly-pitches.timer` 的 `OnCalendar`；`Persistent=false`，錯過不補跑。
-- **服務的事件**：前一晚完賽的逐場、打席、分項、進階與當季 SABR（投打對戰不在內，已移出 #478，由 [#510](https://github.com/ruan6047/cpbl-analytics/issues/510) 決定）；二軍總冠軍賽的球員列（每場完賽隔天起，每天檢查最近 21 天內缺球員列的完賽場，到齊即停；驗收期限是賽後七天，多出的天數只給重試）；每週補查最近的逐球修正。
+- **服務的事件**：前一晚完賽的逐場、打席、分項、投打對戰（本季與生涯）、進階與當季 SABR；二軍總冠軍賽的球員列（每場完賽隔天起，每天檢查最近 21 天內缺球員列的完賽場，到齊即停；驗收期限是賽後七天，多出的天數只給重試）；每週補查最近的逐球修正。
 - **選這個時刻的理由**：每日排在 Pi 的賽程與當季總計發布之後，因為完賽判定與 SABR 都要先有那兩份。每週落在固定休兵日，並排在當天的每日 lane 之後。
 - **資源足跡**：寫正式庫，與其他發布端共用同一個寫入鎖；連 stats，不連 www（官網 box 由 Pi 送件）。每次執行的時間上限見兩個 `.service` 的 `TimeoutStartSec`。
 - **避開**：這段時間不換 CPBL 後端，由部署程式擋下（`ops/deploy/cpbl-deploy` 的 `WINDOW`；Runbook §7.3），因為拿不到寫入鎖的更新是跳過、不是排隊。主站部署也請避開：它會先備份整個資料庫，更新裡清空重建的步驟要等它。主站那邊沒有程式擋。

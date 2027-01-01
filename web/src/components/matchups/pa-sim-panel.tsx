@@ -343,7 +343,8 @@ export default function PaSimPanel({
 
         {!pending && derived.kind === "ok" && (
           <div aria-busy={loading} className={loading ? "opacity-60 transition-opacity" : undefined}>
-            <PaSimResult data={derived.data} half={state.half} max={max} />
+            {/* 等新結果時畫面上仍是上一份：勝率換算與主客標示用它自己的上下半局，不用目前輸入的。 */}
+            <PaSimResult data={derived.data} half={derived.data.state.half} max={max} />
           </div>
         )}
       </section>

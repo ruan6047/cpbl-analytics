@@ -212,9 +212,9 @@ def overlay_display_names(
 
 
 # ───────────────────── ML-MATCHUP1：洞察用官方 baseline universe ─────────────────────
-# 審核紅線：baseline 與 league_mean 不得取自對戰爬蟲子集（只含本季登錄打者，母體
+# 審核紅線：baseline 與 league_mean 不得取自對戰列（不含全部打者，母體
 # 隨名單漂移）。改由**官方完整季彙總**（batting_seasons/pitching_seasons + current）
-# 計算，涵蓋全史 933 打者／1242 投手、可由官方數字驗證。對戰爬蟲樣本只提供「該配對
+# 計算，涵蓋全史 933 打者／1242 投手、可由官方數字驗證。對戰列只提供「該配對
 # 的觀察 rate」與「主角覆蓋率」；覆蓋不足時 fail-closed，不輸出方向性結論。
 #
 # 投手官方季表只有總安打 h（無 1B/2B/3B 細分），以聯盟非全壘打長打比例拆分（HR 精確、
@@ -271,8 +271,8 @@ _PAIR_EVENT_COLUMNS = (
 class InsightUniverse:
     """單一 (kind, 年度範圍) 的洞察母體。
 
-    baseline 與 league_mean 來自官方完整季表（可驗證）；pairs／contexts 來自對戰
-    爬蟲樣本（contexts 為 leave-pair-out 期望與剩餘機會數）；hitter_opps／
+    baseline 與 league_mean 來自官方完整季表（可驗證）；pairs／contexts 來自
+    對戰列（contexts 為 leave-pair-out 期望與剩餘機會數）；hitter_opps／
     pitcher_opps 為官方生涯機會數（覆蓋率分母）。hyper=None 代表 tau² 無法
     可靠估計（可用配對不足），呼叫端必須 fail-closed，不得輸出方向性排行。
     """

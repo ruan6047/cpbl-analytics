@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, "/app/jobs")
 entries = ["jobs", *(f"cpbl.ingest.{name}" for name in (
-    "vps_derived", "vps_season_pipeline", "vps_weekly_pitches", "vps_www_residual"))]
+    "vps_derived", "vps_season_daily", "vps_season_matchups", "vps_season_pipeline", "vps_weekly_pitches", "vps_www_residual"))]
 wanted = set()
 for entry in entries:
     with open(importlib.import_module(entry).__file__) as file:

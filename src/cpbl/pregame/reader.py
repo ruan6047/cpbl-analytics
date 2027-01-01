@@ -25,6 +25,7 @@ from cpbl.api.helpers import OFFICIAL_SCHEDULE_ORDER_BY, _dicts, official_status
 from cpbl.api.matchups import load_insight_universe
 from cpbl.completion import completed_games_sql_with_evidence
 from cpbl.coverage import taipei_date
+from cpbl.ingest.matchup_store import data_through
 from cpbl.models.as_of import accumulate_records
 from cpbl.models.matchup_insights import evaluate_pairs
 from cpbl.playoffs import watch_reader as wr
@@ -470,7 +471,9 @@ def read_sources(cur, target: dict) -> dict:
                             WHERE year = %(year)s AND kind_code = 'A') AS pitching_flags_fetched_at""",
                 {"year": target["year"]})
     row = _dicts(cur)[0]
+    through = data_through(cur).get(KIND)  # 例行賽對戰含到哪一天的比賽；發布當下的值，之後不變
     return {**{k: v.isoformat() if v else None for k, v in row.items()},
+            "matchups_through": through.isoformat() if through else None,
             "schedule_seen_at": target["schedule_seen_at"].isoformat() if target["schedule_seen_at"] else None,
             "schedule_hash": target["schedule_hash"]}
 

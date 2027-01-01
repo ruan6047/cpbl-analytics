@@ -13,6 +13,7 @@ import {
   teamTabText, TIER_TEXT, versionText, type BullpenItem, type FormItem, type MatchupItem, type NotesMatchup, type NotesResults,
   type NotesTeam, type NotesVersion, type PregameNotesResponse,
 } from "@/lib/pregame-notes";
+import { matchupsThroughText } from "@/lib/format";
 import { teamShort } from "@/lib/teams";
 
 // #396 例行賽賽前看點。順序是需求方核定的：本季戰績 → 觀戰重點（打者近況 → 牛棚 → 對決）→ 賽前勝率。
@@ -241,7 +242,8 @@ export function TeamNotes({ version, lineup, results, closed, side, onSide }: {
   version: NotesVersion; lineup: Lineup; results: NotesResults | null; closed: boolean;
   side: Side; onSide: (side: Side) => void;
 }) {
-  const { teams, matchups } = version.payload;
+  const { teams, matchups, sources } = version.payload;
+  const through = sources?.matchups_through;
   const team = teams.find((t) => t.side === side) ?? teams[0];
   if (!team) return null;
   const duel = matchups.find((m) => m.pitcher_team_code === team.team_code);
@@ -266,8 +268,11 @@ export function TeamNotes({ version, lineup, results, closed, side, onSide }: {
             <BullpenList items={team.bullpen} scaleMax={scaleMax} results={results} />
           </Section>
           <Section title={NOTES_COPY.matchup}
-            aside={lineup.status !== "announced" && (!closed || !!duel?.items.length)
-              && <span className="pm-tag font-normal">{NOTES_COPY.lineupPending}</span>}>
+            aside={<>
+              {through && <span className="text-xs font-normal text-muted">{matchupsThroughText(through)}</span>}
+              {lineup.status !== "announced" && (!closed || !!duel?.items.length)
+                && <span className="pm-tag font-normal">{NOTES_COPY.lineupPending}</span>}
+            </>}>
             {duel ? <MatchupSide side={duel} lineup={lineup} results={results} closed={closed} />
               : <Empty>{NOTES_COPY.matchupEmpty}</Empty>}
           </Section>

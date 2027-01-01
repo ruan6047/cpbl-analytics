@@ -276,6 +276,16 @@ def _splits(run, policy, ledger, kinds, work, expiry):
     return 69 if any(item["state"] == "pending" for item in result.values()) else 0
 
 
+def _matchups(run, policy, expiry):
+    """投打對戰。不看收官：總冠軍決勝場隔天一軍已收官，那一場仍要算進去；內容沒變就不寫。進度在資料庫，不進進度檔。"""
+    if "matchups" not in policy["daily"]:
+        return 0
+    from cpbl.ingest import vps_season_matchups
+
+    result = vps_season_matchups.execute(run,policy["year"],policy["matchup_base_sha256"],expiry)
+    return 69 if any(item["state"] == "pending" for item in result.values()) else 0
+
+
 def _waiting(ledger, year, kinds):
     """還缺資料、要一直追的場次。只有球種組等覆蓋率的不算：那種可能整季都補不齊，照一般輪替就好。"""
     names = {name for name, reason in ledger.get("pending",{}).items() if reason != "tracking_coverage_pending"}
@@ -329,7 +339,8 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
         # 沒有比賽的日子，進階數據的第一份快照照樣再試；已算過的場次也可能更正日期、球場或主客隊。
         code = _advanced_group(run,policy,ledger,kinds,recent,expiry,save)
         code = _splits(run,policy,ledger,kinds,work,expiry) or code
-        if "splits_results" in run.detail or "advanced_results" in run.detail:
+        code = _matchups(run,policy,expiry) or code
+        if {"splits_results","matchup_results","advanced_results"} & run.detail.keys():
             save(ledger)
         else:
             run.detail.update(skipped=True, reason="no_recent_eligible_games")
@@ -405,6 +416,8 @@ def _regular(run, policy, ledger, save, *, weekly_games=None):
     if _advanced_group(run,policy,ledger,kinds,recent,expiry,save):
         code = 69
     if _splits(run,policy,ledger,kinds,work,expiry):
+        code=69
+    if _matchups(run,policy,expiry):
         code=69
     save(ledger)
     # 這一輪沒排到的也要報：先建了打席之後，缺逐球不會再讓別的組停下來，不報就沒人知道。
